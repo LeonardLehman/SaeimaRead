@@ -1,0 +1,21 @@
+name: saeimaread
+
+services:
+  web:
+    build: .
+    image: saeimaread
+    ports:
+      - "8731:8731"
+    volumes:
+      - ./data:/app/data:ro   # the app serves ./data/saeima.db
+    restart: unless-stopped
+
+  # refresh the data: docker compose run --rm update
+  update:
+    build: .
+    image: saeimaread
+    profiles: ["update"]
+    command: ["python", "-m", "saeimaread.update"]
+    volumes:
+      - ./data:/app/data
+      - ./sittings.json:/app/sittings.json:ro

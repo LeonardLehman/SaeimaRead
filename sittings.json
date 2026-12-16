@@ -1,0 +1,13 @@
+[
+  {
+    "id": "15-2026-12-10-reg-u",
+    "term": 15,
+    "date": "2026-12-10",
+    "source": "unedited",
+    "transcript": "https://www.saeima.lv/lv/neredigeta-stenogramma/2026-12-10-090001/",
+    "freeze": true,
+    "audio": true,
+    "annotations": "data/annotations/2026-12-10.json",
+    "note": "Kept on the frozen unedited transcript (copy from 14 Dec 2026): it has timestamps for the audio, and the hand labels are keyed to its speech numbers."
+  }
+]

@@ -1,0 +1,408 @@
+{
+// ---------------------------------------------------------------- helpers
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const api = (p, o = {}) => fetch('/api/' + p + (Object.keys(o).length ? '?' + new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)) : '')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+// colour slots: parties that never sat in the same Saeima may share one, so every term's factions stay distinct
+const SLOT = {'AS':1,'NA':2,'JV':3,'PRO':4,'LPV':5,'SV/AJ':6,'ZZS':7,'ST!':8,
+  'SASKAŅA':8,'KPV LV':6,'Neatkarīgie':6,'JKP':5,'JK':5,'Konservatīvie':5,'AP!':4,'V':3,'VIENOTĪBA':3,'VL–TB/LNNK':2,'LRA':1,'NSL':6};
+// "Stepanenko" finds Stepaņenko: compare without Latvian diacritics
+const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const ord = t => t + 'th';
+const yrs = y => y == null ? '–' : y < 1 ? Math.round(y * 12) + ' mo' : y.toFixed(1) + ' y';
+const fc = f => SLOT[f] ? `var(--s${SLOT[f]})` : 'var(--axis)';
+const sw = f => `<i class="sw" style="background:${fc(f)}"></i>`;
+const FNAME = {IND: 'Independent', 'ST!': 'Stabilitātei!', AS: 'Apvienotais saraksts', NA: 'Nacionālā apvienība', JV: 'Jaunā Vienotība', PRO: 'Progresīvie', LPV: 'Latvija pirmajā vietā', 'SV/AJ': 'Suverēnā vara / Apvienība Jaunlatvieši', ZZS: 'Zaļo un Zemnieku savienība'};
+const pct = (x, d = 0) => x == null ? '–' : (x * 100).toFixed(d) + '%';
+const num = x => x == null ? '–' : Math.round(x).toLocaleString('en');
+const seq = v => `color-mix(in oklab, var(--seq) ${Math.round(Math.min(1, Math.max(0, v)) * 100)}%, var(--mid))`;
+const div = v => `color-mix(in oklab, ${v < 0 ? 'var(--neg)' : 'var(--pos)'} ${Math.round(Math.min(1, Math.abs(v)) * 100)}%, var(--mid))`;
+const tip = $('#tip');
+// tooltip text comes back decoded from the attribute: escape it all, then allow only <b>, <i>, <br>
+const safeTip = raw => esc(raw).replace(/&lt;(\/?)(b|i|br)&gt;/g, '<$1$2>');
+function showTip(e, html) { tip.innerHTML = safeTip(html); tip.style.opacity = 1; const w = tip.offsetWidth, h = tip.offsetHeight; let x = e.clientX + 14, y = e.clientY + 14; if (x + w > innerWidth - 8) x = e.clientX - w - 14; if (y + h > innerHeight - 8) y = e.clientY - h - 14; tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.max(8, y) + 'px'; }
+const hideTip = () => tip.style.opacity = 0;
+// any element with data-tip shows it on hover
+document.addEventListener('mousemove', e => { const t = e.target.closest('[data-tip]'); t ? showTip(e, t.dataset.tip) : hideTip(); });
+const T = k => (M.topics || {})[k] || k || '–';
+// the key quote, highlighted where it stands in the text
+const qmark = (q, src) => `<mark class="q" ${src === 'rules' ? 'data-tip="Picked automatically: the sentence with the call to vote, or the most on-topic one"' : 'data-tip="Picked by hand"'}>${esc(q)}</mark>`;
+function markQuote(text, quote, src) {
+  if (!quote) return esc(text);
+  const words = quote.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const m = new RegExp(words.join('\\s+')).exec(text);
+  return m ? esc(text.slice(0, m.index)) + qmark(m[0], src) + esc(text.slice(m.index + m[0].length)) : esc(text);
+}
+const badge = d => d.new ? '<span class="badge">new</span>' : d.new === 0 ? '<span class="badge ret">returning</span>' : '';
+const srcBadge = s => s && s !== 'hand' ? `<span class="badge src" data-tip="${esc(s === 'rules' ? 'Automatic keyword/phrase rules – see Methods for accuracy' : s)}">${esc(s)}</span>` : '';
+const hbars = (rows, max, fmt = num) => rows.map(r => `<div class="hbar" ${r.tip ? `data-tip="${esc(r.tip)}"` : ''}><span>${r.label}</span><span class="track"><i style="width:${Math.max(1, r.v / (max || 1) * 100)}%;background:${r.color || 'var(--seq)'}"></i>${r.b != null ? `<i class="b" style="width:${Math.max(0.5, r.b / (max || 1) * 100)}%"></i>` : ''}</span><em>${fmt(r.v)}</em></div>`).join('');
+
+let M = {}, term = 15;
+const view = $('#view');
+
+// ---------------------------------------------------------------- routing
+const ROUTES = {overview, trending, topics, members, seats, search, sessions, methods};
+async function route() {
+  const [name, arg] = (location.hash.slice(1) || 'overview').split('/');
+  document.querySelectorAll('#tabs a').forEach(a => a.setAttribute('aria-current', a.hash === '#' + name ? 'page' : 'false'));
+  view.innerHTML = '<p class="muted">Loading…</p>';
+  try { await (ROUTES[name] || overview)(arg && decodeURIComponent(arg)); }
+  catch (err) { view.innerHTML = `<p>Could not load: ${esc(err.message)}</p>`; }
+}
+addEventListener('hashchange', route);
+$('#term').addEventListener('change', e => { term = +e.target.value; route(); });
+
+api('meta').then(m => {
+  M = m;
+  $('#term').innerHTML = m.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima (${t.first.slice(0, 4)}–${t.term === m.terms[0].term ? '' : t.last.slice(0, 4)})</option>`).join('');
+  term = m.terms[0].term;
+  route();
+});
+
+// ---------------------------------------------------------------- overview
+async function overview() {
+  const d = await api('overview', {term});
+  const k = d.kpi, prev = d.other_term;
+  const tt = await api('terms_topics');
+  const newRow = d.new.find(r => r.new === 1) || {}, oldRow = d.new.find(r => r.new === 0) || {};
+  const newSeats = (d.new_total.find(r => r.new === 1) || {}).n || 0, seats = d.new_total.reduce((a, r) => a + r.n, 0);
+  const tw = Object.values(d.topics).reduce((a, b) => a + b, 0) || 1, ow = Object.values(d.topics_other).reduce((a, b) => a + b, 0) || 1;
+  const topics = Object.keys(d.topics).filter(t => t !== 'other').sort((a, b) => d.topics[b] - d.topics[a]);
+  const facs = [...new Set(d.faction_topic.map(r => r.faction))].sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
+  const fw = {}; d.faction_topic.forEach(r => fw[r.faction] = (fw[r.faction] || 0) + r.w);
+  const ft = {}; d.faction_topic.forEach(r => ft[r.faction + '|' + r.topic] = r.w / fw[r.faction]);
+  const maxShare = Math.max(...Object.values(ft));
+  const sitIds = [...new Set(d.by_sitting.map(r => r.sitting_id))];
+  view.innerHTML = `
+  <div class="head"><h1>${term}th Saeima: what is being discussed</h1>
+   <p>Debate speeches by deputies only (no chair, rapporteur reports or procedure). Topics come from hand labels where available and automatic rules elsewhere (see Methods).</p></div>
+  <div class="kpis">
+   <div class="kpi"><b>${k.sittings}</b><span>sittings analysed</span></div>
+   <div class="kpi"><b>${num(k.speeches)}</b><span>debate speeches</span></div>
+   <div class="kpi"><b>${num(k.words)}</b><span>words spoken</span></div>
+   <div class="kpi"><b>${k.speakers}</b><span>deputies took part in debates</span></div>
+   ${term === 15 ? `<div class="kpi"><b>${newSeats} of ${seats}</b><span>deputies newly elected (first term)</span></div>
+   <div class="kpi"><b>${pct((newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1))}</b><span>of debate words came from new members</span></div>` : (k.votes ? `<div class="kpi"><b>${num(k.votes)}</b><span>per-deputy vote records</span></div>` : `<div class="kpi" data-tip="A whole term of per-deputy votes is ~10 000 pages; add them with crawl --votes-14"><b>–</b><span>per-deputy votes not loaded for this term</span></div>`)}
+  </div>
+  <div class="grid">
+   <div class="card"><h3>Topics by share of debate words</h3><p class="small">Bar: ${term}th Saeima · thin grey line: ${prev}th Saeima, for comparison.</p>
+    <div class="legend"><span>${sw('AS').replace('var(--s1)', 'var(--seq)')}${term}th</span><span><i class="sw" style="background:var(--axis)"></i>${prev}th</span></div>
+    ${hbars(topics.map(t => ({label: esc(T(t)), v: d.topics[t] / tw, b: (d.topics_other[t] || 0) / ow, tip: `${esc(T(t))}<br>${term}th: ${pct(d.topics[t] / tw, 1)}<br>${prev}th: ${pct((d.topics_other[t] || 0) / ow, 1)}`})), Math.max(...topics.map(t => Math.max(d.topics[t] / tw, (d.topics_other[t] || 0) / ow))), v => pct(v, 1))}</div>
+   <div class="card"><h3>Who talks most</h3><p class="small">Debate words, ${term}th Saeima. Click a name for the member's profile.</p>
+    ${hbars(d.top_speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.words, color: fc(s.faction), tip: `${esc(s.speaker)} (${esc(s.faction)})<br>${s.speeches} speeches, ${num(s.words)} words`})), d.top_speakers[0]?.words)}
+    <div class="legend">${facs.map(f => `<span>${sw(f)}${esc(f)}</span>`).join('')}</div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Each party's agenda</h3><p class="small">Share of each faction's debate words that went to each topic. Darker = bigger share of that party's speaking time.</p>
+   <div class="scroll"><table class="heat"><thead><tr><th>Topic</th>${facs.map(f => `<th>${sw(f)}${esc(f)}</th>`).join('')}</tr></thead><tbody>
+   ${topics.map(t => `<tr><td>${esc(T(t))}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${v / maxShare > .55 ? '#fff' : 'inherit'}" data-tip="${esc(f)} · ${esc(T(t))}: ${pct(v, 1)} of the party's words">${v ? pct(v) : ''}</td>`; }).join('')}</tr>`).join('')}
+   </tbody></table></div></div>
+  ${term === 15 ? `<div class="card" style="margin-top:16px"><h3>New members vs returning members</h3><p class="small">Share of seats compared with share of debate speeches and words.</p>
+   ${hbars([{label: 'New: seats', v: newSeats / (seats || 1), color: 'var(--s4)'}, {label: 'New: speeches', v: (newRow.speeches || 0) / ((newRow.speeches || 0) + (oldRow.speeches || 0) || 1), color: 'var(--s4)'}, {label: 'New: words', v: (newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1), color: 'var(--s4)'}], 1, v => pct(v))}</div>` : ''}
+  <div class="card" style="margin-top:16px"><h3>Topics across terms</h3><p class="small">Share of each Saeima's debate words. Darker = bigger share. Automatic labels (see Methods).</p>
+   ${termsHeat(tt)}</div>
+  <div class="card" style="margin-top:16px"><h3>Topic mix, sitting by sitting</h3><p class="small">One small chart per topic; each bar is a sitting (oldest left), height = topic's share of that sitting's debate words.</p>
+   <div class="smalls">${topics.slice(0, 12).map(t => spark(t, d.by_sitting, sitIds)).join('')}</div></div>`;
+}
+
+function termsHeat(tt) {
+  const terms = [...new Set(tt.map(r => r.term))].sort((a, b) => a - b);
+  const share = {}; tt.forEach(r => share[r.term + '|' + r.topic] = r.share);
+  const topics = Object.keys(M.topics).filter(t => t !== 'other').sort((a, b) => (share[terms.at(-1) + '|' + b] || 0) - (share[terms.at(-1) + '|' + a] || 0));
+  const mx = Math.max(...tt.filter(r => r.topic !== 'other').map(r => r.share));
+  return `<div class="scroll"><table class="heat"><thead><tr><th>Topic</th>${terms.map(t => `<th>${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${esc(T(t))}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" style="background:${seq(v / mx)};color:${v / mx > .55 ? '#fff' : 'inherit'}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}">${pct(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+function spark(t, rows, sits, highlight = []) {
+  const tot = {}; rows.forEach(r => tot[r.sitting_id] = (tot[r.sitting_id] || 0) + r.w);
+  const v = sits.map(s => { const r = rows.find(x => x.sitting_id === s && x.topic === t); return {s, d: (rows.find(x => x.sitting_id === s) || {}).date, v: r ? r.w / tot[s] : 0}; });
+  const mx = Math.max(.05, ...v.map(x => x.v)), W = 170, H = 46, bw = W / Math.max(v.length, 1);
+  return `<div class="card"><div class="small" style="color:var(--ink)">${esc(T(t))}</div><svg viewBox="0 0 ${W} ${H}" height="${H}">${v.map((x, i) => `<rect x="${i * bw + 1}" y="${H - x.v / mx * H}" width="${Math.max(1, bw - 2)}" height="${x.v / mx * H}" rx="1" fill="${highlight.includes(x.s) ? 'var(--s2)' : 'var(--seq)'}" data-tip="${esc(x.d)}: ${pct(x.v, 1)}"/>`).join('')}<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="var(--axis)"/></svg></div>`;
+}
+
+// ---------------------------------------------------------------- trending
+async function trending() {
+  const n = +(sessionStorage.getItem('latest') || 3);
+  const d = await api('trending', {term, latest: n});
+  const mx = Math.max(...d.topics.map(t => Math.abs(t.delta)), .01);
+  const sits = [...new Set(d.series.map(r => r.sitting_id))];
+  view.innerHTML = `
+  <div class="head"><h1>Trending in the latest sittings</h1>
+   <p>The latest <select id="latest">${[2, 3, 5, 8].map(x => `<option ${x === n ? 'selected' : ''}>${x}</option>`).join('')}</select> sittings
+   (${d.recent.map(r => esc(r.date)).join(', ')}) compared with ${esc(d.baseline)}.</p></div>
+  <div class="grid">
+   <div class="card"><h3>Rising and falling topics</h3><p class="small">Change in share of debate words, percentage points. Blue: more talked about lately; red: less.</p>
+    ${d.topics.filter(t => t.topic !== 'other').map(t => `<div class="hbar" data-tip="${esc(T(t.topic))}<br>latest: ${pct(t.recent, 1)} · before: ${pct(t.before, 1)}"><span>${esc(T(t.topic))}</span>
+     <span class="track" style="display:grid;grid-template-columns:1fr 1fr"><span style="position:relative">${t.delta < 0 ? `<i style="left:auto;right:0;width:${Math.abs(t.delta) / mx * 100}%;background:var(--neg);border-radius:4px 0 0 4px"></i>` : ''}</span><span style="position:relative;border-left:1px solid var(--axis)">${t.delta > 0 ? `<i style="width:${t.delta / mx * 100}%;background:var(--pos)"></i>` : ''}</span></span>
+     <em>${t.delta > 0 ? '+' : ''}${(t.delta * 100).toFixed(1)}</em></div>`).join('')}</div>
+   <div class="card"><h3>Words on the rise</h3><p class="small">Words used far more in the latest sittings than before (log-odds z-score). Click to search.</p>
+    <div class="scroll"><table><thead><tr><th>Word</th><th class="num">Latest</th><th class="num">Before</th><th class="num">z</th></tr></thead><tbody>
+    ${d.words.slice(0, 20).map(w => `<tr class="click" data-q="${esc(w.form)}"><td>${esc(w.form)}</td><td class="num">${w.recent}</td><td class="num">${w.before}</td><td class="num">${w.z.toFixed(1)}</td></tr>`).join('')}
+    </tbody></table></div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Every topic over the term</h3><p class="small">Orange bars are the latest sittings.</p>
+   <div class="smalls">${Object.keys(M.topics).filter(t => t !== 'other').map(t => spark(t, d.series, sits, d.recent.map(r => r.sitting_id))).join('')}</div></div>`;
+  $('#latest').onchange = e => { sessionStorage.setItem('latest', e.target.value); trending(); };
+  view.querySelectorAll('tr[data-q]').forEach(tr => tr.onclick = () => { sessionStorage.setItem('q', tr.dataset.q); location.hash = 'search'; });
+}
+
+// ---------------------------------------------------------------- topics
+async function topics(arg) {
+  const ov = await api('overview', {term});
+  const list = Object.keys(ov.topics).filter(t => t !== 'other').sort((a, b) => ov.topics[b] - ov.topics[a]);
+  const t = arg && M.topics[arg] ? arg : list[0];
+  const d = await api('topic/' + t, {term});
+  const facs = d.by_faction.filter(r => r.faction);
+  const pos = {}; d.positions.forEach(r => { pos[r.faction] = pos[r.faction] || {}; pos[r.faction][r.position] = r.n; });
+  const mxT = Math.max(...d.over_time.map(r => r.share), .01);
+  view.innerHTML = `
+  <div class="head"><h1>${esc(T(t))}</h1><p>Pick a topic to see which parties and members carry it, and which side they argue.</p>
+   <div class="chips">${list.map(x => `<a class="chip" href="#topics/${x}" aria-pressed="${x === t}">${esc(T(x))}</a>`).join('')}</div></div>
+  <div class="grid">
+   <div class="card"><h3>Words by party</h3>${hbars(facs.map(r => ({label: sw(r.faction) + esc(r.faction), v: r.w, color: fc(r.faction), tip: `${esc(r.faction)}: ${r.n} speeches`})), facs[0]?.w)}</div>
+   <div class="card"><h3>Which side parties argued</h3><p class="small">Speeches with a clear call to vote for or against (hand labels or phrase rules). Grey: no clear call.</p>
+    ${facs.map(r => { const p = pos[r.faction] || {}, s = p.support || 0, o = p.oppose || 0, u = (p.unclear || 0) + (p.mixed || 0), n = s + o + u || 1;
+      return `<div class="hbar" data-tip="${esc(r.faction)}: ${s} for, ${o} against, ${u} unclear"><span>${sw(r.faction)}${esc(r.faction)}</span><span class="track" style="display:flex;gap:2px">
+      <i style="position:static;width:${s / n * 100}%;background:var(--pos);border-radius:3px"></i><i style="position:static;width:${o / n * 100}%;background:var(--neg);border-radius:3px"></i><i style="position:static;width:${u / n * 100}%;background:var(--line);border-radius:3px"></i></span><em>${s}/${o}</em></div>`; }).join('')}
+    <div class="legend"><span><i class="sw" style="background:var(--pos)"></i>for</span><span><i class="sw" style="background:var(--neg)"></i>against</span><span><i class="sw" style="background:var(--line)"></i>unclear</span></div></div>
+   <div class="card"><h3>Over time</h3><p class="small">Share of all debate words, by ${term === 15 ? 'sitting' : 'month'}.</p>
+    <svg viewBox="0 0 400 120" height="120">${d.over_time.map((r, i, a) => { const bw = 400 / a.length; return `<rect x="${i * bw + 1}" y="${110 - r.share / mxT * 100}" width="${Math.max(1, bw - 2)}" height="${r.share / mxT * 100}" rx="2" fill="var(--seq)" data-tip="${esc(r.period)}: ${pct(r.share, 1)}"/>`; }).join('')}<line x1="0" x2="400" y1="110" y2="110" stroke="var(--axis)"/></svg>
+    <div class="small">${esc(d.over_time[0]?.period || '')} → ${esc(d.over_time.at(-1)?.period || '')}</div></div>
+   <div class="card"><h3>Members who speak on it most</h3>${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: `${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Agenda items that drove it</h3><table><thead><tr><th>Item</th><th>First debated</th><th class="num">Speeches</th><th class="num">Words</th></tr></thead><tbody>
+   ${d.items.map(i => `<tr><td>${esc(i.agenda)}</td><td>${esc(i.date)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+// ---------------------------------------------------------------- members
+let depCache = {};
+async function deputies() { return depCache[term] ||= await api('deputies', {term}); }
+async function members(person) {
+  const deps = await deputies();
+  const st = JSON.parse(sessionStorage.getItem('mf') || '{"onlyNew":true,"f":"","q":"","sort":"words","dir":-1}');
+  st.sort ||= 'words'; st.dir ||= -1;
+  const facs = [...new Set(deps.map(d => d.faction).filter(Boolean))].sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
+  const cols = [
+    ['name', 'Member'], ['faction', 'Party'], ['age', 'Age', 'Age this year, from the birth year (CVK 2026 candidate data, or Wikidata for earlier members)'],
+    ['speeches', 'Speeches'], ['words', 'Words'], ['top_topic', 'Main topic'],
+    ['years_total', 'Years in Saeima', 'All terms served since 1993, from the Saeima profile'],
+    ['words_per_year', 'Words / year', 'Debate words per year served in the Saeima, counted over the terms loaded here (12th–15th). Very short tenures extrapolate a few weeks.'],
+    ['heat', 'Heat', 'Heat of the words: exclamations, interjections, sharp language (0–1)'],
+    ...(term === 15 ? [['participation', 'Votes cast', 'Share of the votes this member took part in'], ['with_faction', 'With party', 'How often they voted like their own party\'s majority']] : [])];
+  const numeric = new Set(['age', 'speeches', 'words', 'years_total', 'words_per_year', 'heat', 'participation', 'with_faction']);
+  view.innerHTML = `
+  <div class="head"><h1>Members</h1><p>${term === 15 ? `Newly elected members are shown first; switch the filter to see everyone. "New" means the Saeima's own profile lists no earlier term.` : `Deputies of the ${ord(term)} Saeima, including those who left during the term.`} Names can be typed without diacritics (<i>stepanenko</i> finds Stepaņenko). Click a column to sort.</p>
+   <div class="row" style="margin-top:10px"><input id="mq" type="search" placeholder="Find a member" value="${esc(st.q)}" aria-label="Find a member" style="width:min(100%,280px)">
+   ${term === 15 ? `<button class="chip" id="onlyNew" aria-pressed="${st.onlyNew}">Newly elected only</button>` : ''}
+   <select id="mf" aria-label="Party"><option value="">All parties</option>${facs.map(f => `<option ${f === st.f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div></div>
+  <div id="profile"></div>
+  <div class="card"><div class="scroll"><table><thead><tr>${cols.map(([k, l, t]) => `<th class="${numeric.has(k) ? 'num' : ''}" data-k="${k}" style="cursor:pointer" ${t ? `data-tip="${esc(t)}"` : ''}>${l}${st.sort === k ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody id="mt"></tbody></table></div></div>`;
+  const draw = () => {
+    sessionStorage.setItem('mf', JSON.stringify(st));
+    const qf = fold(st.q);
+    let rows = deps.filter(d => (!st.onlyNew || term !== 15 || d.new) && (!st.f || d.faction === st.f) && (!qf || fold(d.name + ' ' + d.faction).includes(qf)));
+    const key = st.sort === 'name' ? (d => fold(d.last + ' ' + d.first)) : st.sort === 'top_topic' ? (d => T(d.top_topic)) : (d => d[st.sort]);
+    rows.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * st.dir; });
+    $('#mt').innerHTML = rows.map(d => `<tr class="click" data-p="${esc(d.person)}"><td><b>${esc(d.name)}</b> ${term === 15 ? badge(d) : ''}${term === 15 && d.status === 'previous' ? ' <span class="small">(left)</span>' : ''}</td><td style="white-space:nowrap">${sw(d.faction)}${esc(d.faction || '–')}</td>
+      <td class="num">${d.age ?? '–'}</td><td class="num">${d.speeches}</td><td class="num">${num(d.words)}</td><td>${esc(d.top_topic ? T(d.top_topic) : '–')}</td>
+      <td class="num">${yrs(d.years_total)}</td><td class="num">${num(d.words_per_year)}</td><td class="num">${d.heat == null ? '–' : d.heat.toFixed(2)}</td>
+      ${term === 15 ? `<td class="num">${pct(d.participation)}</td><td class="num">${pct(d.with_faction)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">Nobody matches.</td></tr>`;
+    view.querySelectorAll('#mt tr[data-p]').forEach(tr => tr.onclick = () => { location.hash = 'members/' + encodeURIComponent(tr.dataset.p); });
+  };
+  view.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
+    const k = th.dataset.k; st.dir = st.sort === k ? -st.dir : (numeric.has(k) ? -1 : 1); st.sort = k;
+    view.querySelectorAll('th[data-k]').forEach(h => h.textContent = h.textContent.replace(/ [▲▼]$/, ''));
+    th.textContent += st.dir > 0 ? ' ▲' : ' ▼'; draw();
+  });
+  $('#mq').oninput = e => { st.q = e.target.value; draw(); };
+  $('#mf').onchange = e => { st.f = e.target.value; draw(); };
+  if ($('#onlyNew')) $('#onlyNew').onclick = e => { st.onlyNew = !st.onlyNew; e.target.setAttribute('aria-pressed', st.onlyNew); draw(); };
+  draw();
+  if (person) await profile(person);
+}
+
+async function profile(person) {
+  const d = await api('deputy/' + encodeURIComponent(person), {term});
+  const rec = d.records.find(r => r.term === term) || d.records[0];
+  const P = d.person;
+  const born = P?.birth_year ? `Born ${P.birth_year} <span data-tip="${esc(P.birth_src)}${P.birth_src === 'Wikidata' ? ' (not official)' : ''}" class="badge src">${esc(P.birth_src === 'Wikidata' ? 'Wikidata' : 'CVK')}</span>` : '<span data-tip="No birth year in the CVK 2026 candidate data or Wikidata">Birth year unknown</span>';
+  const cur = d.terms.find(t => t.term === term) || {}, prevT = d.terms.find(t => t.term < term);
+  const tp = d.topics.filter(t => t.term === term && t.topic !== 'other'), mx = tp[0]?.w || 1;
+  const prevTopics = d.topics.filter(t => prevT && t.term === prevT.term && t.topic !== 'other').slice(0, 5);
+  const pos = Object.fromEntries(d.positions.map(p => [p.position, p.n]));
+  const cons = Object.fromEntries(d.consistency.map(p => [p.consistency, p.n]));
+  const mxW = Math.max(...d.timeline.map(x => x.w), 1);
+  $('#profile').innerHTML = `<div class="card" style="margin-bottom:16px" id="prof">
+   <div class="row" style="justify-content:space-between"><div><h2>${esc(rec.name)} ${term === 15 ? badge(rec) : ''}</h2>
+    <div class="small">${sw(rec.faction)}${esc(rec.faction_label || rec.faction || '')}${rec.district ? ' · ' + esc(rec.district) + ' district' : ''}${P?.terms?.filter(t => t !== term).length ? ' · also served in the ' + P.terms.filter(t => t !== term).map(ord).join(', ') + ' Saeima' : ''}${rec.url ? ` · <a href="${esc(rec.url)}">Saeima profile</a>` : ''}</div></div>
+    <button class="chip" onclick="location.hash='members'">Close</button></div>
+   <div class="kpis" style="margin-top:12px">
+    <div class="kpi"><b>${cur.speeches || 0}</b><span>debate speeches in ${cur.sittings || 0} sittings</span></div>
+    <div class="kpi"><b>${num(cur.words)}</b><span>words</span></div>
+    <div class="kpi"><b>${P?.age ?? '–'}</b><span>${born}${P?.age && P.first_year ? `<br>first elected ${P.first_year}, at about ${P.first_year - P.birth_year}` : ''}</span></div>
+    <div class="kpi"><b>${yrs(P?.years_total)}</b><span>in the Saeima, all terms (${(P?.terms || []).map(ord).join(', ')})</span></div>
+    <div class="kpi" data-tip="Debate words spoken in the 12th–15th Saeima divided by the time served in those terms${P?.years_loaded < .5 ? '. Short tenure: extrapolated from a few weeks.' : ''}"><b>${num(P?.words_per_year)}</b><span>words per year in the Saeima${P?.wpy_rank && P.years_loaded >= .5 ? ` · #${P.wpy_rank} of ${P.wpy_of}` : ''}</span></div>
+    <div class="kpi"><b>${cur.heat == null ? '–' : cur.heat.toFixed(2)}</b><span>average heat of words</span></div>
+    ${d.voting ? `<div class="kpi"><b>${pct(d.voting.cast / d.voting.votes)}</b><span>of ${d.voting.votes} votes cast</span></div><div class="kpi"><b>${pct(d.voting.with_faction)}</b><span>votes with own party's majority</span></div>` : ''}
+    ${(cons.consistent || cons.contradicts) ? `<div class="kpi"><b>${cons.consistent || 0}/${(cons.consistent || 0) + (cons.contradicts || 0) + (cons.partly || 0)}</b><span>stated positions matched the vote</span></div>` : ''}
+   </div>
+   <div class="prof">
+    <div>
+     <h3>Topics</h3>${hbars(tp.slice(0, 8).map(t => ({label: esc(T(t.topic)), v: t.w, color: fc(rec.faction), tip: `${t.n} speeches`})), mx) || '<p class="small">No debate speeches yet.</p>'}
+     <h3 style="margin-top:14px">Activity by sitting</h3>
+     <svg viewBox="0 0 300 60" height="60">${d.timeline.map((x, i, a) => { const bw = 300 / Math.max(a.length, 1); return `<rect x="${i * bw + 1}" y="${55 - x.w / mxW * 52}" width="${Math.max(1, bw - 2)}" height="${x.w / mxW * 52}" rx="2" fill="${fc(rec.faction)}" data-tip="${esc(x.date)}: ${x.n} speeches, ${num(x.w)} words"/>`; }).join('')}<line x1="0" x2="300" y1="55" y2="55" stroke="var(--axis)"/></svg>
+     <p class="small">Calls to vote: ${pos.support || 0} for · ${pos.oppose || 0} against · ${(pos.unclear || 0) + (pos.mixed || 0)} no clear call</p>
+     ${d.closest_outside.length ? `<h3 style="margin-top:14px">Votes most like… (other parties)</h3>${hbars(d.closest_outside.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: `${esc(s.faction)} · same vote in ${pct(s.agree)} of ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
+     ${d.furthest.length ? `<h3 style="margin-top:14px">Votes least like…</h3>${hbars(d.furthest.slice(0, 5).map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: `${esc(s.faction)} · ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
+     ${d.words.length ? `<h3 style="margin-top:14px">Their distinctive words</h3><div class="words">${d.words.map(w => `<span data-tip="${w.n} times, ${w.ratio}× the Saeima average">${esc(w.form)}</span>`).join('')}</div>` : ''}
+     ${prevT ? `<h3 style="margin-top:14px">In the ${prevT.term}th Saeima</h3><p class="small">${prevT.speeches} debate speeches, ${num(prevT.words)} words. Main topics: ${prevTopics.map(t => esc(T(t.topic))).join(', ') || '–'}.</p>` : ''}
+    </div>
+    <div><h3>Speeches</h3><p class="small">Newest first. Labels marked <span class="badge src">rules</span> are automatic.</p>
+     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>` : ''}<span>${esc(T(s.topic))}</span>${srcBadge(s.topic_src)}<span>${esc(s.role)}</span>${s.vote_cast ? `<span>voted <b>${esc(s.vote_cast)}</b>${s.consistency ? ' (' + esc(s.consistency) + ')' : ''}</span>` : ''}${s.applause ? `<span>${s.applause} applause</span>` : ''}</div>
+       <div style="font-size:13px;margin-top:2px">${esc(s.agenda)}</div>
+       ${s.summary ? `<p style="margin:4px 0">${esc(s.summary)}</p>` : ''}
+       <p class="ctx">${esc(s.pre)}${s.hit ? qmark(s.hit, s.quote_src) : ''}${esc(s.post)}</p>
+       <details data-id="${esc(s.id)}"><summary>Full text (${s.words} words)</summary><div class="full">Loading…</div></details></div>`).join('') || '<p class="small">None in this term.</p>'}
+    </div>
+   </div></div>`;
+  $('#profile').querySelectorAll('details[data-id]').forEach(det => det.addEventListener('toggle', async () => {
+    if (!det.open || det.dataset.loaded) return; det.dataset.loaded = 1;
+    const s = await api('speech/' + encodeURIComponent(det.dataset.id));
+    det.querySelector('.full').innerHTML = markQuote(s.text, s.quote, s.quote_src);
+  }));
+  $('#prof').scrollIntoView({block: 'start'});
+}
+
+// ---------------------------------------------------------------- seat map
+async function seats() {
+  // the real seating plan of the sitting chamber (saeima.lv seat chart), whatever term is selected elsewhere
+  const {seats: all} = await api('seats');
+  const people = all.filter(x => x.name);
+  const mode = sessionStorage.getItem('seatmode') || 'faction';
+  let find = sessionStorage.getItem('seatfind') || '';
+  const facs = [...new Set(people.map(d => d.faction))].map(f => ({f, n: people.filter(d => d.faction === f).length})).sort((a, b) => b.n - a.n);
+  const note = +$('#term').value !== 15 ? '<p class="small">The seat map always shows the current (15th) Saeima.</p>' : '';
+  const modes = [['faction', 'Party'], ['new', 'New vs returning'], ['words', 'Words spoken'], ['wpy', 'Words / year in Saeima'], ['age', 'Age'], ['years', 'Years in Saeima'], ['heat', 'Heat of words'], ['loyal', 'Votes with party']];
+  view.innerHTML = `<div class="head"><h1>Seat map</h1>${note}
+   <p>Where each of the ${people.length} deputies sits in the chamber, from the Saeima's own <a href="https://www.saeima.lv/lv/deputati/deputatu-izvietojums-saeimas-sezu-zale/">seating chart</a>. Hover for details, click to open a profile, or type a name to find a seat (diacritics optional).</p>
+   <div class="row" style="margin:10px 0"><input id="sfind" type="search" placeholder="Find a deputy, e.g. stepanenko" value="${esc(find)}" aria-label="Find a deputy's seat" style="width:min(100%,300px)"><span class="small" id="sfound"></span></div>
+   <div class="chips">${modes.map(([k, l]) => `<button class="chip" data-m="${k}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div></div>
+   <div class="card"><div class="scroll"><div class="chart" id="hemi" style="min-width:1100px"></div></div><div class="legend" id="hlegend"></div></div>`;
+  view.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { sessionStorage.setItem('seatmode', b.dataset.m); seats(); });
+  const ext = k => { const v = people.map(d => d[k]).filter(v => v != null); return [Math.min(...v), Math.max(...v)]; };
+  const scale = (k, d, sq) => { const [lo, hi] = ext(k); if (d[k] == null) return 'var(--mid)'; const t = (d[k] - lo) / ((hi - lo) || 1); return seq(sq ? Math.sqrt(t) : t); };
+  const color = d => mode === 'faction' ? fc(d.faction) : mode === 'new' ? (d.new ? 'var(--s4)' : 'var(--axis)')
+    : mode === 'words' ? scale('words', d, true) : mode === 'wpy' ? scale('words_per_year', d, true) : mode === 'age' ? scale('age', d)
+    : mode === 'years' ? scale('years_total', d) : mode === 'heat' ? scale('heat', d) : (d.with_faction == null ? 'var(--mid)' : seq((d.with_faction - .8) / .2));
+  const range = k => { const [lo, hi] = ext(k); return `${num(lo)} → ${num(hi)}`; };
+  $('#hlegend').innerHTML = {faction: facs.map(x => `<span>${sw(x.f)}${esc(x.f)} · ${x.n}</span>`).join('') + '<span>bold outline = newly elected</span>',
+    new: `<span><i class="sw" style="background:var(--s4)"></i>new (${people.filter(d => d.new).length})</span><span><i class="sw" style="background:var(--axis)"></i>returning (${people.filter(d => !d.new).length})</span>`,
+    words: `<span>light → dark: debate words ${range('words')} (square-root scale)</span>`, wpy: `<span>light → dark: words per year in the Saeima ${range('words_per_year')}</span>`,
+    age: `<span>light → dark: age ${range('age')}</span>`, years: `<span>light → dark: years in the Saeima, ${yrs(ext('years_total')[0])} → ${yrs(ext('years_total')[1])}</span>`,
+    heat: '<span>light = calm · dark = heated words · grey = no speeches</span>', loyal: '<span>light = votes with own party ≤80% · dark = 100% · grey = no votes</span>'}[mode] + '<span>grey dots: government and President seats</span>';
+  const label = d => `${d.first ? d.first[0] + '.' : ''} ${d.last || d.name.split(' ').slice(-1)[0]}`;
+  const S = 5;
+  const draw = () => {
+    const f = fold(find.trim());
+    const hit = d => f && fold(d.name).includes(f);
+    const n = f ? people.filter(hit).length : 0;
+    $('#sfound').textContent = f ? (n ? `${n} found` : 'no match') : '';
+    $('#hemi').innerHTML = `<svg viewBox="-110 -70 1720 940" role="img" aria-label="Seating plan of the Saeima">` + all.map(x => {
+      const X = (x.x * S).toFixed(1), Y = (x.y * S).toFixed(1);
+      if (!x.name) return `<circle cx="${X}" cy="${Y}" r="7" fill="var(--axis)" data-tip="${esc(x.label || 'Seat')}"/>`;
+      let a = x.angle; if (a < -90) a += 180;  // keep every label upright
+      const t = label(x), on = hit(x), dim = f && !on;
+      const fit = t.length * 8.6 > 88 ? ' textLength="88" lengthAdjust="spacingAndGlyphs"' : '';  // long names squeeze to the seat
+      return `<a href="#members/${encodeURIComponent(x.person)}"${on ? ' data-hit="1"' : ''}><g transform="translate(${X} ${Y}) rotate(${a})" opacity="${dim ? .18 : 1}"
+        data-tip="<b>${esc(x.name)}</b>${x.new ? ' (new)' : ''}<br>${esc(x.faction || '')}${x.age ? ' · age ' + x.age : ''}${x.years_total != null ? ' · ' + yrs(x.years_total) + ' in Saeima' : ''}<br>${x.speeches || 0} speeches, ${num(x.words)} words${x.words_per_year != null ? ' · ' + num(x.words_per_year) + ' words/year' : ''}${x.top_topic ? '<br>Main topic: ' + esc(T(x.top_topic)) : ''}${x.with_faction != null ? '<br>Votes with party: ' + pct(x.with_faction) : ''}">
+        <rect x="-48" y="-14" width="96" height="28" rx="14" fill="color-mix(in oklab, ${color(x)} 55%, var(--card))" stroke="${on ? 'var(--ink)' : color(x)}" stroke-width="${on ? 4 : x.new && mode === 'faction' ? 2.6 : 1.2}"/>
+        <text text-anchor="middle" dominant-baseline="central" font-size="15" fill="var(--ink)" font-weight="${on ? 700 : 500}"${fit}>${esc(t)}</text></g></a>`;
+    }).join('') + `<text x="750" y="900" text-anchor="middle" font-size="22" fill="var(--mute)">Presidium in front · ${people.length} deputies</text></svg>`;
+  };
+  // bring the first match into view when the map is wider than the screen
+  const reveal = () => $('#hemi [data-hit]')?.scrollIntoView({block: 'nearest', inline: 'center'});
+  $('#sfind').oninput = e => { find = e.target.value; sessionStorage.setItem('seatfind', find); draw(); reveal(); };
+  draw(); reveal();
+}
+
+// ---------------------------------------------------------------- search
+async function search() {
+  const st = {text: sessionStorage.getItem('q') || '', faction: '', topic: '', term: String(term)};
+  view.innerHTML = `<div class="head"><h1>Search speeches</h1><p>Full-text search over every deputy speech in all loaded terms; names and words match without diacritics. Latvian endings are matched by prefix (e.g. <i>budžet</i> finds budžets, budžetu…); diacritics are optional.</p>
+   <form class="row" id="sf"><input id="sq" type="search" placeholder="e.g. airBaltic, valsts valoda, pensijas" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Search text">
+   <select id="st" aria-label="Term">${M.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima</option>`).join('')}<option value="">All terms</option></select>
+   <select id="sfac" aria-label="Party"><option value="">All parties</option>${[...new Set(M.factions.map(f => f.faction))].map(f => `<option>${esc(f)}</option>`).join('')}</select>
+   <select id="stop" aria-label="Topic"><option value="">All topics</option>${Object.entries(M.topics).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
+   <button class="chip" type="submit">Search</button></form></div><div id="sres"></div>`;
+  $('#st').value = st.term;
+  const run = async () => {
+    st.text = $('#sq').value; sessionStorage.setItem('q', st.text);
+    const d = await api('search', {text: st.text, term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value});
+    const hl = s => esc(s).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mark>');
+    $('#sres').innerHTML = `<p class="small">${num(d.count)} matching speeches${d.by_term.length ? ' (' + d.by_term.map(b => `${b.term}th: ${num(b.n)}`).join(', ') + ')' : ''}${d.count > d.rows.length ? `, showing the ${d.rows.length} best` : ''}.</p>` +
+      d.rows.map(r => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(r.position)}</span>` : ''}</div>
+        <div style="font-size:13px">${esc(r.agenda)}</div><p style="margin:4px 0">${hl(r.snip)}</p>
+        ${r.quote ? `<p class="ctx" style="margin:4px 0">Key quote: ${qmark(r.quote, r.quote_src)}</p>` : ''}
+        <details data-id="${esc(r.id)}"><summary>Full text (${r.words} words)</summary><div class="full">Loading…</div></details></div>`).join('');
+    $('#sres').querySelectorAll('details[data-id]').forEach(det => det.addEventListener('toggle', async () => {
+      if (!det.open || det.dataset.loaded) return; det.dataset.loaded = 1;
+      const s = await api('speech/' + encodeURIComponent(det.dataset.id));
+      det.querySelector('.full').innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? '\n\nSource: ' + esc(s.transcript) : '');
+    }));
+  };
+  $('#sf').onsubmit = e => { e.preventDefault(); run(); };
+  if (st.text) run();
+}
+
+// ---------------------------------------------------------------- sessions
+async function sessions() {
+  const rows = await api('sessions');
+  const ok = rows.filter(r => !r.error), bad = rows.filter(r => r.error);
+  const by = t => ok.filter(r => r.term === t);
+  view.innerHTML = `<div class="head"><h1>Downloaded sessions</h1><p>Every sitting the crawler found and what was extracted from it. Edited transcripts are preferred; the unedited live transcript is used until the edited one is published, or where it is pinned (timestamps for audio).</p></div>
+  <div class="kpis">${[...new Set(ok.map(r => r.term))].sort((a, b) => b - a).map(t => `<div class="kpi"><b>${by(t).length}</b><span>${ord(t)} Saeima sittings · ${num(by(t).reduce((a, r) => a + r.speeches, 0))} deputy speeches · ${num(by(t).reduce((a, r) => a + (r.votes || 0), 0))} vote records</span></div>`).join('')}
+   <div class="kpi"><b>${bad.length}</b><span>failed to download or parse</span></div></div>
+  <div class="card"><div class="scroll"><table><thead><tr><th>Date</th><th>Term</th><th>Kind</th><th>Transcript</th><th class="num">Turns</th><th class="num">Chair</th><th class="num">Deputy speeches</th><th class="num">Words</th><th class="num">Speakers</th><th class="num" data-tip="Vote results read out in the text / per-deputy records from Titania / speeches linked to the vote they argued about">Votes text/records/linked</th><th>Labels</th><th>Audio</th></tr></thead><tbody>
+  ${ok.map(r => `<tr><td style="white-space:nowrap">${esc(r.date)}</td><td>${r.term}</td><td>${esc(r.kind)}</td><td><a href="${esc(r.transcript)}">${esc(r.source)}</a>${JSON.parse(r.alternatives || '[]').length ? ' <span class="small" data-tip="An alternative transcript exists for this day">+alt</span>' : ''}</td>
+    <td class="num">${r.turns}</td><td class="num">${r.chair_turns}</td><td class="num">${r.speeches}</td><td class="num">${num(r.words)}</td><td class="num">${r.speakers}</td><td class="num">${r.text_votes}/${r.votes || 0}/${r.linked || 0}</td><td>${esc(r.labels)}</td><td>${r.audio ? '✓' : ''}</td></tr>`).join('')}
+  </tbody></table></div></div>
+  ${bad.length ? `<div class="card" style="margin-top:16px"><h3>Problems</h3><table><tbody>${bad.map(r => `<tr><td>${esc(r.date || '')}</td><td><a href="${esc(r.transcript)}">${esc(r.title || r.id)}</a></td><td class="small">${esc(r.error)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+}
+
+// ---------------------------------------------------------------- methods
+async function methods() {
+  const e = M.label_eval || {};
+  view.innerHTML = `<div class="head"><h1>Methods and caveats</h1><p>How the numbers are made, how far the automatic labels can be trusted, and what is still open.</p></div>
+  <div class="grid">
+   <div class="card"><h3>Automatic labels vs hand labels</h3><p class="small">The keyword/phrase rules were scored against ${e.speeches || 0} debate speeches that were labelled by hand (10 December 2026).</p>
+    <table><tbody>
+     <tr><td>Topic matches the hand label</td><td class="num">${pct(e.topic_accuracy)}</td></tr>
+     <tr><td>Speech role (debate / rapporteur / procedure)</td><td class="num">${pct(e.role_accuracy)}</td></tr>
+     <tr><td>Position found (explicit call to vote for/against)</td><td class="num">${pct(e.position_coverage)}</td></tr>
+     <tr><td>…and correct when found</td><td class="num">${pct(e.position_accuracy_when_found)}</td></tr>
+     <tr><td>Heat of words: correlation with hand rating</td><td class="num">${e.heat_correlation ?? '–'}</td></tr>
+     <tr><td>Sentiment: correlation with hand rating</td><td class="num">${e.sentiment_correlation ?? '–'}</td></tr>
+    </tbody></table>
+    <p class="small">A position is the speaker's last call to vote. Calls inside an "if" clause ("ja mēs šo atbalstīsim, tad…") and fallbacks ("ja mēs šo neatbalstīsim, tad aicinu noraidīt visu likumprojektu") are hypotheticals, not the speaker's own side, and are skipped.</p>
+    <p class="small">Most topic disagreements are between two defensible topics: ${(e.topic_confusions || []).slice(0, 4).map(c => `${esc(T(c.hand))} vs ${esc(T(c.rules))} (${c.n})`).join(', ')}. Sentiment from rules is too weak to show, so the app uses heat (sharpness of language) instead. Run <code>python -m saeimaread.analyze --sitting ID</code> with an Anthropic API key to label sittings with Claude.</p></div>
+   <div class="card"><h3>Pipeline</h3><pre>crawl  → sitting pages, transcripts, Titania votes, deputies
+parse  → speaker turns, agenda items, vote results in text
+label  → topic / position / heat, link speech → vote
+audio  → voice intensity (pinned sittings with audio)
+db     → data/saeima.db (SQLite + full-text index)</pre>
+    <p class="small">Data: <a href="https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/">saeima.lv sittings</a>, transcripts, <a href="https://titania.saeima.lv/LIVS15/saeimalivs2_dk.nsf/DK?ReadForm&calendar=1">Titania votes</a>, deputy lists and profiles. Built ${esc(M.built)}.</p></div>
+  </div>
+  <div class="grid3" style="margin-top:16px">${CAVEATS.map(([h, t]) => `<div class="card"><h3>${esc(h)}</h3><p style="margin:6px 0 0">${t}</p></div>`).join('')}</div>`;
+}
+const CAVEATS = [
+  ['Who is "new"', 'A 15th-Saeima deputy is new when their Saeima profile lists no other term ("Darbība citos sasaukumos"). Substitute deputies who joined after 3 November 2026 count as new too.'],
+  ['Party on the day', 'Each speech carries the faction printed next to the speaker in the transcript, or in the day\'s vote records. Deputy lists only show today\'s faction.'],
+  ['Chair and procedure', 'The chair\'s turns, deadline settings and announcements are left out of every topic, position and heat figure.'],
+  ['Edited vs unedited', 'The Saeima corrects transcripts for a few days. The newest sittings may still use the unedited text; rerun the crawler to pick up edited versions.'],
+  ['Votes', 'Per-deputy votes are loaded for the 15th Saeima only (a whole term is ~10 000 pages; <code>crawl --votes-14</code> adds them). Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.'],
+  ['Seat map', 'Seats come from the Saeima\'s own seating chart for the current chamber; older terms have no published seating, so the map always shows the 15th Saeima.'],
+  ['Terms covered', 'Transcripts of the 12th–15th Saeima (2014–) are loaded from saeima.lv. Earlier terms exist as transcripts too and can be added with <code>crawl --terms 11 10 …</code>.'],
+  ['Ages', 'Birth years of 15th-Saeima deputies come from the Central Election Commission\'s 2026 candidate data (self-declared). For people who served only earlier, Wikidata is used, marked as such; some have none. Ages are "this year minus birth year", so may be one too high.'],
+  ['Words per year in the Saeima', 'Debate words in the 12th–15th Saeima divided by the time the person served in those terms (exact dates from the Saeima profile; own latest term from mandate date or term start). Years in the Saeima counts all terms since 1993. Members of a few weeks extrapolate wildly; ranks only include people with six months or more.'],
+  ['Audio', 'Voice intensity exists only for sittings pinned with audio (10 December). It is approximate: no per-speech timestamps.'],
+];
+}

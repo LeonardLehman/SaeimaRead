@@ -1,0 +1,247 @@
+"""Load everything into one SQLite file the web app serves: data/saeima.db
+
+Usage:  python -m saeimaread.db
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+
+from .common import PROCESSED, ROOT
+from .label import TOPIC_LABELS
+from .parse import RIGA, fold, load_index
+
+DB = ROOT / "data" / "saeima.db"
+
+SCHEMA = """
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE sittings(id TEXT PRIMARY KEY, term INT, date TEXT, kind TEXT, title TEXT, source TEXT, transcript TEXT,
+  sitting_page TEXT, agenda_nr TEXT, alternatives TEXT, updated TEXT, labels TEXT, audio INT,
+  turns INT, chair_turns INT, speeches INT, words INT, speakers INT, votes INT, text_votes INT, linked INT, error TEXT);
+CREATE TABLE deputies(person TEXT, term INT, id TEXT, name TEXT, first TEXT, last TEXT, faction TEXT, faction_label TEXT,
+  status TEXT, mandate TEXT, district TEXT, url TEXT, new INT, other_terms TEXT, elected_from TEXT, mandate_from TEXT,
+  PRIMARY KEY(person, term));
+CREATE TABLE speeches(id TEXT PRIMARY KEY, sitting_id TEXT, term INT, date TEXT, seq INT, kind TEXT, speaker TEXT,
+  person TEXT, deputy_id TEXT, faction TEXT, role TEXT, agenda TEXT, doc_nr TEXT, words INT, applause INT,
+  interjections INT, text TEXT, topic TEXT, topic_src TEXT, agenda_topic TEXT, position TEXT, position_src TEXT,
+  heat REAL, heat_src TEXT, sentiment REAL, sentiment_src TEXT, tone TEXT, summary TEXT, quote TEXT, quote_src TEXT, quote_ok INT,
+  vote_id TEXT, vote_motive TEXT, vote_cast TEXT, consistency TEXT, voice REAL, start TEXT);
+CREATE INDEX sp_person ON speeches(person, term);
+CREATE INDEX sp_sitting ON speeches(sitting_id);
+CREATE VIRTUAL TABLE speeches_fts USING fts5(text, speaker, agenda, content='speeches', content_rowid='rowid',
+  tokenize='unicode61 remove_diacritics 2');
+CREATE TABLE votes(id TEXT PRIMARY KEY, sitting_id TEXT, term INT, time TEXT, motive TEXT, doc_nr TEXT,
+  par INT, pret INT, atturas INT, nebalsoja INT);
+CREATE TABLE vote_casts(vote_id TEXT, person TEXT, name TEXT, faction TEXT, vote TEXT);
+CREATE INDEX vc_person ON vote_casts(person);
+CREATE INDEX vc_vote ON vote_casts(vote_id);
+CREATE TABLE word_counts(sitting_id TEXT, term INT, stem TEXT, form TEXT, n INT);
+CREATE INDEX wc_stem ON word_counts(stem);
+CREATE INDEX wc_sit ON word_counts(sitting_id);
+CREATE TABLE people(person TEXT PRIMARY KEY, name TEXT, birth_year INT, birth_src TEXT, birth_url TEXT,
+  terms TEXT, periods TEXT, first_year INT, years_total REAL, years_loaded REAL, words_loaded INT, words_per_year REAL);
+CREATE TABLE seats(row INT, nr INT, x REAL, y REAL, angle REAL, person TEXT, name TEXT, label TEXT);
+CREATE TABLE voting_stats(person TEXT, term INT, faction TEXT, votes INT, cast INT, with_faction REAL, PRIMARY KEY(person, term));
+"""
+
+WORD = re.compile(r"[a-zāčēģīķļņšūž]{5,}")
+STOP = set("""kolēģi kolēģ paldies deputāt saeima saeimas likumprojekt priekšlikum komisij lasījum balsojum lūdzu kungs
+kundze tātad šobrīd patiesībā attiecīgi piemēram vienkārši jebkurā faktiski protams manuprāt godātie cienījamie godājamie
+priekšsēdētāj sēdes vadītāj aicinu tieši tomēr kāpēc jautājum šajā šodien šogad gadījum vienlaikus pašlaik lēmuma projekt
+likuma likumā likums grozījum gribu varētu vajadzētu jebkur visiem visus mūsu jūsu viņiem tāpēc kādēļ kurā kuras kuriem
+tikai vairāk mazāk varbūt nekādu nekāds tādēļ tāpat kopumā kamēr atkal joprojām diemžēl redzam zināt saprotam teikt
+saka teica runāt runājam svarīgi labdien labrīt lielā daļa""".split())
+
+
+def stem(w: str) -> str:
+    return w[:7]
+
+
+STOP = {stem(w) for w in STOP}
+
+
+# first sitting of each term; the next term's first sitting ends the previous one
+TERM_START = {5: "1993-07-06", 6: "1995-11-07", 7: "1998-11-03", 8: "2002-11-05", 9: "2006-11-07", 10: "2010-11-02",
+              11: "2011-10-17", 12: "2014-11-04", 13: "2018-11-06", 14: "2022-11-01", 15: "2026-11-03"}
+
+
+def _d(s: str) -> datetime:
+    return datetime.strptime(s, "%d.%m.%Y") if "." in s else datetime.fromisoformat(s)
+
+
+def build_people(con, deps: list[dict]) -> None:
+    """Per person: birth year (with source), periods served in the Saeima, years served,
+    and debate words per year served within the terms loaded here."""
+    births_path = ROOT / "data" / "index" / "births.json"
+    births = json.loads(births_path.read_text(encoding="utf-8")) if births_path.exists() else {}
+    today = datetime.now()
+    loaded_terms = sorted({r[0] for r in con.execute("SELECT DISTINCT term FROM sittings WHERE error IS NULL")})
+    loaded_from = _d(TERM_START[min(loaded_terms)]) if loaded_terms else today
+    words = {(r[0]): r[1] for r in con.execute("SELECT person, SUM(words) FROM speeches WHERE kind='member' AND role='debate' GROUP BY person")}
+    people: dict[str, dict] = {}
+    for d in deps:
+        k = fold(d["name"])
+        p = people.setdefault(k, {"name": d["name"], "periods": {}, "terms": set(), "latest": 0})
+        if d["term"] >= p["latest"]:
+            p["name"], p["latest"] = d["name"], d["term"]
+        p["terms"].add(d["term"])
+        for per in d.get("periods", []):  # exact dates from the profile
+            p["periods"][per["term"]] = (_d(per["from"]), _d(per["to"]))
+            p["terms"].add(per["term"])
+    for k, p in people.items():
+        for t in p["terms"]:
+            if t not in p["periods"] and t in TERM_START:  # own (latest) term: mandate date or term start, to the term's end
+                dep = next((d for d in deps if fold(d["name"]) == k and d["term"] == t), {})
+                start = _d(dep["mandate_from"]) if dep.get("mandate_from") else _d(TERM_START[t])
+                end = _d(TERM_START[t + 1]) if t + 1 in TERM_START else today
+                p["periods"][t] = (start, min(end, today))
+        spans = sorted(p["periods"].values())
+        years_total = sum((b - a).days for a, b in spans) / 365.25
+        years_loaded = sum(max(0, (b - max(a, loaded_from)).days) for a, b in spans) / 365.25
+        b = births.get(k, {})
+        w = words.get(k, 0) or 0
+        con.execute("INSERT INTO people VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (
+            k, p["name"], b.get("year"), b.get("src"), b.get("url"), json.dumps(sorted(p["terms"])),
+            json.dumps({str(t): [a.date().isoformat(), e.date().isoformat()] for t, (a, e) in sorted(p["periods"].items())}),
+            spans[0][0].year if spans else None, round(years_total, 2), round(years_loaded, 2), w,
+            round(w / years_loaded, 1) if years_loaded >= 0.05 else None))
+
+
+def build() -> None:
+    if DB.exists():
+        DB.unlink()
+    con = sqlite3.connect(DB)
+    con.executescript(SCHEMA)
+    idx = json.loads((ROOT / "data" / "index" / "sittings.json").read_text(encoding="utf-8"))
+    deps = json.loads((ROOT / "data" / "index" / "deputies.json").read_text(encoding="utf-8"))
+    for d in deps:
+        con.execute("INSERT OR REPLACE INTO deputies VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            fold(d["name"]), d["term"], d["id"], d["name"], d["first"], d["last"], d["faction_now"], d["faction_label"],
+            d.get("status"), None, d.get("district"), d.get("url"), int(bool(d.get("new"))) if d["term"] == 15 else None,
+            json.dumps(d.get("other_terms", [])), d.get("elected_from"), d.get("mandate_from")))
+
+    # names of people and parties say who is talking, not what about: keep them out of the trend words
+    for d in deps:
+        for w in (d["first"] + " " + d["last"] + " " + (d.get("faction_label") or "")).lower().replace("-", " ").split():
+            if len(w) >= 5:
+                STOP.add(stem(w))
+    doc_freq: Counter = Counter()
+    per_sitting_words: dict[str, Counter] = {}
+    forms: dict[str, Counter] = defaultdict(Counter)
+    for s in idx["sittings"]:
+        d = PROCESSED / s["id"]
+        if not (d / "speeches.json").exists():
+            con.execute("INSERT INTO sittings(id,term,date,kind,title,source,transcript,error) VALUES(?,?,?,?,?,?,?,?)",
+                        (s["id"], s["term"], s.get("date"), s.get("kind"), s.get("title"), s.get("source"), s.get("transcript"), "not parsed"))
+            continue
+        sp = json.loads((d / "speeches.json").read_text(encoding="utf-8"))
+        labels = {l["id"]: l for l in json.loads((d / "labels.json").read_text(encoding="utf-8"))} if (d / "labels.json").exists() else {}
+        votes = json.loads((d / "votes.json").read_text(encoding="utf-8"))
+        tvotes = json.loads((d / "transcript_votes.json").read_text(encoding="utf-8"))
+        audio = json.loads((d / "audio_features.json").read_text(encoding="utf-8")) if (d / "audio_features.json").exists() else {}
+        words = Counter()
+        for i, x in enumerate(sp):
+            lab = labels.get(x["id"], {})
+            person = fold(x["speaker"]) if x["kind"] == "member" else None
+            con.execute("INSERT INTO speeches VALUES(" + ",".join("?" * 37) + ")", (
+                x["id"], s["id"], s["term"], s["date"], i, x["kind"], x["speaker"], person, x.get("deputy_id"),
+                x.get("faction_on_day"), lab.get("role", "chair" if x["kind"] == "chair" else None), x["agenda_title"],
+                x.get("doc_nr"), x["words"], x["applause"], x["interjections"], x["text"],
+                lab.get("topic"), lab.get("topic_src"), lab.get("agenda_topic"), lab.get("position"), lab.get("position_src"),
+                lab.get("heat"), lab.get("heat_src"), lab.get("sentiment"), lab.get("sentiment_src"), lab.get("tone"),
+                lab.get("summary"), lab.get("quote"), lab.get("quote_src"), None if lab.get("quote_ok") is None else int(lab["quote_ok"]),
+                lab.get("vote_id"), lab.get("vote_motive"), lab.get("vote_cast"), lab.get("consistency"),
+                (audio.get(x["id"]) or {}).get("intensity"), x.get("est_start")))
+            if x["kind"] == "member" and lab.get("role") == "debate":
+                for w in WORD.findall(x["text"].lower()):
+                    st = stem(w)
+                    if st not in STOP:
+                        words[st] += 1
+                        forms[st][w] += 1
+        per_sitting_words[s["id"]] = words
+        doc_freq.update(words.keys())
+        # a sitting and its continuation share one agenda (and its votes): keep each vote once, with the day it was cast
+        day = [v for v in votes if v["time"] and datetime.fromisoformat(v["time"]).astimezone(RIGA).date().isoformat() == s["date"]]
+        for v in day if day or not votes else votes:
+            new = con.execute("INSERT OR IGNORE INTO votes VALUES(?,?,?,?,?,?,?,?,?,?)", (
+                v["id"], s["id"], s["term"], v["time"], v["motive"], v.get("doc_nr"),
+                v["totals"]["Par"], v["totals"]["Pret"], v["totals"]["Atturas"], v["totals"]["Nebalsoja"])).rowcount
+            if new:
+                con.executemany("INSERT INTO vote_casts VALUES(?,?,?,?,?)",
+                                [(v["id"], fold(r["name"]), r["name"], (r["faction"] or "").strip(), r["vote"]) for r in v["votes"]])
+        members = [x for x in sp if x["kind"] == "member"]
+        con.execute("INSERT INTO sittings VALUES(" + ",".join("?" * 22) + ")", (
+            s["id"], s["term"], s["date"], s["kind"], s.get("title"), s["source"], s["transcript"], s.get("sitting_page"),
+            s.get("agenda_nr"), json.dumps(s.get("alternatives", [])), s.get("updated"),
+            "hand" if s.get("annotations") else "rules", int(bool(s.get("audio"))),
+            len(sp), sum(x["kind"] == "chair" for x in sp), len(members), sum(x["words"] for x in members),
+            len({x["speaker"] for x in members}), len(day if day or not votes else votes), len(tvotes),
+            sum(1 for l in labels.values() if l.get("vote_id")), None))
+    # words said in almost every sitting carry no signal for trends
+    n_sit = max(len(per_sitting_words), 1)
+    common = {w for w, df in doc_freq.items() if df / n_sit > 0.6}
+    for sid, words in per_sitting_words.items():
+        term = int(sid.split("-")[0])
+        con.executemany("INSERT INTO word_counts VALUES(?,?,?,?,?)",
+                        [(sid, term, w, forms[w].most_common(1)[0][0], n) for w, n in words.items() if w not in common and n >= 2])
+    for s in idx.get("failed", []):
+        con.execute("INSERT OR IGNORE INTO sittings(id,term,date,kind,title,source,transcript,error) VALUES(?,?,?,?,?,?,?,?)",
+                    ("failed-" + s["transcript"].rstrip("/").split("/")[-1], s["term"], s.get("date"), s.get("kind"),
+                     s.get("sitting_title"), s.get("source"), s["transcript"], s.get("error")))
+
+    build_people(con, deps)
+    seats_path = ROOT / "data" / "index" / "seats.json"
+    if seats_path.exists():
+        for st in json.loads(seats_path.read_text(encoding="utf-8"))["seats"]:
+            con.execute("INSERT INTO seats VALUES(?,?,?,?,?,?,?,?)", (st["row"], st["nr"], st["x"], st["y"], st["angle"],
+                        fold(st["name"]) if st["name"] else None, st["name"], st["label"]))
+
+    # voting statistics per deputy and term: participation and agreement with own faction's majority
+    rows = con.execute("SELECT vote_id, person, faction, vote FROM vote_casts").fetchall()
+    by_vote = defaultdict(list)
+    for r in rows:
+        by_vote[r[0]].append(r)
+    stats = defaultdict(lambda: {"votes": 0, "cast": 0, "with": 0, "n": 0, "faction": Counter()})
+    for vid, rs in by_vote.items():
+        maj = {}
+        for f in {r[2] for r in rs}:
+            c = Counter(r[3] for r in rs if r[2] == f and r[3] in ("Par", "Pret", "Atturas"))
+            if c:
+                maj[f] = c.most_common(1)[0][0]
+        for _, person, f, vote in rs:
+            st = stats[person]
+            st["votes"] += 1
+            st["faction"][f] += 1
+            if vote in ("Par", "Pret", "Atturas"):
+                st["cast"] += 1
+                if f in maj:
+                    st["n"] += 1
+                    st["with"] += vote == maj[f]
+    for person, st in stats.items():
+        con.execute("INSERT INTO voting_stats VALUES(?,?,?,?,?,?)", (person, 15, st["faction"].most_common(1)[0][0],
+                    st["votes"], st["cast"], round(st["with"] / st["n"], 4) if st["n"] else None))
+
+    # short replies ("A. Vīksna. …") carry no faction: use the deputy's most frequent faction that term
+    con.execute("""UPDATE speeches SET faction=(SELECT s2.faction FROM speeches s2 WHERE s2.person=speeches.person
+                   AND s2.term=speeches.term AND s2.faction IS NOT NULL GROUP BY s2.faction ORDER BY COUNT(*) DESC LIMIT 1)
+                   WHERE faction IS NULL AND kind='member'""")
+    con.execute("INSERT INTO speeches_fts(speeches_fts) VALUES('rebuild')")
+    meta = {
+        "built": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "topics": TOPIC_LABELS,
+        "label_eval": json.loads((PROCESSED / "label_eval.json").read_text(encoding="utf-8")) if (PROCESSED / "label_eval.json").exists() else {},
+    }
+    for k, v in meta.items():
+        con.execute("INSERT INTO meta VALUES(?,?)", (k, json.dumps(v, ensure_ascii=False)))
+    con.commit()
+    n = con.execute("SELECT COUNT(*), SUM(words) FROM speeches WHERE kind='member'").fetchone()
+    print(f"wrote {DB} ({DB.stat().st_size // 1_000_000} MB): {n[0]} deputy speeches, {n[1]:,} words")
+    con.execute("VACUUM")
+    con.close()
+
+
+if __name__ == "__main__":
+    build()

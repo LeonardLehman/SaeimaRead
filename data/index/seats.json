@@ -1,0 +1,1229 @@
+{
+ "view": {
+  "w": 300,
+  "h": 170
+ },
+ "seats": [
+  {
+   "row": 1,
+   "nr": 1,
+   "x": 50.0,
+   "y": 160.0,
+   "angle": -180.0,
+   "name": "Andris Šuvajevs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andris-suvajevs/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 2,
+   "x": 50.55,
+   "y": 149.55,
+   "angle": -174.0,
+   "name": "Agnese Lāce",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-agnese-lace/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 3,
+   "x": 52.19,
+   "y": 139.21,
+   "angle": -168.0,
+   "name": null,
+   "url": null,
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 4,
+   "x": 54.89,
+   "y": 129.1,
+   "angle": -162.0,
+   "name": "Rūdolfs Brēmanis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-rudolfs-bremanis/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 5,
+   "x": 58.65,
+   "y": 119.33,
+   "angle": -156.0,
+   "name": "Jūlija Stepaņenko",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-julija-stepanenko/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 6,
+   "x": 63.4,
+   "y": 110.0,
+   "angle": -150.0,
+   "name": "Edmunds Zivtiņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-edmunds-zivtins/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 7,
+   "x": 69.1,
+   "y": 101.22,
+   "angle": -144.0,
+   "name": "Ainārs Šlesers",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-ainars-slesers/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 9,
+   "x": 87.07,
+   "y": 82.29,
+   "angle": -129.0,
+   "name": "Andrejs Klementjevs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andrejs-klementjevs/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 10,
+   "x": 95.54,
+   "y": 76.13,
+   "angle": -123.0,
+   "name": "Evika Siliņa",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-evika-silina/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 11,
+   "x": 104.6,
+   "y": 70.9,
+   "angle": -117.0,
+   "name": "Inese Lībiņa-Egnere",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-inese-libina-egnere/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 12,
+   "x": 114.16,
+   "y": 66.64,
+   "angle": -111.0,
+   "name": "Inga Bērziņa",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-inga-berzina/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 13,
+   "x": 124.12,
+   "y": 63.41,
+   "angle": -105.0,
+   "name": "Jānis Urtāns",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-janis-urtans/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 14,
+   "x": 134.36,
+   "y": 61.23,
+   "angle": -99.0,
+   "name": "Andis Caunītis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andis-caunitis/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 16,
+   "x": 162.19,
+   "y": 60.75,
+   "angle": -83.0,
+   "name": "Māris Kučinskis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-maris-kucinskis/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 17,
+   "x": 172.5,
+   "y": 62.56,
+   "angle": -77.0,
+   "name": "Dāvis Melnalksnis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-davis-melnalksnis/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 18,
+   "x": 182.56,
+   "y": 65.45,
+   "angle": -71.0,
+   "name": "Juris Viļums",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-juris-vilums/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 19,
+   "x": 192.26,
+   "y": 69.37,
+   "angle": -65.0,
+   "name": "Agnese Kupača",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-agnese-kupaca/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 20,
+   "x": 201.5,
+   "y": 74.28,
+   "angle": -59.0,
+   "name": "Karīna Miķelsone",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-karina-mikelsone/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 21,
+   "x": 210.18,
+   "y": 80.14,
+   "angle": -53.0,
+   "name": "Aiva Vīksna",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-aiva-viksna/",
+   "label": null
+  },
+  {
+   "row": 1,
+   "nr": 23,
+   "x": 227.71,
+   "y": 97.07,
+   "angle": -39.0,
+   "name": null,
+   "url": null,
+   "label": "Valsts prezidents"
+  },
+  {
+   "row": 1,
+   "nr": 25,
+   "x": 234.8,
+   "y": 107.01,
+   "angle": -32.0,
+   "name": null,
+   "url": null,
+   "label": "Ministru prezidents"
+  },
+  {
+   "row": 1,
+   "nr": 27,
+   "x": 245.11,
+   "y": 129.1,
+   "angle": -18.0,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 1,
+   "nr": 28,
+   "x": 247.81,
+   "y": 139.21,
+   "angle": -12.0,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 1,
+   "nr": 29,
+   "x": 249.45,
+   "y": 149.55,
+   "angle": -6.0,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 1,
+   "nr": 30,
+   "x": 250.0,
+   "y": 160.0,
+   "angle": 0.0,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 2,
+   "nr": 1,
+   "x": 30.0,
+   "y": 160.0,
+   "angle": -180.0,
+   "name": "Mairita Lūse",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-mairita-luse/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 2,
+   "x": 30.41,
+   "y": 150.09,
+   "angle": -175.26,
+   "name": "Atis Švinka",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-atis-svinka/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 3,
+   "x": 31.64,
+   "y": 140.25,
+   "angle": -170.53,
+   "name": "Andris Sprūds",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andris-spruds/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 4,
+   "x": 33.67,
+   "y": 130.54,
+   "angle": -165.79,
+   "name": "Aleksejs Ignatjevs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-aleksejs-ignatjevs/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 5,
+   "x": 36.5,
+   "y": 121.04,
+   "angle": -161.05,
+   "name": "Leontijs Morozs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-leontijs-morozs/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 6,
+   "x": 40.11,
+   "y": 111.8,
+   "angle": -156.32,
+   "name": "Jūlija Sohina",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-julija-sohina/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 7,
+   "x": 44.46,
+   "y": 102.89,
+   "angle": -151.58,
+   "name": "Vjačeslavs Stepaņenko",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-vjaceslavs-stepanenko/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 8,
+   "x": 49.54,
+   "y": 94.37,
+   "angle": -146.84,
+   "name": "Eduards Zivtiņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-eduards-zivtins/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 9,
+   "x": 55.3,
+   "y": 86.29,
+   "angle": -142.11,
+   "name": "Maija Armaņeva",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-maija-armaneva/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 11,
+   "x": 68.73,
+   "y": 71.71,
+   "angle": -132.63,
+   "name": "Regīna Ločmele",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-regina-locmele/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 12,
+   "x": 76.29,
+   "y": 65.3,
+   "angle": -127.89,
+   "name": null,
+   "url": null,
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 13,
+   "x": 84.37,
+   "y": 59.54,
+   "angle": -123.16,
+   "name": "Andrejs Judins",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andrejs-judins/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 14,
+   "x": 92.89,
+   "y": 54.46,
+   "angle": -118.42,
+   "name": "Baiba Braže",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-baiba-braze/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 15,
+   "x": 103.72,
+   "y": 49.28,
+   "angle": -112.68,
+   "name": "Ainars Latkovskis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-ainars-latkovskis/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 16,
+   "x": 113.02,
+   "y": 45.84,
+   "angle": -107.95,
+   "name": null,
+   "url": null,
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 17,
+   "x": 124.62,
+   "y": 42.71,
+   "angle": -102.21,
+   "name": "Līga Meņģelsone",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-liga-mengelsone/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 18,
+   "x": 134.39,
+   "y": 41.02,
+   "angle": -97.47,
+   "name": "Jānis Jenzis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-janis-jenzis/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 20,
+   "x": 160.46,
+   "y": 40.46,
+   "angle": -85.0,
+   "name": "Liene Apine",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-liene-apine/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 21,
+   "x": 170.29,
+   "y": 41.73,
+   "angle": -80.26,
+   "name": "Māris Ozoliņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-maris-ozolins/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 22,
+   "x": 179.99,
+   "y": 43.81,
+   "angle": -75.53,
+   "name": "Valdis Kotāns",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-valdis-kotans/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 23,
+   "x": 189.48,
+   "y": 46.68,
+   "angle": -70.79,
+   "name": "Inga Priede",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-inga-priede/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 24,
+   "x": 198.71,
+   "y": 50.33,
+   "angle": -66.05,
+   "name": "Lauris Gruntmanis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-lauris-gruntmanis/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 25,
+   "x": 207.6,
+   "y": 54.73,
+   "angle": -61.32,
+   "name": "Luīze Utāne",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-luize-utane/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 26,
+   "x": 216.09,
+   "y": 59.84,
+   "angle": -56.58,
+   "name": "Linda Matisone",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-linda-matisone/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 27,
+   "x": 224.14,
+   "y": 65.64,
+   "angle": -51.84,
+   "name": "Raivis Kalējs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-raivis-kalejs/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 29,
+   "x": 238.66,
+   "y": 79.13,
+   "angle": -42.37,
+   "name": "Artūrs Butāns",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-arturs-butans/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 30,
+   "x": 245.03,
+   "y": 86.73,
+   "angle": -37.63,
+   "name": "Rolands Keišs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-rolands-keiss/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 31,
+   "x": 250.76,
+   "y": 94.83,
+   "angle": -32.89,
+   "name": "Ivars Āboliņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-ivars-abolins/",
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 32,
+   "x": 255.8,
+   "y": 103.37,
+   "angle": -28.16,
+   "name": null,
+   "url": null,
+   "label": null
+  },
+  {
+   "row": 2,
+   "nr": 34,
+   "x": 263.68,
+   "y": 121.56,
+   "angle": -18.68,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 2,
+   "nr": 35,
+   "x": 266.46,
+   "y": 131.08,
+   "angle": -13.95,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 2,
+   "nr": 36,
+   "x": 268.45,
+   "y": 140.79,
+   "angle": -9.21,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 2,
+   "nr": 37,
+   "x": 269.63,
+   "y": 150.64,
+   "angle": -4.47,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 2,
+   "nr": 38,
+   "x": 270.0,
+   "y": 160.55,
+   "angle": 0.26,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 3,
+   "nr": 1,
+   "x": 10.0,
+   "y": 160.0,
+   "angle": -180.0,
+   "name": "Selma Teodora Levrence",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-selma-teodora-levrence/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 2,
+   "x": 10.37,
+   "y": 149.78,
+   "angle": -175.81,
+   "name": "Jana Simanovska",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-jana-simanovska/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 3,
+   "x": 11.49,
+   "y": 139.62,
+   "angle": -171.63,
+   "name": "Krista Burāne",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-krista-burane/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 4,
+   "x": 13.35,
+   "y": 129.56,
+   "angle": -167.44,
+   "name": "Mārtiņš Hiršs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-martins-hirss/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 5,
+   "x": 15.94,
+   "y": 119.67,
+   "angle": -163.26,
+   "name": "Gita Plaude",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-gita-plaude/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 6,
+   "x": 19.24,
+   "y": 109.99,
+   "angle": -159.07,
+   "name": "Andrejs Pagors",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andrejs-pagors/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 7,
+   "x": 23.24,
+   "y": 100.58,
+   "angle": -154.88,
+   "name": "Natālija Ābola",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-natalija-abola/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 8,
+   "x": 27.91,
+   "y": 91.48,
+   "angle": -150.7,
+   "name": "Edgars Dārznieks",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-edgars-darznieks/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 9,
+   "x": 33.24,
+   "y": 82.75,
+   "angle": -146.51,
+   "name": "Inna Djeri",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-inna-djeri/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 10,
+   "x": 39.19,
+   "y": 74.44,
+   "angle": -142.33,
+   "name": "Andrejs Jakovļevs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andrejs-jakovlevs/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 11,
+   "x": 45.73,
+   "y": 66.58,
+   "angle": -138.14,
+   "name": "Viktorija Pleškāne",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-viktorija-pleskane/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 12,
+   "x": 52.83,
+   "y": 59.21,
+   "angle": -133.95,
+   "name": "Aleksandrs Bartaševičs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-aleksandrs-bartasevics/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 13,
+   "x": 60.45,
+   "y": 52.39,
+   "angle": -129.77,
+   "name": "Jekaterina Ivanova",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-jekaterina-ivanova/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 14,
+   "x": 68.54,
+   "y": 46.14,
+   "angle": -125.58,
+   "name": "Olga Petkeviča",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-olga-petkevica/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 15,
+   "x": 77.07,
+   "y": 40.5,
+   "angle": -121.4,
+   "name": "Aleksejs Mackevičs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-aleksejs-mackevics/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 16,
+   "x": 85.99,
+   "y": 35.49,
+   "angle": -117.21,
+   "name": "Edmunds Jurēvics",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-edmunds-jurevics/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 17,
+   "x": 95.25,
+   "y": 31.15,
+   "angle": -113.02,
+   "name": null,
+   "url": null,
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 18,
+   "x": 104.8,
+   "y": 27.5,
+   "angle": -108.84,
+   "name": "Valters Bolevics",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-valters-bolevics/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 19,
+   "x": 114.59,
+   "y": 24.55,
+   "angle": -104.65,
+   "name": "Jānis Liepiņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-janis-liepins/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 20,
+   "x": 124.57,
+   "y": 22.33,
+   "angle": -100.47,
+   "name": "Baiba Atmane",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-baiba-atmane/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 21,
+   "x": 134.69,
+   "y": 20.84,
+   "angle": -96.28,
+   "name": "Nellija Kleinberga",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-nellija-kleinberga/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 23,
+   "x": 159.99,
+   "y": 20.36,
+   "angle": -85.91,
+   "name": "Juris Lazdiņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-juris-lazdins/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 24,
+   "x": 170.16,
+   "y": 21.46,
+   "angle": -81.72,
+   "name": "Mārtiņš Brencis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-martins-brencis/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 25,
+   "x": 180.22,
+   "y": 23.3,
+   "angle": -77.53,
+   "name": "Māris Trušelis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-maris-truselis/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 26,
+   "x": 190.12,
+   "y": 25.87,
+   "angle": -73.35,
+   "name": "Jānis Džeriņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-janis-dzerins/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 27,
+   "x": 199.8,
+   "y": 29.16,
+   "angle": -69.16,
+   "name": "Pēteris Dimants",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-peteris-dimants/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 28,
+   "x": 209.22,
+   "y": 33.14,
+   "angle": -64.98,
+   "name": "Renārs Putniņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-renars-putnins/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 29,
+   "x": 218.32,
+   "y": 37.8,
+   "angle": -60.79,
+   "name": "Jānis Stērninieks",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-janis-sterninieks/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 30,
+   "x": 227.06,
+   "y": 43.12,
+   "angle": -56.6,
+   "name": "Anete Biķe",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-anete-bike/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 31,
+   "x": 235.38,
+   "y": 49.05,
+   "angle": -52.42,
+   "name": "Dagnis Straubergs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-dagnis-straubergs/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 32,
+   "x": 243.26,
+   "y": 55.58,
+   "angle": -48.23,
+   "name": "Andris Skride",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andris-skride/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 33,
+   "x": 250.63,
+   "y": 62.67,
+   "angle": -44.05,
+   "name": "Jānis Grasbergs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-janis-grasbergs/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 34,
+   "x": 257.47,
+   "y": 70.27,
+   "angle": -39.86,
+   "name": "Jānis Vitenbergs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-janis-vitenbergs/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 35,
+   "x": 263.73,
+   "y": 78.35,
+   "angle": -35.67,
+   "name": "Uģis Mitrevics",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-ugis-mitrevics/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 36,
+   "x": 269.38,
+   "y": 86.87,
+   "angle": -31.49,
+   "name": "Ģirts Lapiņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-girts-lapins/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 37,
+   "x": 274.4,
+   "y": 95.78,
+   "angle": -27.3,
+   "name": "Jurģis Klotiņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-jurgis-klotins/",
+   "label": null
+  },
+  {
+   "row": 3,
+   "nr": 38,
+   "x": 280.6,
+   "y": 109.56,
+   "angle": -21.12,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 3,
+   "nr": 39,
+   "x": 283.93,
+   "y": 119.23,
+   "angle": -16.93,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 3,
+   "nr": 40,
+   "x": 286.55,
+   "y": 129.12,
+   "angle": -12.74,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 3,
+   "nr": 41,
+   "x": 288.44,
+   "y": 139.17,
+   "angle": -8.56,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 3,
+   "nr": 42,
+   "x": 289.59,
+   "y": 149.33,
+   "angle": -4.37,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 3,
+   "nr": 43,
+   "x": 290.0,
+   "y": 159.55,
+   "angle": -0.19,
+   "name": null,
+   "url": null,
+   "label": "Vieta ministram"
+  },
+  {
+   "row": 4,
+   "nr": 9,
+   "x": 14.31,
+   "y": 75.21,
+   "angle": -148.0,
+   "name": "Artūrs Klēbahs",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-arturs-klebahs/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 10,
+   "x": 20.56,
+   "y": 65.95,
+   "angle": -144.0,
+   "name": "Karina Sprūde",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-karina-sprude/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 11,
+   "x": 27.43,
+   "y": 57.15,
+   "angle": -140.0,
+   "name": "Ļubova Švecova",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-lubova-svecova/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 12,
+   "x": 34.91,
+   "y": 48.85,
+   "angle": -136.0,
+   "name": "Linda Liepiņa",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-linda-liepina/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 13,
+   "x": 42.94,
+   "y": 41.1,
+   "angle": -132.0,
+   "name": "Aivars Kraps",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-aivars-kraps/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 14,
+   "x": 51.49,
+   "y": 33.92,
+   "angle": -128.0,
+   "name": "Jevgēnija Šafraneka",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-jevgenija-safraneka/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 15,
+   "x": 60.53,
+   "y": 27.35,
+   "angle": -124.0,
+   "name": "Dana Šlesere",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-dana-slesere/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 16,
+   "x": 70.0,
+   "y": 21.44,
+   "angle": -120.0,
+   "name": "Roberts Žemaitis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-roberts-zemaitis/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 30,
+   "x": 220.14,
+   "y": 16.19,
+   "angle": -64.0,
+   "name": "Andrejs Svilāns",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-andrejs-svilans/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 31,
+   "x": 230.0,
+   "y": 21.44,
+   "angle": -60.0,
+   "name": "Raimonds Bergmanis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-raimonds-bergmanis/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 32,
+   "x": 239.47,
+   "y": 27.35,
+   "angle": -56.0,
+   "name": "Māris Dadzis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-maris-dadzis/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 33,
+   "x": 248.51,
+   "y": 33.92,
+   "angle": -52.0,
+   "name": "Ilmārs Luksts",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-ilmars-luksts/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 34,
+   "x": 257.06,
+   "y": 41.1,
+   "angle": -48.0,
+   "name": "Valdis Kārkliņš",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-valdis-karklins/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 35,
+   "x": 265.09,
+   "y": 48.85,
+   "angle": -44.0,
+   "name": "Mārtiņš Prīsis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-martins-prisis/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 36,
+   "x": 272.57,
+   "y": 57.15,
+   "angle": -40.0,
+   "name": "Guntars Vītols",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-guntars-vitols/",
+   "label": null
+  },
+  {
+   "row": 4,
+   "nr": 37,
+   "x": 279.44,
+   "y": 65.95,
+   "angle": -36.0,
+   "name": "Edvīns Šnore",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-edvins-snore/",
+   "label": null
+  },
+  {
+   "row": 0,
+   "nr": 1,
+   "x": 174.0,
+   "y": 150,
+   "angle": -90,
+   "name": "Antoņina Ņenaševa",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-antonina-nenaseva/",
+   "label": null
+  },
+  {
+   "row": 0,
+   "nr": 2,
+   "x": 162.0,
+   "y": 150,
+   "angle": -90,
+   "name": "Ramona Petraviča",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-ramona-petravica/",
+   "label": null
+  },
+  {
+   "row": 0,
+   "nr": 3,
+   "x": 150.0,
+   "y": 150,
+   "angle": -90,
+   "name": "Edvards Smiltēns",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-edvards-smiltens/",
+   "label": null
+  },
+  {
+   "row": 0,
+   "nr": 4,
+   "x": 138.0,
+   "y": 150,
+   "angle": -90,
+   "name": "Ināra Mūrniece",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-inara-murniece/",
+   "label": null
+  },
+  {
+   "row": 0,
+   "nr": 5,
+   "x": 126.0,
+   "y": 150,
+   "angle": -90,
+   "name": "Raimonds Vējonis",
+   "url": "https://www.saeima.lv/lv/sasaukumi/15-saeima/deputati/15-raimonds-vejonis/",
+   "label": null
+  }
+ ],
+ "source": "https://www.saeima.lv/lv/deputati/deputatu-izvietojums-saeimas-sezu-zale/"
+}

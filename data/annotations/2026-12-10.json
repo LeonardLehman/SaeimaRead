@@ -1,0 +1,1652 @@
+{
+ "sitting": "2026-12-10",
+ "annotator": "claude-opus-5-5 (manual, in a Claude Code session)",
+ "method": "Read every deputy speech in full; one label set per merged speech.",
+ "speeches": {
+  "0002": {
+   "t": "aviation",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "EC approval obtained",
+    "restructuring financing"
+   ],
+   "sum": "Reports the Budget committee's backing for a €175M state guarantee for airBaltic's restructuring loan.",
+   "q": "Budžeta un finanšu (nodokļu) komisijas vārdā aicinu Saeimu atbalstīt lēmuma projektu",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0004": {
+   "t": "aviation",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "combative",
+   "s": -0.8,
+   "i": 0.7,
+   "a": [
+    "taxpayer money",
+    "rushed decision",
+    "restricted information"
+   ],
+   "sum": "Faction is categorically against; taxpayers' money and a rushed, half-secret process.",
+   "q": "esam kategoriski pret šī galvojuma sniegšanu valsts vārdā",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0006": {
+   "t": "aviation",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.8,
+   "i": 0.8,
+   "a": [
+    "lenders profit",
+    "negative fiscal space",
+    "foreign lenders"
+   ],
+   "sum": "Says a state-guaranteed loan at ~40% total cost only enriches foreign lenders while budgets are frozen.",
+   "q": "beidziet spēlēt šo teātri!",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0008": {
+   "t": "aviation",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "emotional",
+   "s": -0.6,
+   "i": 0.5,
+   "a": [
+    "money for healthcare"
+   ],
+   "sum": "Would rather spend the money on cancer and diabetes patients.",
+   "q": "Varbūt novirzīt tādus 50 miljonus mūsu medicīnai?",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0010": {
+   "t": "aviation",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.8,
+   "i": 0.7,
+   "a": [
+    "no business model",
+    "lost eastern markets",
+    "competition from Finnair/LOT"
+   ],
+   "sum": "Argues a peripheral airline has no viable business model after eastern markets closed.",
+   "q": "tas pēc definīcijas ir nolemts bankrotam dotajā ģeopolitiskajā situācijā",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0012": {
+   "t": "aviation",
+   "p": "support",
+   "role": "debate",
+   "tone": "combative",
+   "s": 0.1,
+   "i": 0.7,
+   "a": [
+    "airport traffic collapse",
+    "tourism jobs",
+    "need strategic investor"
+   ],
+   "sum": "Conditional trust in PM Kulbergs: without airBaltic Riga airport would shrink to 3M passengers.",
+   "q": "Bet šī nav beznosacījuma uzticība",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0014": {
+   "t": "aviation",
+   "p": "unclear",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.7,
+   "i": 0.6,
+   "a": [
+    "Rail Baltica airport station",
+    "wasteful infrastructure"
+   ],
+   "sum": "Second speech, mostly about the oversized Rail Baltica station at Riga airport.",
+   "q": "Kāpēc bija jābūvē šāds te monstrs?",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0016": {
+   "t": "aviation",
+   "p": "support",
+   "role": "debate",
+   "tone": "combative",
+   "s": 0.3,
+   "i": 0.6,
+   "a": [
+    "national asset",
+    "government absent from debate"
+   ],
+   "sum": "Opposition party will still back the guarantee as airBaltic is a national asset; asks where the PM is.",
+   "q": "mēs neesam opozīcijā valstij",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0018": {
+   "t": "aviation",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.6,
+   "i": 0.5,
+   "a": [
+    "no plan",
+    "ministers absent",
+    "past write-offs"
+   ],
+   "sum": "Nothing has changed: no plan, no minister, €565M already written off.",
+   "q": "Ne uzņēmums, bet sapnis.",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0020": {
+   "t": "aviation",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "combative",
+   "s": -0.8,
+   "i": 0.7,
+   "a": [
+    "management pay"
+   ],
+   "sum": "Lists airBaltic executive salaries while the state is forced to borrow.",
+   "q": "a tur svētki nav beigušies",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0026": {
+   "t": "aviation",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.6,
+   "i": 0.4,
+   "a": [
+    "fiscal space",
+    "social cuts",
+    "election promises"
+   ],
+   "sum": "Guarantee eats ~€200M of fiscal space that could fund VAT cuts or healthcare.",
+   "q": "mēs neatbalstām turpināt ieguldīt naudu tiešā un netiešā veidā “airBaltic”",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0028": {
+   "t": "aviation",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.6,
+   "i": 0.4,
+   "a": [
+    "no business plan",
+    "no data"
+   ],
+   "sum": "No business plan or data; asks every resident to chip in €100.",
+   "q": "samesties pa simts eiro katram Latvijas iedzīvotājam",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0030": {
+   "t": "aviation",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.5,
+   "i": 0.3,
+   "a": [
+    "cheaper than collapse",
+    "economic impact ~€1bn",
+    "restructuring history"
+   ],
+   "sum": "Walks through airBaltic's financial history; guarantee is cheaper than the company's collapse.",
+   "q": "jebkurā gadījumā ir lētāks nekā šīs kompānijas kolapss",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0036": {
+   "t": "aviation",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.2,
+   "a": [
+    "process defended"
+   ],
+   "sum": "Rapporteur replies: the minister briefed the committee; the vote waited for the EC decision.",
+   "q": "Mēs gaidījām Eiropas Komisijas lēmumu.",
+   "vote": "valsts galvojuma sniegšanai par “Air Baltic Corporation AS” saistībām (35/Lm15)"
+  },
+  "0038": {
+   "t": "pay",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.1,
+   "i": 0.1,
+   "a": [
+    "budget stability",
+    "negative fiscal space"
+   ],
+   "sum": "Presents the committee's alternative bill freezing base pay in 2027.",
+   "q": "lai ierobežotu automātisku atlīdzības izdevumu pieaugumu",
+   "vote": "(79/Lp15), 1.lasījums"
+  },
+  "0040": {
+   "t": "pay",
+   "p": "mixed",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.2,
+   "i": 0.4,
+   "a": [
+    "low-paid municipal staff",
+    "freeze before budget"
+   ],
+   "sum": "Will vote for the freeze but objects to a four-year delay for low-paid municipal workers.",
+   "q": "Būs ļoti grūti sociālajiem darbiniekiem paskaidrot šo balsojumu.",
+   "vote": "(79/Lp15), 1.lasījums"
+  },
+  "0042": {
+   "t": "pay",
+   "p": "mixed",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.3,
+   "i": 0.3,
+   "a": [
+    "no data",
+    "variable pay",
+    "unions not consulted"
+   ],
+   "sum": "Supports the freeze in 1st reading but says there is no data on affected municipal staff and bonuses are untouched.",
+   "q": "mums nav absolūti, pilnīgi nekādu datu",
+   "vote": "(79/Lp15), 1.lasījums"
+  },
+  "0044": {
+   "t": "pay",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.3,
+   "i": 0.4,
+   "a": [
+    "living beyond means",
+    "flexibility for municipalities"
+   ],
+   "sum": "National Alliance backs the freeze; the state has lived beyond its means.",
+   "q": "valsts ilgstoši ir dzīvojusi virs savas rocības",
+   "vote": "(79/Lp15), 1.lasījums"
+  },
+  "0046": {
+   "t": "pay",
+   "p": "support",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.4,
+   "i": 0.5,
+   "a": [
+    "inefficient administration",
+    "pay tied to GDP"
+   ],
+   "sum": "Backs the freeze because public administration is inefficient; pay should track GDP.",
+   "q": "mēs uzskatām, ka valsts pārvalde strādā neefektīvi",
+   "vote": "(79/Lp15), 1.lasījums"
+  },
+  "0048": {
+   "t": "pay",
+   "p": "mixed",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.5,
+   "i": 0.5,
+   "a": [
+    "separation of powers",
+    "judiciary not consulted"
+   ],
+   "sum": "Asks whether the judiciary was consulted on freezing judges' pay; warns of constitutional problems.",
+   "q": "demokrātiskā valstī ar premjera paziņojumiem nepietiek",
+   "vote": "(79/Lp15), 1.lasījums"
+  },
+  "0050": {
+   "t": "pay",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.3,
+   "i": 0.3,
+   "a": [
+    "municipal pay not frozen",
+    "minimum wage growth"
+   ],
+   "sum": "Corrects the debate: municipalities get a longer deadline, not a four-year freeze.",
+   "q": "Likumprojekts nenosaka pašvaldību darbinieku algu iesaldēšanu uz četriem gadiem.",
+   "vote": "(79/Lp15), 1.lasījums"
+  },
+  "0053": {
+   "t": "pay",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.1,
+   "i": 0.1,
+   "a": [
+    "judiciary agreed"
+   ],
+   "sum": "Rapporteur adds that the judiciary provision is agreed.",
+   "q": "jāsaka ir “saskaņots”",
+   "vote": "(79/Lp15), 1.lasījums"
+  },
+  "0059": {
+   "t": "aviation",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.1,
+   "i": 0.1,
+   "a": [
+    "board pay freeze in state companies"
+   ],
+   "sum": "Bill freezing board pay in large state-owned companies.",
+   "q": "iesaldēt valdes un padomes locekļu atlīdzību",
+   "vote": "(50/Lp15), 1.lasījums"
+  },
+  "0063": {
+   "t": "language",
+   "p": "support",
+   "role": "debate",
+   "tone": "combative",
+   "s": -0.8,
+   "i": 0.95,
+   "a": [
+    "state language",
+    "bilingualism",
+    "Russian radio lobby"
+   ],
+   "sum": "Moves to drop the broadcasting bill from the agenda: it smuggles in Russian-language concessions.",
+   "q": "Šis ir krievu radio biznesa lobijs, kas torpedē valsts valodas statusu",
+   "vote": "lūdz grozīt sēdes dar"
+  },
+  "0071": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0073": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0075": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0077": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0080": {
+   "t": "values",
+   "p": "support",
+   "role": "debate",
+   "tone": "emotional",
+   "s": -0.5,
+   "i": 0.8,
+   "a": [
+    "demography",
+    "protect children",
+    "two sexes"
+   ],
+   "sum": "Proposes writing 'two sexes' into the Constitution, framed around demographic decline and children.",
+   "q": "Latvija izmirst.",
+   "vote": "Grozījumi Latvijas Republikas Satversmē (51/Lp15)"
+  },
+  "0082": {
+   "t": "values",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "combative",
+   "s": -0.7,
+   "i": 0.95,
+   "a": [
+    "self-evident facts",
+    "populism",
+    "Kremlin narrative"
+   ],
+   "sum": "Mocks the proposal as populism and an attempt to compete for voters.",
+   "q": "Satversme nav jūsu krāsojamā grāmatiņa",
+   "vote": "Grozījumi Latvijas Republikas Satversmē (51/Lp15)"
+  },
+  "0086": {
+   "t": "values",
+   "p": "support",
+   "role": "debate",
+   "tone": "critical",
+   "s": 0.1,
+   "i": 0.4,
+   "a": [
+    "family values",
+    "poor legal drafting"
+   ],
+   "sum": "Backs a 'well-meant but badly drafted' amendment for shared family values.",
+   "q": "atbalstām labi domātu, lai arī ārkārtīgi greizu iniciatīvu",
+   "vote": "Grozījumi Latvijas Republikas Satversmē (51/Lp15)"
+  },
+  "0088": {
+   "t": "values",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": -0.2,
+   "i": 0.4,
+   "a": [
+    "education content",
+    "children",
+    "constitution as compass"
+   ],
+   "sum": "Constitution should anchor two sexes to protect children's education.",
+   "q": "Satversme ir Latvijas valsts pamatdokuments. Kā kompass.",
+   "vote": "Grozījumi Latvijas Republikas Satversmē (51/Lp15)"
+  },
+  "0090": {
+   "t": "values",
+   "p": "mixed",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.1,
+   "i": 0.2,
+   "a": [
+    "Article 110 already covers it",
+    "against stoking division"
+   ],
+   "sum": "Agrees on substance but abstains: Article 110 already protects marriage and family.",
+   "q": "es balsoju ar “atturos” trīs iemeslu dēļ",
+   "vote": "Grozījumi Latvijas Republikas Satversmē (51/Lp15)"
+  },
+  "0092": {
+   "t": "tax",
+   "p": "support",
+   "role": "debate",
+   "tone": "combative",
+   "s": -0.4,
+   "i": 0.7,
+   "a": [
+    "fuel price jump",
+    "farmers",
+    "inflation"
+   ],
+   "sum": "Proposes keeping the diesel excise discount for January–February to avoid a price shock.",
+   "q": "Es negribu redzēt, ka mūsu lauksaimnieki cieš",
+   "vote": "(57/Lp15)"
+  },
+  "0094": {
+   "t": "tax",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.0,
+   "i": 0.3,
+   "a": [
+    "fiscal hole",
+    "discount not passed on",
+    "healthcare priorities"
+   ],
+   "sum": "Discount leaks to retailers and costs healthcare money; coalition offers a smaller reserve-fee pause instead.",
+   "q": "mēs nesam ūdeni ar cauru spaini",
+   "vote": "(57/Lp15)"
+  },
+  "0098": {
+   "t": "climate",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.7,
+   "i": 0.6,
+   "a": [
+    "bureaucracy",
+    "administrative burden"
+   ],
+   "sum": "Calls the bill a showcase of growing bureaucracy from the ministry voters wanted abolished.",
+   "q": "fantastisks birokrātijas paraugs",
+   "vote": "(68/Lp15)"
+  },
+  "0102": {
+   "t": "climate",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.6,
+   "i": 0.5,
+   "a": [
+    "housing costs",
+    "green deal",
+    "municipal costs unknown"
+   ],
+   "sum": "Extra climate calculations will make new homes dearer; opposes the 'radical green course'.",
+   "q": "Es esmu pret šādu zaļā kursa politiku.",
+   "vote": "(68/Lp15)"
+  },
+  "0104": {
+   "t": "justice",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.4,
+   "i": 0.3,
+   "a": [
+    "domestic violence",
+    "gun permits",
+    "Austrian example"
+   ],
+   "sum": "People under a court restraining order should lose their gun permit automatically.",
+   "q": "Vai cilvēkam, kuram tiesa ir noteikusi liegumu tuvoties, vajadzētu būt ieroča atļaujai?"
+  },
+  "0106": {
+   "t": "justice",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.3,
+   "i": 0.3,
+   "a": [
+    "presumption of innocence",
+    "proportionality"
+   ],
+   "sum": "Revoking e-signature certificates of wanted suspects goes further than the passport law.",
+   "q": "Ikviens uzskatāms par nevainīgu, iekams viņa vaina nav atzīta",
+   "vote": "(71/Lp15)"
+  },
+  "0108": {
+   "t": "justice",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.4,
+   "i": 0.3,
+   "a": [
+    "fugitives",
+    "close loophole"
+   ],
+   "sum": "Closes the last loophole letting fugitives transact remotely with a Latvian e-signature.",
+   "q": "Es aicinu atbalstīt šo likumprojektu.",
+   "vote": "(71/Lp15)"
+  },
+  "0110": {
+   "t": "ukraine",
+   "p": "support",
+   "role": "debate",
+   "tone": "emotional",
+   "s": 0.4,
+   "i": 0.4,
+   "a": [
+    "moral duty",
+    "no gap in support",
+    "municipal planning"
+   ],
+   "sum": "Extend housing and food support for Ukrainian civilians before it lapses on 1 January.",
+   "q": "Tā ir mūsu morālā atbildība",
+   "vote": "(81/Lp15)"
+  },
+  "0112": {
+   "t": "ukraine",
+   "p": "unclear",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.4,
+   "i": 0.3,
+   "a": [
+    "no cost estimate"
+   ],
+   "sum": "Cannot decide without a cost estimate in the annotation.",
+   "q": "Tātad gribētos tomēr zināt, cik tas maksā.",
+   "vote": "(81/Lp15)"
+  },
+  "0114": {
+   "t": "nature",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.3,
+   "i": 0.4,
+   "a": [
+    "retained earnings not free cash",
+    "more restrictions on forests"
+   ],
+   "sum": "The €115M is retained earnings, not spare money; experts would add more forest restrictions.",
+   "q": "aicinu neapstiprināt šo lēmuma projektu",
+   "vote": "Par iekļaušanu nākamās Saeimas sēdes darba kārtībā. Par vismaz daļas no AS “Latvijas valsts meži”"
+  },
+  "0116": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "combative",
+   "s": 0.2,
+   "i": 0.6,
+   "a": [
+    "public supports nature",
+    "fair compensation",
+    "state forest revenue"
+   ],
+   "sum": "State-forest earnings should fund nature protection and compensation for private owners.",
+   "q": "95 procenti Latvijas iedzīvotāju, kā liecina aptaujas, tomēr atbalsta dabas aizsardzību",
+   "vote": "Par iekļaušanu nākamās Saeimas sēdes darba kārtībā. Par vismaz daļas no AS “Latvijas valsts meži”"
+  },
+  "0118": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0121": {
+   "t": "justice",
+   "p": "unclear",
+   "role": "rapporteur"
+  },
+  "0123": {
+   "t": "justice",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.0,
+   "a": [],
+   "sum": "Committee backs a judge appointment.",
+   "q": "Komisijas vārdā lūdzu atbalstīt.",
+   "vote": "(32/Lm15)"
+  },
+  "0125": {
+   "t": "justice",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.1,
+   "i": 0.0,
+   "a": [],
+   "sum": "Committee backs a judge's release at her request.",
+   "q": "Komisijas vārdā lūdzu atbalstīt.",
+   "vote": "(33/Lm15)"
+  },
+  "0128": {
+   "t": "culture",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.3,
+   "i": 0.1,
+   "a": [
+    "stage directors as authors"
+   ],
+   "sum": "Committee proposes continuing the copyright bill from the previous Saeima.",
+   "q": "aicinu Saeimu saskaņā ar Saeimas kārtības ruļļa 39. pantu atbalstīt",
+   "vote": "Grozījumi Autortiesību likumā"
+  },
+  "0130": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0134": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0136": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0139": {
+   "t": "culture",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.5,
+   "i": 0.3,
+   "a": [
+    "AI and authors' rights",
+    "transparency",
+    "voice cloning"
+   ],
+   "sum": "Supports the bill and asks for AI-era protections for authors by 2nd reading.",
+   "q": "Latvijai nav jāizvēlas starp inovācijām un autora aizsardzību.",
+   "vote": "Grozījumi Autortiesību likumā"
+  },
+  "0141": {
+   "t": "culture",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.6,
+   "i": 0.5,
+   "a": [
+    "cost to municipalities",
+    "vague criteria"
+   ],
+   "sum": "Says the bill guarantees royalties to a narrow circle, paid by the state and municipalities.",
+   "q": "mēģinājums legalizēt naudas izšķērdēšanu savējiem no savēju puses",
+   "vote": "Grozījumi Autortiesību likumā"
+  },
+  "0143": {
+   "t": "culture",
+   "p": "support",
+   "role": "debate",
+   "tone": "emotional",
+   "s": 0.6,
+   "i": 0.4,
+   "a": [
+    "personal experience",
+    "paid from box office"
+   ],
+   "sum": "A theatre and film director explains why stage directors should count as authors.",
+   "q": "Es esmu teātra režisore un kinorežisore.",
+   "vote": "Grozījumi Autortiesību likumā"
+  },
+  "0145": {
+   "t": "culture",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0147": {
+   "t": "migration",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "student-visa abuse"
+   ],
+   "sum": "Committee proposes continuing the bill against misuse of student visas.",
+   "q": "Komisijas vārdā aicinu Saeimu atbalstīt likumprojekta izskatīšanas turpināšanu.",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0149": {
+   "t": "migration",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.3,
+   "i": 0.3,
+   "a": [
+    "academic freedom",
+    "minister's powers"
+   ],
+   "sum": "Likes host accountability but opposes letting a minister alone revoke accreditation.",
+   "q": "potenciāli ārkārtīgi apdraud akadēmisko brīvību",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0151": {
+   "t": "migration",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.3,
+   "i": 0.3,
+   "a": [
+    "separate the issues",
+    "university autonomy",
+    "new Immigration Law untested"
+   ],
+   "sum": "Fights abuse but wants student control and accreditation powers handled separately.",
+   "q": "imigrācijas kontroles un augstskolu akreditācijas jautājumi ir jāskata atsevišķi",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0153": {
+   "t": "migration",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.4,
+   "i": 0.4,
+   "a": [
+    "universities object",
+    "bureaucracy",
+    "education export revenue"
+   ],
+   "sum": "Speaks for universities that asked MPs not to back the bill as drafted.",
+   "q": "nedrīkstam pārvērst mācību iestādes par faktiski kontrolpunktu",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0155": {
+   "t": "migration",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.3,
+   "i": 0.3,
+   "a": [
+    "attendance rule",
+    "close migration route"
+   ],
+   "sum": "Attendance-based expulsion is an effective fix for fake students.",
+   "q": "es aicinu atbalstīt šo likumprojektu",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0157": {
+   "t": "migration",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "combative",
+   "s": -0.6,
+   "i": 0.6,
+   "a": [
+    "minister's powers",
+    "bundled provisions"
+   ],
+   "sum": "Would back student controls but not one-person powers to shut universities.",
+   "q": "Demokrātiskā valstī tas nebūtu pieļaujams.",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0159": {
+   "t": "migration",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.7,
+   "i": 0.7,
+   "a": [
+    "limit migration directly",
+    "border failures"
+   ],
+   "sum": "Mocks forcing students to attend instead of simply limiting migration.",
+   "q": "kāpēc nevar vienkārši ierobežot migrāciju",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0161": {
+   "t": "migration",
+   "p": "support",
+   "role": "debate",
+   "tone": "combative",
+   "s": 0.2,
+   "i": 0.5,
+   "a": [
+    "previous governments did nothing",
+    "improve in 2nd reading"
+   ],
+   "sum": "Blames the previous government; says the bill can be fixed in later readings.",
+   "q": "ja mēs to nepārņemam, tad viss sākas no sākuma",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0163": {
+   "t": "migration",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "combative",
+   "s": -0.9,
+   "i": 0.9,
+   "a": [
+    "National Alliance hypocrisy"
+   ],
+   "sum": "Attacks the National Alliance for years of inaction while in government.",
+   "q": "Jūs neprotat veidot politiku, nacionālo politiku.",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0165": {
+   "t": "migration",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.8,
+   "i": 0.8,
+   "a": [
+    "poor drafting",
+    "interior minister failures"
+   ],
+   "sum": "Calls the bill 'yet another dud' and ridicules the interior minister's handling of escaped migrants.",
+   "q": "šis ir kārtējais brāķis",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0167": {
+   "t": "migration",
+   "p": "support",
+   "role": "debate",
+   "tone": "combative",
+   "s": -0.3,
+   "i": 0.5,
+   "a": [
+    "opposition mocks services"
+   ],
+   "sum": "Accuses opponents of mocking the border guard instead of acting.",
+   "q": "ņirgājošā veidā izsakās par Latvijas dienestiem",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0169": {
+   "t": "migration",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.7,
+   "i": 0.8,
+   "a": [
+    "visa factories",
+    "universities should expel"
+   ],
+   "sum": "Universities should expel absent students themselves; the bill is absurd.",
+   "q": "Nu, iedomājieties absurdu.",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0171": {
+   "t": "migration",
+   "p": "support",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.2,
+   "i": 0.4,
+   "a": [
+    "opponents inconsistent"
+   ],
+   "sum": "Reminds the opposition of its past anti-immigration stance.",
+   "q": "tiek piedāvāts risinājums, kā praktiski vērsties pret nelegālo imigrāciju",
+   "vote": "Grozījumi Augstskolu likumā"
+  },
+  "0173": {
+   "t": "migration",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0175": {
+   "t": "tax",
+   "p": "support",
+   "role": "debate",
+   "tone": "emotional",
+   "s": 0.2,
+   "i": 0.5,
+   "a": [
+    "youth emigration",
+    "demography",
+    "shadow economy"
+   ],
+   "sum": "Presents her faction's bill exempting under-25s from income tax to keep young people in Latvia.",
+   "q": "Investīcijas mūsu nākotnē, nevis betonā, dzelžos",
+   "vote": "(78/Lp15)"
+  },
+  "0177": {
+   "t": "justice",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.2,
+   "i": 0.2,
+   "a": [
+    "president returned law"
+   ],
+   "sum": "Asks to add the Administrative Liability bill to the agenda to fix a returned law.",
+   "q": "es tieši gribu jūs aicināt iekļaut šo jautājumu",
+   "vote": "(83/Lp15)"
+  },
+  "0179": {
+   "t": "culture",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "streaming levy",
+    "AVMS directive"
+   ],
+   "sum": "Linked bill to the 'Netflix levy' for the National Film Centre.",
+   "q": "Tas ir tā saucamais “Netflix” nodoklis.",
+   "vote": "Grozījumi Filmu likumā"
+  },
+  "0181": {
+   "t": "culture",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0183": {
+   "t": "security",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.3,
+   "i": 0.1,
+   "a": [
+    "undersea cables",
+    "hybrid threats"
+   ],
+   "sum": "Ban diving near critical undersea infrastructure.",
+   "q": "nepieciešams noteikt aizliegumu personām nirt Latvijas valstij svarīgās zemūdens kritiskās infrastruktūras tuvumā",
+   "vote": "Jūras vides aizsardzības"
+  },
+  "0187": {
+   "t": "social",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "pension contributions"
+   ],
+   "sum": "Committee unanimously backs a social-insurance contributions fix.",
+   "q": "Vienbalsīgi atbalstījām.",
+   "vote": "Par valsts sociālo apdrošināšanu"
+  },
+  "0191": {
+   "t": "governance",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "less red tape"
+   ],
+   "sum": "Simplifies procedures for public-benefit organisations.",
+   "q": "Grozījumi veicinātu ātrākus, vienkāršākus un digitalizētus procesus.",
+   "vote": "Sabiedriskā labuma"
+  },
+  "0197": {
+   "t": "governance",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [],
+   "sum": "Continue the residence declaration bill.",
+   "q": "Valsts pārvaldes un pašvaldības komisija vienbalsīgi pieņēma lēmumu",
+   "vote": "Dzīvesvietas deklarēšanas"
+  },
+  "0203": {
+   "t": "governance",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.1,
+   "i": 0.1,
+   "a": [
+    "suspended officials' pay"
+   ],
+   "sum": "Clarifies suspension of civil servants.",
+   "q": "Likumprojekta būtība ir skaidrāk noteikt gan iestādes rīcību",
+   "vote": "Valsts civildienesta"
+  },
+  "0209": {
+   "t": "governance",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "public participation"
+   ],
+   "sum": "Earlier public involvement in local planning.",
+   "q": "agrāka sabiedrības iesaiste lokālplānojuma izstrādē",
+   "vote": "Teritorijas attīstības"
+  },
+  "0215": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0219": {
+   "t": "governance",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "constructive",
+   "s": 0.3,
+   "i": 0.2,
+   "a": [
+    "diaspora voting"
+   ],
+   "sum": "Let voters abroad choose which electoral district to vote in.",
+   "q": "Latvijas pilsoņiem, kuri balso ārvalstīs, jādod iespēja izvēlēties",
+   "vote": "Saeimas vēlēšanu likumā"
+  },
+  "0223": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0225": {
+   "t": "nature",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "land swap"
+   ],
+   "sum": "Committee proposes continuing the bill introducing forest-land swaps as compensation.",
+   "q": "ieviešot meža zemes maiņu kā kompensācijas veidu",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0227": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0229": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0231": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0233": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0236": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.4,
+   "i": 0.3,
+   "a": [
+    "one-off payments",
+    "buy-outs",
+    "long-awaited"
+   ],
+   "sum": "Former minister: finally moving; wants one-off payments and buy-outs added.",
+   "q": "svarīgākais ir, ka šis jautājums beidzot ir sakustējies",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0240": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "critical",
+   "s": 0.0,
+   "i": 0.5,
+   "a": [
+    "micro-reserves never lifted",
+    "owners as hostages"
+   ],
+   "sum": "Supports, but says micro-reserves trap owners and even push them to scare protected birds away.",
+   "q": "Būtībā šie īpašnieki ir kā ķīlnieki",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0243": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "emotional",
+   "s": 0.2,
+   "i": 0.4,
+   "a": [
+    "property rights",
+    "rural families"
+   ],
+   "sum": "Restrictions need fair compensation so families can stay on their land.",
+   "q": "Ikvienam ir tiesības uz īpašumu.",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0245": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.3,
+   "i": 0.4,
+   "a": [
+    "promise since 1993",
+    "Latvia's low protected share"
+   ],
+   "sum": "Compensation promised since 1993; Latvia protects only 18% of its land.",
+   "q": "Mūsu aizsargājamo teritoriju procents ir viens no zemākajiem Eiropas Savienībā",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0247": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.2,
+   "i": 0.3,
+   "a": [
+    "cash compensation",
+    "€300/ha benchmark"
+   ],
+   "sum": "Wants money, not just swaps; flags absurd heritage-tree rules.",
+   "q": "Vajadzētu būt mantiskai – naudiskai – kompensācijai.",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0249": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "emotional",
+   "s": -0.2,
+   "i": 0.5,
+   "a": [
+    "constituent letter",
+    "property rights"
+   ],
+   "sum": "Reads a desperate letter from a landowner locked inside a nature reserve.",
+   "q": "Es jūs lūdzu balsot “par” šī likuma pārņemšanu",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0251": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.1,
+   "i": 0.4,
+   "a": [
+    "property not absolute",
+    "facts in debate"
+   ],
+   "sum": "Compensation yes, but property is not absolute and nature protection should not be discredited.",
+   "q": "īpašums nav absolūts",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0253": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.0,
+   "i": 0.3,
+   "a": [
+    "micro-reserve review",
+    "data from forest service"
+   ],
+   "sum": "Only 73 micro-reserves lifted, none because the species left; fix the root cause.",
+   "q": "Mums ir jārisina problēma pēc būtības, nevis jācīnās ar sekām.",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0255": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.2,
+   "i": 0.4,
+   "a": [
+    "swap with nature advocates"
+   ],
+   "sum": "Jokes that keen nature advocates could swap land with restricted owners.",
+   "q": "tāds foršs barterītis sanāk",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0257": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.5,
+   "i": 0.3,
+   "a": [
+    "generous compensation as incentive"
+   ],
+   "sum": "Nature ranks above private property; compensation must be generous enough to motivate owners.",
+   "q": "dabas aizsardzība stāv augstāk par privātīpašumu",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0259": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.2,
+   "i": 0.5,
+   "a": [
+    "perverse incentives",
+    "auto-expiry of micro-reserves"
+   ],
+   "sum": "Says the rules are backwards and lead owners to destroy rare birds; wants automatic expiry.",
+   "q": "Viņš ir ačgārns.",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0261": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.2,
+   "i": 0.3,
+   "a": [
+    "state is the largest owner",
+    "experts"
+   ],
+   "sum": "Large ownership brings responsibility; the state and municipalities own most forest.",
+   "q": "kā ar lielu īpašumu, nāk arī liela atbildība",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0263": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.1,
+   "i": 0.3,
+   "a": [
+    "rebuttal"
+   ],
+   "sum": "Turns the Old Riga metaphor around against strict reserves.",
+   "q": "Tikai ar dabas liegumu Vecrīgā mēs visus pārējos",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0265": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.2,
+   "i": 0.3,
+   "a": [
+    "ecosystem services",
+    "Article 115"
+   ],
+   "sum": "Reminds of global biodiversity loss and the constitutional duty.",
+   "q": "Atceramies par Satversmes 115. pantu.",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0267": {
+   "t": "nature",
+   "p": "unclear",
+   "role": "debate",
+   "tone": "sarcastic",
+   "s": -0.5,
+   "i": 0.5,
+   "a": [
+    "meta-debate"
+   ],
+   "sum": "Mocks the Progressives for lecturing others about long speeches.",
+   "q": "Aicinu tos, kas grib mācīt citus, no sākuma pašiem pamācīties.",
+   "vote": "Par kompensāciju par saimnieciskās darbības ierobežojumiem"
+  },
+  "0269": {
+   "t": "nature",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0273": {
+   "t": "tax",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.1,
+   "i": 0.0,
+   "a": [
+    "proposal by proposal"
+   ],
+   "sum": "Rapporteur goes through the 16 proposals.",
+   "q": "Esam saņēmuši 16 priekšlikumus.",
+   "vote": "^Grozījumi likumā “Par iedzīvotāju ienākuma nodokli” (28/Lp15)"
+  },
+  "0283": {
+   "t": "tax",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "constructive",
+   "s": 0.0,
+   "i": 0.3,
+   "a": [
+    "rental income tax",
+    "honest taxpayers"
+   ],
+   "sum": "Proposal 5 would charge late-notifying landlords 25% instead of 10%.",
+   "q": "nevajag sodīt tos cilvēkus, kas brīvprātīgi tā kā grib maksāt godīgi nodokļus Latvijā",
+   "vote": "Par priekšlikumu Nr.5"
+  },
+  "0285": {
+   "t": "tax",
+   "p": "support",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.2,
+   "i": 0.4,
+   "a": [
+    "technical fix"
+   ],
+   "sum": "Says proposal 5 is purely technical; rebukes the previous speaker.",
+   "q": "Juridiskais birojs piedāvā pēc būtības tikai un vienīgi tehnisku precizējumu",
+   "vote": "Par priekšlikumu Nr.5"
+  },
+  "0287": {
+   "t": "tax",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.3,
+   "i": 0.0,
+   "a": [
+    "beekeeping seasonal workers"
+   ],
+   "sum": "Explains the seasonal-worker tax regime extension to beekeeping.",
+   "q": "Sezonas laukstrādnieku nodokļa režīmu paredzēts attiecināt arī uz biškopības nozares sezonas darbiem",
+   "vote": "^Grozījumi likumā “Par iedzīvotāju ienākuma nodokli” (28/Lp15)"
+  },
+  "0313": {
+   "t": "tax",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.6,
+   "i": 0.6,
+   "a": [
+    "landlords vs tax service",
+    "rushed process"
+   ],
+   "sum": "Faction rejects the rental-income rule as harming honest taxpayers.",
+   "q": "Nevajag bojāt attiecības starp Valsts ieņēmumu dienestu un godprātīgiem nodokļu maksātājiem.",
+   "vote": "^Grozījumi likumā “Par iedzīvotāju ienākuma nodokli” (28/Lp15)"
+  },
+  "0315": {
+   "t": "tax",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.1,
+   "i": 0.0,
+   "a": [],
+   "sum": "Asks to pass the bill in its final reading.",
+   "q": "Komisijas vārdā lūdzu un atbalstīt",
+   "vote": "^Grozījumi likumā “Par iedzīvotāju ienākuma nodokli” (28/Lp15)"
+  },
+  "0317": {
+   "t": "nature",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "EU infringement procedures"
+   ],
+   "sum": "Continue the protected-areas bill to close two EU infringement cases.",
+   "q": "Latvija ar to novērš divas Eiropas Komisijas iesāktās pārkāpuma procedūras",
+   "vote": "Par īpaši aizsargājamām dabas teritorijām"
+  },
+  "0319": {
+   "t": "nature",
+   "p": "support",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.4,
+   "i": 0.5,
+   "a": [
+    "municipalities not informed",
+    "farmland in Natura 2000"
+   ],
+   "sum": "Backs it reluctantly; new Natura 2000 sites were drawn over farmland without telling owners.",
+   "q": "tāda aroganta attieksme bijusi no VARAM ministrijas",
+   "vote": "Par īpaši aizsargājamām dabas teritorijām"
+  },
+  "0321": {
+   "t": "nature",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0323": {
+   "t": "nature",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0325": {
+   "t": "justice",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "prison security",
+    "detainee contact"
+   ],
+   "sum": "Continue the detention law reform.",
+   "q": "Komisijas vārdā lūdzu turpināt izskatīt likumprojektu 15. Saeimā.",
+   "vote": "Apcietinājumā turēšanas"
+  },
+  "0327": {
+   "t": "values",
+   "p": "oppose",
+   "role": "debate",
+   "tone": "critical",
+   "s": -0.4,
+   "i": 0.5,
+   "a": [
+    "'partner' wording",
+    "same-sex unions"
+   ],
+   "sum": "Would back the prison reform but not the word 'partner', seen as a step to same-sex unions.",
+   "q": "uz viendzimuma laulību atzīšanu",
+   "vote": "Apcietinājumā turēšanas"
+  },
+  "0329": {
+   "t": "justice",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "constructive",
+   "s": 0.2,
+   "i": 0.2,
+   "a": [
+    "two readings left"
+   ],
+   "sum": "Reminds that the wording can still change in later readings.",
+   "q": "šis likumprojekts ir tiešām nepieciešams",
+   "vote": "Apcietinājumā turēšanas"
+  },
+  "0333": {
+   "t": "justice",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "human trafficking"
+   ],
+   "sum": "Continue the bill on identifying and supporting trafficking victims.",
+   "q": "veicināt cīņu pret cilvēku tirdzniecību",
+   "vote": "Cilvēku tirdzniecības"
+  },
+  "0337": {
+   "t": "ukraine",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "legal status after 5 years"
+   ],
+   "sum": "Clarify long-term status of Ukrainian civilians.",
+   "q": "valstij savlaicīgi jāsniedz skaidra atbilde par šo cilvēku turpmāko statusu",
+   "vote": "(62/Lp15)"
+  },
+  "0341": {
+   "t": "security",
+   "p": "support",
+   "role": "rapporteur",
+   "tone": "formal",
+   "s": 0.2,
+   "i": 0.1,
+   "a": [
+    "investment screening"
+   ],
+   "sum": "Simplify oversight of companies important to national security.",
+   "q": "Aicinu komisijas vārdā šo likumprojektu pārņemt",
+   "vote": "Nacionālās drošības"
+  },
+  "0345": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "announcement"
+  },
+  "0057": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0061": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0185": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0189": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0193": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0199": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0205": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0211": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0217": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0221": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0331": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0335": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0339": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  },
+  "0343": {
+   "t": "governance",
+   "p": "unclear",
+   "role": "procedural"
+  }
+ }
+}
