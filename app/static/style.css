@@ -155,3 +155,11 @@ mark.sem{background:light-dark(#dcebff,#173455)}
 .chip[type=submit]:hover{background:color-mix(in oklab,var(--carmine),#000 10%);box-shadow:var(--e1-shadow)}
 /* numbers and headers never break inside (the wrap rule above is for long words and links) */
 .card td.num,.card th,.num,.kpi b{overflow-wrap:normal;white-space:nowrap}
+/* topic names open their analysis */
+a.tlink{text-decoration:none;color:inherit;border-bottom:1px dotted var(--axis)}
+a.tlink:hover{color:var(--carmine);border-bottom-color:var(--carmine)}
+/* one grid for the whole chart: the name column fits the longest name with its pill, on one line */
+.hbars.wide{display:grid;grid-template-columns:max-content minmax(80px,1fr) auto;gap:8px 14px;align-items:center}
+.hbars.wide .hbar{display:contents}
+.hbars.wide .hbar>span:first-child{white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.hbars.wide .hbar em{min-width:4.5em}

@@ -45,6 +45,8 @@ function markQuote(text, quote, src) {
 }
 const badge = d => d.new ? '<span class="badge">new</span>' : d.new === 0 ? '<span class="badge ret">returning</span>' : '';
 const srcBadge = s => s && s !== 'hand' ? `<span class="badge src" data-tip="${esc(s === 'rules' ? 'Automatic keyword/phrase rules – see Methods for accuracy' : s)}">${esc(s)}</span>` : '';
+// a topic name that opens its analysis (for the selected term)
+const topicLink = t => `<a class="tlink" href="#topics/${encodeURIComponent(t)}">${esc(T(t))}</a>`;
 const hbars = (rows, max, fmt = num) => rows.map(r => `<div class="hbar" ${r.tip ? `data-tip="${esc(r.tip)}"` : ''}><span>${r.label}</span><span class="track"><i style="width:${Math.max(1, r.v / (max || 1) * 100)}%;background:${r.color || 'var(--seq)'}"></i>${r.b != null ? `<i class="b" style="width:${Math.max(0.5, r.b / (max || 1) * 100)}%"></i>` : ''}</span><em>${fmt(r.v)}</em></div>`).join('');
 
 let M = {}, term = 15;
@@ -96,16 +98,16 @@ async function overview() {
    <div class="kpi"><b>${pct((newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1))}</b><span>of debate words came from new members</span></div>` : (k.votes ? `<div class="kpi"><b>${num(k.votes)}</b><span>per-deputy vote records</span></div>` : `<div class="kpi" data-tip="A whole term of per-deputy votes is ~10 000 pages; add them with crawl --votes-14"><b>–</b><span>per-deputy votes not loaded for this term</span></div>`)}
   </div>
   <div class="grid">
-   <div class="card"><h3>Topics by share of debate words</h3><p class="small">Bar: ${term}th Saeima · thin grey line: ${prev}th Saeima, for comparison.</p>
+   <div class="card"><h3>Topics by share of debate words</h3><p class="small">Bar: ${term}th Saeima · thin grey line: ${prev}th Saeima, for comparison. Click a topic for its analysis.</p>
     <div class="legend"><span>${sw('AS').replace('var(--s1)', 'var(--seq)')}${term}th</span><span><i class="sw" style="background:var(--axis)"></i>${prev}th</span></div>
-    ${hbars(topics.map(t => ({label: esc(T(t)), v: d.topics[t] / tw, b: (d.topics_other[t] || 0) / ow, tip: `${esc(T(t))}<br>${term}th: ${pct(d.topics[t] / tw, 1)}<br>${prev}th: ${pct((d.topics_other[t] || 0) / ow, 1)}`})), Math.max(...topics.map(t => Math.max(d.topics[t] / tw, (d.topics_other[t] || 0) / ow))), v => pct(v, 1))}</div>
+    ${hbars(topics.map(t => ({label: topicLink(t), v: d.topics[t] / tw, b: (d.topics_other[t] || 0) / ow, tip: `${esc(T(t))}<br>${term}th: ${pct(d.topics[t] / tw, 1)}<br>${prev}th: ${pct((d.topics_other[t] || 0) / ow, 1)}`})), Math.max(...topics.map(t => Math.max(d.topics[t] / tw, (d.topics_other[t] || 0) / ow))), v => pct(v, 1))}</div>
    <div class="card"><h3>Who talks most</h3><p class="small">Debate words, ${term}th Saeima. Click a name for the member's profile.</p>
-    ${hbars(d.top_speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.words, color: fc(s.faction), tip: `${esc(s.speaker)} (${esc(s.faction)})<br>${s.speeches} speeches, ${num(s.words)} words`})), d.top_speakers[0]?.words)}
+    <div class="hbars wide">${hbars(d.top_speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.words, color: fc(s.faction), tip: `${esc(s.speaker)} (${esc(s.faction)})<br>${s.speeches} speeches, ${num(s.words)} words`})), d.top_speakers[0]?.words)}</div>
     <div class="legend">${facs.map(f => `<span>${sw(f)}${esc(f)}</span>`).join('')}</div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>Each party's agenda</h3><p class="small">Share of each faction's debate words that went to each topic. Darker = bigger share of that party's speaking time.</p>
    <div class="scroll"><table class="heat"><thead><tr><th>Topic</th>${facs.map(f => `<th>${sw(f)}${esc(f)}</th>`).join('')}</tr></thead><tbody>
-   ${topics.map(t => `<tr><td>${esc(T(t))}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${v / maxShare > .55 ? '#fff' : 'inherit'}" data-tip="${esc(f)} · ${esc(T(t))}: ${pct(v, 1)} of the party's words">${v ? pct(v) : ''}</td>`; }).join('')}</tr>`).join('')}
+   ${topics.map(t => `<tr><td>${topicLink(t)}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${v / maxShare > .55 ? '#fff' : 'inherit'}" data-tip="${esc(f)} · ${esc(T(t))}: ${pct(v, 1)} of the party's words">${v ? pct(v) : ''}</td>`; }).join('')}</tr>`).join('')}
    </tbody></table></div></div>
   ${term === 15 ? `<div class="card" style="margin-top:16px"><h3>New members vs returning members</h3><p class="small">Share of seats compared with share of debate speeches and words.</p>
    ${hbars([{label: 'New: seats', v: newSeats / (seats || 1), color: 'var(--s4)'}, {label: 'New: speeches', v: (newRow.speeches || 0) / ((newRow.speeches || 0) + (oldRow.speeches || 0) || 1), color: 'var(--s4)'}, {label: 'New: words', v: (newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1), color: 'var(--s4)'}], 1, v => pct(v))}</div>` : ''}
@@ -120,14 +122,14 @@ function termsHeat(tt) {
   const share = {}; tt.forEach(r => share[r.term + '|' + r.topic] = r.share);
   const topics = Object.keys(M.topics).filter(t => t !== 'other').sort((a, b) => (share[terms.at(-1) + '|' + b] || 0) - (share[terms.at(-1) + '|' + a] || 0));
   const mx = Math.max(...tt.filter(r => r.topic !== 'other').map(r => r.share));
-  return `<div class="scroll"><table class="heat"><thead><tr><th>Topic</th>${terms.map(t => `<th>${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${esc(T(t))}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" style="background:${seq(v / mx)};color:${v / mx > .55 ? '#fff' : 'inherit'}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}">${pct(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table class="heat"><thead><tr><th>Topic</th>${terms.map(t => `<th>${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${topicLink(t)}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" style="background:${seq(v / mx)};color:${v / mx > .55 ? '#fff' : 'inherit'}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}">${pct(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
 function spark(t, rows, sits, highlight = []) {
   const tot = {}; rows.forEach(r => tot[r.sitting_id] = (tot[r.sitting_id] || 0) + r.w);
   const v = sits.map(s => { const r = rows.find(x => x.sitting_id === s && x.topic === t); return {s, d: (rows.find(x => x.sitting_id === s) || {}).date, v: r ? r.w / tot[s] : 0}; });
   const mx = Math.max(.05, ...v.map(x => x.v)), W = 170, H = 46, bw = W / Math.max(v.length, 1);
-  return `<div class="card"><div class="small" style="color:var(--ink)">${esc(T(t))}</div><svg viewBox="0 0 ${W} ${H}" height="${H}">${v.map((x, i) => `<rect x="${i * bw + 1}" y="${H - x.v / mx * H}" width="${Math.max(1, bw - 2)}" height="${x.v / mx * H}" rx="1" fill="${highlight.includes(x.s) ? 'var(--s2)' : 'var(--seq)'}" data-tip="${esc(x.d)}: ${pct(x.v, 1)}"/>`).join('')}<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="var(--axis)"/></svg></div>`;
+  return `<div class="card"><div class="small" style="color:var(--ink)">${topicLink(t)}</div><svg viewBox="0 0 ${W} ${H}" height="${H}">${v.map((x, i) => `<rect x="${i * bw + 1}" y="${H - x.v / mx * H}" width="${Math.max(1, bw - 2)}" height="${x.v / mx * H}" rx="1" fill="${highlight.includes(x.s) ? 'var(--s2)' : 'var(--seq)'}" data-tip="${esc(x.d)}: ${pct(x.v, 1)}"/>`).join('')}<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="var(--axis)"/></svg></div>`;
 }
 
 // ---------------------------------------------------------------- trending
@@ -141,8 +143,8 @@ async function trending() {
    <p>The latest <select id="latest">${[2, 3, 5, 8].map(x => `<option ${x === n ? 'selected' : ''}>${x}</option>`).join('')}</select> sittings
    (${d.recent.map(r => esc(r.date)).join(', ')}) compared with ${esc(d.baseline)}.</p></div>
   <div class="grid">
-   <div class="card"><h3>Rising and falling topics</h3><p class="small">Change in share of debate words, percentage points. Blue: more talked about lately; red: less.</p>
-    ${d.topics.filter(t => t.topic !== 'other').map(t => `<div class="hbar" data-tip="${esc(T(t.topic))}<br>latest: ${pct(t.recent, 1)} · before: ${pct(t.before, 1)}"><span>${esc(T(t.topic))}</span>
+   <div class="card"><h3>Rising and falling topics</h3><p class="small">Change in share of debate words, percentage points. Blue: more talked about lately; red: less. Click a topic for its analysis.</p>
+    ${d.topics.filter(t => t.topic !== 'other').map(t => `<div class="hbar" data-tip="${esc(T(t.topic))}<br>latest: ${pct(t.recent, 1)} · before: ${pct(t.before, 1)}"><span>${topicLink(t.topic)}</span>
      <span class="track" style="display:grid;grid-template-columns:1fr 1fr"><span style="position:relative">${t.delta < 0 ? `<i style="left:auto;right:0;width:${Math.abs(t.delta) / mx * 100}%;background:var(--neg);border-radius:4px 0 0 4px"></i>` : ''}</span><span style="position:relative;border-left:1px solid var(--axis)">${t.delta > 0 ? `<i style="width:${t.delta / mx * 100}%;background:var(--pos)"></i>` : ''}</span></span>
      <em>${t.delta > 0 ? '+' : ''}${(t.delta * 100).toFixed(1)}</em></div>`).join('')}</div>
    <div class="card"><h3>Words on the rise</h3><p class="small">Words used far more in the latest sittings than before (log-odds z-score). Click to search.</p>
@@ -178,7 +180,7 @@ async function topics(arg) {
    <div class="card"><h3>Over time</h3><p class="small">Share of all debate words, by ${term === 15 ? 'sitting' : 'month'}.</p>
     <svg viewBox="0 0 400 120" height="120">${d.over_time.map((r, i, a) => { const bw = 400 / a.length; return `<rect x="${i * bw + 1}" y="${110 - r.share / mxT * 100}" width="${Math.max(1, bw - 2)}" height="${r.share / mxT * 100}" rx="2" fill="var(--seq)" data-tip="${esc(r.period)}: ${pct(r.share, 1)}"/>`; }).join('')}<line x1="0" x2="400" y1="110" y2="110" stroke="var(--axis)"/></svg>
     <div class="small">${esc(d.over_time[0]?.period || '')} → ${esc(d.over_time.at(-1)?.period || '')}</div></div>
-   <div class="card"><h3>Members who speak on it most</h3>${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: `${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div>
+   <div class="card"><h3>Members who speak on it most</h3><div class="hbars wide">${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: `${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>Agenda items that drove it</h3><table><thead><tr><th>Item</th><th>First debated</th><th class="num">Speeches</th><th class="num">Words</th></tr></thead><tbody>
    ${d.items.map(i => `<tr><td>${esc(i.agenda)}</td><td>${esc(i.date)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -258,7 +260,7 @@ async function profile(person) {
    </div>
    <div class="prof">
     <div>
-     <h3>Topics</h3>${hbars(tp.slice(0, 8).map(t => ({label: esc(T(t.topic)), v: t.w, color: fc(rec.faction), tip: `${t.n} speeches`})), mx) || '<p class="small">No debate speeches yet.</p>'}
+     <h3>Topics</h3>${hbars(tp.slice(0, 8).map(t => ({label: topicLink(t.topic), v: t.w, color: fc(rec.faction), tip: `${t.n} speeches`})), mx) || '<p class="small">No debate speeches yet.</p>'}
      <h3 style="margin-top:14px">Activity by sitting</h3>
      <svg viewBox="0 0 300 60" height="60">${d.timeline.map((x, i, a) => { const bw = 300 / Math.max(a.length, 1); return `<rect x="${i * bw + 1}" y="${55 - x.w / mxW * 52}" width="${Math.max(1, bw - 2)}" height="${x.w / mxW * 52}" rx="2" fill="${fc(rec.faction)}" data-tip="${esc(x.date)}: ${x.n} speeches, ${num(x.w)} words"/>`; }).join('')}<line x1="0" x2="300" y1="55" y2="55" stroke="var(--axis)"/></svg>
      <p class="small">Calls to vote: ${pos.support || 0} for · ${pos.oppose || 0} against · ${(pos.unclear || 0) + (pos.mixed || 0)} no clear call</p>
@@ -285,16 +287,22 @@ async function profile(person) {
 
 // ---------------------------------------------------------------- seat map
 async function seats() {
-  // the real seating plan of the sitting chamber (saeima.lv seat chart), whatever term is selected elsewhere
-  const {seats: all} = await api('seats');
+  // the 15th Saeima: the real seating plan (saeima.lv seat chart); earlier terms have no published seating,
+  // so their deputies are drawn in the same chamber shape, grouped by party
+  const real = term === 15;
+  const all = real ? (await api('seats')).seats : layoutSeats(await deputies());
   const people = all.filter(x => x.name);
-  const mode = sessionStorage.getItem('seatmode') || 'faction';
   let find = sessionStorage.getItem('seatfind') || '';
   const facs = [...new Set(people.map(d => d.faction))].map(f => ({f, n: people.filter(d => d.faction === f).length})).sort((a, b) => b.n - a.n);
-  const note = +$('#term').value !== 15 ? '<p class="small">The seat map always shows the current (15th) Saeima.</p>' : '';
-  const modes = [['faction', 'Party'], ['new', 'New vs returning'], ['words', 'Words spoken'], ['wpy', 'Words / year in Saeima'], ['age', 'Age'], ['years', 'Years in Saeima'], ['heat', 'Heat of words'], ['loyal', 'Votes with party']];
-  view.innerHTML = `<div class="head"><h1>Seat map</h1>${note}
-   <p>Where each of the ${people.length} deputies sits in the chamber, from the Saeima's own <a href="https://www.saeima.lv/lv/deputati/deputatu-izvietojums-saeimas-sezu-zale/">seating chart</a>. Hover for details, click to open a profile, or type a name to find a seat (diacritics optional).</p>
+  const modes = [['faction', 'Party'], ['new', 'New vs returning'], ['words', 'Words spoken'], ['wpy', 'Words / year in Saeima'], ['age', 'Age'], ['years', 'Years in Saeima'], ['heat', 'Heat of words'], ['loyal', 'Votes with party']]
+    .filter(([k]) => real || (k !== 'new' && k !== 'loyal'));  // "new" and votes exist for the 15th Saeima only
+  const saved = sessionStorage.getItem('seatmode') || 'faction';
+  const mode = modes.some(([k]) => k === saved) ? saved : 'faction';
+  const intro = real
+    ? `Where each of the ${people.length} deputies sits in the chamber, from the Saeima's own <a href="https://www.saeima.lv/lv/deputati/deputatu-izvietojums-saeimas-sezu-zale/">seating chart</a>. Hover for details, click to open a profile, or type a name to find a seat (diacritics optional).`
+    : `The Saeima publishes its seating chart only for the current chamber, so this is <b>not where they sat</b>: all ${people.length} people who held a seat in the ${ord(term)} Saeima at some point (100 at a time; substitutes and replacements included) are grouped by party, as at the end of the term. Hover for details, click to open a profile, or type a name to find someone.`;
+  view.innerHTML = `<div class="head"><h1>Seat map</h1>
+   <p>${intro}</p>
    <div class="row" style="margin:10px 0"><input id="sfind" type="search" placeholder="Find a deputy, e.g. stepanenko" value="${esc(find)}" aria-label="Find a deputy's seat" style="width:min(100%,300px)"><span class="small" id="sfound"></span></div>
    <div class="chips">${modes.map(([k, l]) => `<button class="chip" data-m="${k}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div></div>
    <div class="card"><div class="scroll"><div class="chart" id="hemi" style="min-width:1100px"></div></div><div class="legend" id="hlegend"></div></div>`;
@@ -305,11 +313,11 @@ async function seats() {
     : mode === 'words' ? scale('words', d, true) : mode === 'wpy' ? scale('words_per_year', d, true) : mode === 'age' ? scale('age', d)
     : mode === 'years' ? scale('years_total', d) : mode === 'heat' ? scale('heat', d) : (d.with_faction == null ? 'var(--mid)' : seq((d.with_faction - .8) / .2));
   const range = k => { const [lo, hi] = ext(k); return `${num(lo)} → ${num(hi)}`; };
-  $('#hlegend').innerHTML = {faction: facs.map(x => `<span>${sw(x.f)}${esc(x.f)} · ${x.n}</span>`).join('') + '<span>bold outline = newly elected</span>',
+  $('#hlegend').innerHTML = {faction: facs.map(x => `<span>${sw(x.f)}${esc(x.f || '–')} · ${x.n}</span>`).join('') + (real ? '<span>bold outline = newly elected</span>' : ''),
     new: `<span><i class="sw" style="background:var(--s4)"></i>new (${people.filter(d => d.new).length})</span><span><i class="sw" style="background:var(--axis)"></i>returning (${people.filter(d => !d.new).length})</span>`,
     words: `<span>light → dark: debate words ${range('words')} (square-root scale)</span>`, wpy: `<span>light → dark: words per year in the Saeima ${range('words_per_year')}</span>`,
     age: `<span>light → dark: age ${range('age')}</span>`, years: `<span>light → dark: years in the Saeima, ${yrs(ext('years_total')[0])} → ${yrs(ext('years_total')[1])}</span>`,
-    heat: '<span>light = calm · dark = heated words · grey = no speeches</span>', loyal: '<span>light = votes with own party ≤80% · dark = 100% · grey = no votes</span>'}[mode] + '<span>grey dots: government and President seats</span>';
+    heat: '<span>light = calm · dark = heated words · grey = no speeches</span>', loyal: '<span>light = votes with own party ≤80% · dark = 100% · grey = no votes</span>'}[mode] + (real ? '<span>grey dots: government and President seats</span>' : '');
   const label = d => `${d.first ? d.first[0] + '.' : ''} ${d.last || d.name.split(' ').slice(-1)[0]}`;
   const S = 5;
   const draw = () => {
@@ -327,12 +335,38 @@ async function seats() {
         data-tip="<b>${esc(x.name)}</b>${x.new ? ' (new)' : ''}<br>${esc(x.faction || '')}${x.age ? ' · age ' + x.age : ''}${x.years_total != null ? ' · ' + yrs(x.years_total) + ' in Saeima' : ''}<br>${x.speeches || 0} speeches, ${num(x.words)} words${x.words_per_year != null ? ' · ' + num(x.words_per_year) + ' words/year' : ''}${x.top_topic ? '<br>Main topic: ' + esc(T(x.top_topic)) : ''}${x.with_faction != null ? '<br>Votes with party: ' + pct(x.with_faction) : ''}">
         <rect x="-48" y="-14" width="96" height="28" rx="14" fill="color-mix(in oklab, ${color(x)} 55%, var(--card))" stroke="${on ? 'var(--ink)' : color(x)}" stroke-width="${on ? 4 : x.new && mode === 'faction' ? 2.6 : 1.2}"/>
         <text text-anchor="middle" dominant-baseline="central" font-size="15" fill="var(--ink)" font-weight="${on ? 700 : 500}"${fit}>${esc(t)}</text></g></a>`;
-    }).join('') + `<text x="750" y="900" text-anchor="middle" font-size="22" fill="var(--mute)">Presidium in front · ${people.length} deputies</text></svg>`;
+    }).join('') + `<text x="750" y="900" text-anchor="middle" font-size="22" fill="var(--mute)">${real ? `Presidium in front · ${people.length} deputies` : `${ord(term)} Saeima · ${people.length} people who served, grouped by party · not the real seats`}</text></svg>`;
   };
   // bring the first match into view when the map is wider than the screen
   const reveal = () => $('#hemi [data-hit]')?.scrollIntoView({block: 'nearest', inline: 'center'});
   $('#sfind').oninput = e => { find = e.target.value; sessionStorage.setItem('seatfind', find); draw(); reveal(); };
   draw(); reveal();
+}
+
+// a chamber-shaped layout for terms without a published seating chart: rows of seats on arcs, filled
+// party by party from left to right (each party gets a wedge), in the same units as the real chart
+function layoutSeats(deps) {
+  const n = deps.length, gap = 37, rowGap = 108, r0 = 330, cx = 750, cy = 830;
+  let rows = 1;
+  const cap = k => Math.floor(Math.PI * (r0 + k * rowGap) / gap);
+  while ([...Array(rows).keys()].reduce((a, k) => a + cap(k), 0) < n) rows++;
+  const total = [...Array(rows).keys()].reduce((a, k) => a + cap(k), 0);
+  const seats = [];
+  let left = n;
+  for (let k = 0; k < rows; k++) {
+    const m = k === rows - 1 ? left : Math.min(left, Math.round(n * cap(k) / total));
+    left -= m;
+    const r = r0 + k * rowGap;
+    for (let i = 0; i < m; i++) {
+      const th = Math.PI * (1 - (i + .5) / m);  // left (180°) to right (0°)
+      seats.push({th, r, x: (cx + r * Math.cos(th)) / 5, y: (cy - r * Math.sin(th)) / 5, angle: -th * 180 / Math.PI});
+    }
+  }
+  seats.sort((a, b) => b.th - a.th || a.r - b.r);
+  const size = {}; deps.forEach(d => size[d.faction] = (size[d.faction] || 0) + 1);
+  const order = [...deps].sort((a, b) => ((a.faction === 'IND') - (b.faction === 'IND')) || (size[b.faction] - size[a.faction])
+    || String(a.faction).localeCompare(String(b.faction)) || a.name.localeCompare(b.name));
+  return seats.map((st, i) => ({...order[i], x: st.x, y: st.y, angle: st.angle}));
 }
 
 // ---------------------------------------------------------------- search
