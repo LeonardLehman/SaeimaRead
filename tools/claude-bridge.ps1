@@ -19,17 +19,28 @@ $work = Join-Path $queue "work"
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 
 # the Claude Code program itself (Start-Process needs an .exe to feed it a file): npm install, native install, PATH
-$claude = $null
-foreach ($c in @((Join-Path $env:APPDATA "npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe"),
-                 (Join-Path $env:USERPROFILE ".local\bin\claude.exe"))) {
-    if (Test-Path -LiteralPath $c) { $claude = $c; break }
-}
-if (-not $claude) {
+# An interrupted update can leave a small placeholder script named claude.exe, so only real programs (over
+# 1 MB) count. Looked up again for every run and every 30 seconds, since Claude Code updates itself.
+function Find-Claude {
+    $npm = Join-Path $env:APPDATA "npm\node_modules\@anthropic-ai\claude-code"
+    $candidates = @((Join-Path $env:USERPROFILE ".local\bin\claude.exe"), (Join-Path $npm "bin\claude.exe"),
+                    (Join-Path $npm "node_modules\@anthropic-ai\claude-code-win32-x64\claude.exe"),
+                    (Join-Path $npm "node_modules\@anthropic-ai\claude-code-win32-arm64\claude.exe"))
     $cmd = Get-Command claude.exe -ErrorAction SilentlyContinue
-    if ($cmd) { $claude = $cmd.Source }
+    if ($cmd) { $candidates += $cmd.Source }
+    foreach ($c in $candidates) {
+        $f = Get-Item -LiteralPath $c -ErrorAction SilentlyContinue
+        if ($f -and $f.Length -gt 1MB) { return $f.FullName }
+    }
+    return $null
 }
-$version = ""
-if ($claude) { $version = ((& $claude --version 2>$null) | Select-Object -First 1) -replace '\s*\(Claude Code\)', '' }
+function Get-ClaudeVersion($exe) {
+    if (-not $exe) { return "" }
+    try { return ((& $exe --version 2>$null) | Select-Object -First 1) -replace '\s*\(Claude Code\)', '' } catch { return "" }
+}
+$claude = Find-Claude
+$version = Get-ClaudeVersion $claude
+$looked = Get-Date
 
 # your Claude login, never an API key that may be set for other tools
 Remove-Item Env:ANTHROPIC_API_KEY, Env:ANTHROPIC_AUTH_TOKEN -ErrorAction SilentlyContinue
@@ -37,6 +48,11 @@ Remove-Item Env:ANTHROPIC_API_KEY, Env:ANTHROPIC_AUTH_TOKEN -ErrorAction Silentl
 $running = @{}
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 while (Get-Process -Id $Watch -ErrorAction SilentlyContinue) {
+    if (((Get-Date) - $looked).TotalSeconds -gt 30) {
+        $found = Find-Claude
+        if ($found -ne $claude) { $claude = $found; $version = Get-ClaudeVersion $claude }
+        $looked = Get-Date
+    }
     $beat = @{ time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); claude = [bool]$claude; version = "$version"; running = $running.Count }
     [IO.File]::WriteAllText((Join-Path $queue "bridge.json"), ($beat | ConvertTo-Json -Compress), $utf8)
 
@@ -48,6 +64,7 @@ while (Get-Process -Id $Watch -ErrorAction SilentlyContinue) {
         $out = Join-Path $queue "$id.out.jsonl"
         $err = Join-Path $queue "$id.err.txt"
         try {
+            $claude = Find-Claude
             if (-not $claude) { throw "the claude command was not found on this computer" }
             $r = Get-Content -LiteralPath $started -Raw | ConvertFrom-Json
             foreach ($v in @($r.model, $r.fallback)) { if ("$v" -notmatch '^claude-[a-z0-9.\-]+$') { throw "bad model name" } }
