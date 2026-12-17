@@ -131,7 +131,9 @@ def build_bills(con) -> None:
         days_of[term].append(day)
     pairs = con.execute("SELECT DISTINCT sitting_id, term, date, agenda, doc_nr FROM speeches WHERE kind='member'").fetchall()
     for sid, term, day, agenda, doc_nr in pairs:
-        bill = doc_nr if doc_nr and re.match(r"^\d+/[A-Za-z]+\d+$", doc_nr) else match_bill(agenda or "", by_day.get((term, day), []))
+        # the day's agenda first: a number typed into the transcript is occasionally wrong
+        bill = match_bill(agenda or "", by_day.get((term, day), [])) or (
+            doc_nr if doc_nr and re.match(r"^\d+/[A-Za-z]+\d+$", doc_nr) else None)
         if not bill and agenda:
             # a continuation sitting works through an earlier day's agenda: try earlier days, newest first
             for d in sorted((d for d in days_of[term] if d < day), reverse=True)[:6]:

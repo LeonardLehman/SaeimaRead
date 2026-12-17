@@ -10,6 +10,10 @@ import sys
 from . import audio, context, crawl, db, embed, label, parse, promises
 
 
+# steps that add to the data; when they fail the rest still runs
+OPTIONAL = {"context", "audio", "embed", "promises"}
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--terms", nargs="+", default=["15", "14", "13", "12"])
@@ -26,10 +30,18 @@ def main(argv: list[str] | None = None) -> None:
         ("embed", embed.build),  # only new or changed speeches are embedded
         ("promises", promises.main),
     ]
+    failed = []
     for name, fn in steps:
         print(f"== {name}", flush=True)
-        fn()
-    print("done: restart the web container (or reload the page) to see the new data")
+        try:
+            fn()
+        except Exception as e:
+            if name not in OPTIONAL:
+                raise
+            # Titania down, no network for the model…: keep going, so the new transcripts still go live
+            failed.append(name)
+            print(f"  ! {name} failed and was skipped: {type(e).__name__}: {e}", flush=True)
+    print("done" + (f", except: {', '.join(failed)}" if failed else "") + ": reload the page to see the new data")
 
 
 if __name__ == "__main__":

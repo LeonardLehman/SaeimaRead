@@ -225,31 +225,71 @@ def bill_dir(term: int, bill: str) -> Path:
     return BILLS / str(term) / bill.replace("/", "_")
 
 
+def _lmp(term: int) -> str:
+    return f"{TITANIA}/LIVS{term}/saeimalivs_lmp.nsf"  # draft decisions, requests, questions
+
+
+def _find_unid(term: int, bill: str, d: Path, refresh: bool) -> tuple[str, str]:
+    """(database, document id) of a bill, draft decision, request or question in Titania."""
+    kind = (re.match(r"\d+/([A-Za-z]+)\d+$", bill) or [None, "Lp"])[1]
+    dbs = [("livs", _livs(term)), ("lmp", _lmp(term))]
+    if kind != "Lp":
+        dbs.reverse()
+    pat = re.compile(r'"' + re.escape(bill) + r'","([0-9A-F]{32})"')
+    for name, db in dbs:
+        view = fetch(f"{db}/webSasaiste?OpenView&restricttocategory={bill}", d / f"view_{name}.html", refresh=refresh).decode("utf-8", "replace")
+        m = pat.search(view)
+        if m:
+            return db, m.group(1)
+    # requests and questions are not always in that view: look them up in the term's list
+    lst = {"P": "WEB_requests", "J": "WEB_questions"}.get(kind)
+    if lst:
+        path = BILLS / str(term) / f"_{lst}.html"
+        view = fetch(f"{_lmp(term)}/{lst}?OpenView&Count=5000", path, refresh=_older(path, hours=20)).decode("utf-8", "replace")
+        m = pat.search(view)
+        if m:
+            return _lmp(term), m.group(1)
+    raise LookupError(f"{bill} not found in Titania")
+
+
+def parse_stages(h: str) -> list[dict]:
+    """The status table of a Titania page. Bills: one column per stage, rows Datums / Rezultāts / Dok. nr.
+    Decisions, requests and questions: columns Iesniegts / Saeimas sēde / Dok. nr. / Rezultāts, one row per sitting."""
+    table = re.search(r'id="mainInfoTable"[^>]*>(.*?)</TABLE>', h, re.S | re.I)
+    if not table:
+        return []
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", table.group(1), re.S | re.I)
+    cells = [[strip_tags(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S | re.I)] for r in rows]
+    cells = [c for c in cells if c]
+    if not cells:
+        return []
+    if cells[0][0] and "Rezultāts" in cells[0]:  # one row per sitting
+        col = {name: i for i, name in enumerate(cells[0])}
+        get = lambda row, name: (row[col[name]] if name in col and col[name] < len(row) else "") or None
+        out = []
+        for row in cells[1:]:
+            if get(row, "Iesniegts") and not out:
+                out.append({"stage": "Iesniegts", "date": get(row, "Iesniegts"), "result": None, "docs": None})
+            out.append({"stage": "Saeimas sēde", "date": get(row, "Saeimas sēde"), "result": get(row, "Rezultāts"), "docs": get(row, "Dok. nr.")})
+        return out
+    head = next((c for c in cells if not c[0]), cells[0])
+    pick = lambda label: next((c for c in cells if c[0].startswith(label)), [])
+    dates, results, docs = pick("Datums"), pick("Rezultāts"), pick("Dok. nr")
+    return [{"stage": name, "date": (dates[i] if i < len(dates) else "") or None,
+             "result": (results[i] if i < len(results) else "") or None,
+             "docs": (docs[i] if i < len(docs) else "") or None} for i, name in enumerate(head[1:], 1)]
+
+
 def fetch_bill(term: int, bill: str, refresh: bool = False) -> dict:
     """Stages with dates and results, committee, rapporteur, submitters, documents and the likumi.lv link."""
     d = bill_dir(term, bill)
-    view = fetch(f"{_livs(term)}/webSasaiste?OpenView&restricttocategory={bill}", d / "view.html", refresh=refresh).decode("utf-8", "replace")
-    unid = re.search(r'dvRow_\w+\(.*?"([0-9A-F]{32})"', view)
-    if not unid:
-        raise LookupError(f"{bill} not found in Titania")
-    url = f"{_livs(term)}/0/{unid.group(1)}?OpenDocument"
+    db, unid = _find_unid(term, bill, d, refresh)
+    url = f"{db}/0/{unid}?OpenDocument"
     h = fetch(url, d / "bill.html", refresh=refresh).decode("utf-8", "replace")
     info = {"term": term, "bill": bill, "url": url}
     title = re.search(r"#\s*" + re.escape(bill) + r":\s*(.*?)<", h)
     info["title"] = strip_tags(title.group(1)) if title else None
-    table = re.search(r'id="mainInfoTable">(.*?)</TABLE>', h, re.S | re.I)
-    stages = []
-    if table:
-        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", table.group(1), re.S | re.I)
-        cells = [[strip_tags(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S | re.I)] for r in rows]
-        head = next((c for c in cells if c and not c[0]), cells[0] if cells else [])
-        get = lambda label: next((c for c in cells if c and c[0].startswith(label)), [])
-        dates, results, docs = get("Datums"), get("Rezultāts"), get("Dok. nr")
-        for i, name in enumerate(head[1:], 1):
-            stages.append({"stage": name, "date": (dates[i] if i < len(dates) else "") or None,
-                           "result": (results[i] if i < len(results) else "") or None,
-                           "docs": (docs[i] if i < len(docs) else "") or None})
-    info["stages"] = stages
+    info["stages"] = parse_stages(h)
     text = strip_tags(h)
     labels = r"(?:Atbildīgā komisija|Referents|Iesniedzēji|Šobrīd spēkā|Saeimas sēdes dokumenti|Dok\. nr)"
     for key, label in (("committee", "Atbildīgā komisija"), ("rapporteur", "Referents"), ("submitters", "Iesniedzēji")):
@@ -293,6 +333,17 @@ def memo_part(text: str) -> tuple[str, bool]:
     return (text[heads[0].start():] if heads else text).strip(), bool(heads)
 
 
+def pick_docs(docs: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The documents to read a memo from, best first: memo-labelled ones, then the proposal's own text
+    ("LP teksts", "Lēmumprojekta teksts", "Pieprasījuma teksts"…); plain copies before signed or scanned ones."""
+    # "ziņojums" (report) as a word: "Paziņojums" (a notice) contains it too
+    memo = [x for x in docs if re.search(r"anotācij|(?<![\wāčēģīķļņšūž])ziņojum", x["label"], re.I)]
+    text = [x for x in docs if re.search(r"(?<![\wāčēģīķļņšūž])teksts(?![\wāčēģīķļņšūž])", x["label"]) and x not in memo
+            and not re.sub(r"^\[Nr\.[^\]]*\]\s*", "", x["label"]).startswith(("Likuma teksts", "Paziņojuma teksts"))]
+    rank = lambda x: (bool(re.search(r"parakstīts|skenēts", x["label"])), "Word" not in x["label"])
+    return sorted(memo, key=rank)[:2], sorted(text, key=rank)[:2]
+
+
 def fetch_memo(info: dict, refresh: bool = False) -> dict:
     """The explanatory memo of a bill as text (kind "memo"), else the bill text itself (kind "bill_text"),
     cached next to the bill page; the downloaded file is not kept."""
@@ -300,13 +351,9 @@ def fetch_memo(info: dict, refresh: bool = False) -> dict:
     cache = d / "memo.json"
     if cache.exists() and not refresh:
         return json.loads(cache.read_text(encoding="utf-8"))
-    docs = info.get("documents", [])
-    memo_docs = [x for x in docs if re.search(r"anotācij|ziņojum", x["label"], re.I)]
-    text_docs = [x for x in docs if x["label"].lstrip("[]Nr. 0-9").startswith("LP teksts") and x not in memo_docs]
-    # plain copies read better than signed containers or scans
-    rank = lambda x: (bool(re.search(r"parakstīts|skenēts", x["label"])), "Word" not in x["label"])
+    memo_docs, text_docs = pick_docs(info.get("documents", []))
     memo = {"text": None, "kind": None, "url": None, "label": None, "error": "no bill document"}
-    for doc in sorted(memo_docs, key=rank)[:2] + sorted(text_docs, key=rank)[:2]:
+    for doc in memo_docs + text_docs:
         try:
             page = fetch(doc["url"], d / "memo_doc.html", refresh=True).decode("utf-8", "replace")
             files = re.findall(r'href=[\'"]([^\'"]+/\$FILE/[^\'"]+)[\'"]', page)
@@ -315,7 +362,7 @@ def fetch_memo(info: dict, refresh: bool = False) -> dict:
             furl = TITANIA + files[0] if files[0].startswith("/") else files[0]
             data = fetch(furl, d / "memo.bin", refresh=True)
             text, found = memo_part(_text_of_file(urllib.parse.unquote(furl.rsplit("/", 1)[-1]), data))
-            if len(text) < 200:
+            if len(text.strip()) < 40:  # a decision can be two sentences long; less than this is a scan
                 memo["error"] = "no text in the document (a scan?)"
                 continue
             found = found or doc in memo_docs
@@ -376,7 +423,8 @@ def main(argv: list[str] | None = None) -> None:
 
     progs = fetch_programmes(factions)
     (INDEX / "programmes.json").write_text(json.dumps(progs, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"programmes: {len(progs)} ({', '.join(f'{p['term']}:{p['code']}' for p in progs)})")
+    listed = ", ".join(f"{p['term']}:{p['code']}" for p in progs)
+    print(f"programmes: {len(progs)} ({listed})")
 
     path = INDEX / "agendas.json"
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []

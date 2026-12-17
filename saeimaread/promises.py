@@ -122,6 +122,8 @@ def evidence(promises: list[dict], db=ROOT / "data" / "saeima.db") -> None:
         def hits(allowed, k):
             out = []
             for h in idx.search(qv, allowed=allowed, k=k):
+                if h["speech"] not in meta:
+                    continue  # the index is older than the database (e.g. a transcript was replaced)
                 term, faction, speaker, date, bill, agenda, text = meta[h["speech"]]
                 out.append({**h, "faction": faction, "speaker": speaker, "date": date, "bill": bill,
                             "agenda": agenda, "passage": text[h["start"]:h["end"]][:600]})

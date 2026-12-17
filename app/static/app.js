@@ -2,7 +2,17 @@
 // ---------------------------------------------------------------- helpers
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const api = (p, o = {}) => fetch('/api/' + p + (Object.keys(o).length ? '?' + new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)) : '')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+// every navigation gets a number; an answer that arrives after the user moved on is dropped, so a slow
+// page can never draw over the one now shown
+let routeSeq = 0;
+class Stale extends Error {}
+// views start some loads without waiting for them (a search, a list): a dropped answer is not an error
+addEventListener('unhandledrejection', e => { if (e.reason instanceof Stale) e.preventDefault(); });
+const api = (p, o = {}) => {
+  const seq = routeSeq;
+  return fetch('/api/' + p + (Object.keys(o).length ? '?' + new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)) : ''))
+    .then(r => { if (seq !== routeSeq) throw new Stale(); if (!r.ok) throw new Error(r.status); return r.json(); });
+};
 // colour slots: parties that never sat in the same Saeima may share one, so every term's factions stay distinct
 const SLOT = {'AS':1,'NA':2,'JV':3,'PRO':4,'LPV':5,'SV/AJ':6,'ZZS':7,'ST!':8,
   'SASKAŅA':8,'KPV LV':6,'Neatkarīgie':6,'JKP':5,'JK':5,'Konservatīvie':5,'AP!':4,'V':3,'VIENOTĪBA':3,'VL–TB/LNNK':2,'LRA':1,'NSL':6};
@@ -43,11 +53,12 @@ const view = $('#view');
 // ---------------------------------------------------------------- routing
 const ROUTES = {overview, trending, topics, members, seats, bills, promises, search, sessions, methods};
 async function route() {
+  const mine = ++routeSeq;
   const [name, arg] = (location.hash.slice(1) || 'overview').split('/');
   document.querySelectorAll('#tabs a').forEach(a => a.setAttribute('aria-current', a.hash === '#' + name ? 'page' : 'false'));
   view.innerHTML = '<p class="muted">Loading…</p>';
   try { await (ROUTES[name] || overview)(arg && decodeURIComponent(arg)); }
-  catch (err) { view.innerHTML = `<p>Could not load: ${esc(err.message)}</p>`; }
+  catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<p>Could not load: ${esc(err.message)}</p>`; }
 }
 addEventListener('hashchange', route);
 $('#term').addEventListener('change', e => { term = +e.target.value; route(); });
@@ -345,7 +356,7 @@ async function search() {
     const d = await api('search', {text: st.text, term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value});
     const hl = s => esc(s).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mark>');
     $('#sres').innerHTML = `<p class="small">${num(d.count)} matching speeches${d.by_term.length ? ' (' + d.by_term.map(b => `${b.term}th: ${num(b.n)}`).join(', ') + ')' : ''}${d.count > d.rows.length ? `, showing the ${d.rows.length} best` : ''}.</p>` +
-      d.rows.map(r => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(r.position)}</span>` : ''}</div>
+      d.rows.map(r => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(r.position)}</span>` : ''}${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
         <div style="font-size:13px">${esc(r.agenda)}</div><p style="margin:4px 0">${hl(r.snip)}</p>
         ${r.quote ? `<p class="ctx" style="margin:4px 0">Key quote: ${qmark(r.quote, r.quote_src)}</p>` : ''}
         <details data-id="${esc(r.id)}"><summary>Full text (${r.words} words)</summary><div class="full">Loading…</div></details></div>`).join('');
@@ -409,18 +420,20 @@ async function bills(arg) {
   view.innerHTML = `<div class="head"><h1>Bills and decisions</h1><p>Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context you can add by exporting it to an LLM.</p>
    <div class="row"><input id="bq" type="search" placeholder="Filter by title or number, e.g. airBaltic, 22/Lp15" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Filter bills">
    <select id="bk" aria-label="Kind"><option value="">All kinds</option><option value="bill">Bills</option><option value="draft decision">Draft decisions</option><option value="request">Requests</option><option value="question">Questions</option></select></div></div><div id="blist"><p class="muted">Loading…</p></div>`;
-  const run = async () => {
+  const run = async (all = false) => {
     sessionStorage.setItem('bq', $('#bq').value);
-    const rows = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value});
-    $('#blist').innerHTML = rows.length ? `<p class="small">${rows.length} debated in the ${ord(term)} Saeima. Bars: debate speeches per party; outlined part argued against.</p>
+    const d = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value, limit: all ? 5000 : 200});
+    const rows = d.rows;
+    $('#blist').innerHTML = rows.length ? `<p class="small">${num(d.total)} debated in the ${ord(term)} Saeima${d.total > rows.length ? `, newest ${rows.length} shown – filter above or <button class="link" id="ball">show all</button>` : ''}. Bars: debate speeches per party; outlined part argued against.</p>
      <div class="card"><div class="scroll"><table><thead><tr><th>Number</th><th>Title</th><th>Last sitting</th><th>Latest result</th><th class="num">Speeches</th><th>Parties in the debate</th><th></th></tr></thead><tbody>
      ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td>${esc(r.title)}<div class="small">${esc(r.kind || '')}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
        <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${esc(r.last_result || '')}</td><td class="num">${r.speeches}</td>
        <td>${sides(r.sides)}</td><td>${r.llm ? '<span class="badge ai" data-tip="AI-written context imported">AI</span>' : ''}</td></tr>`).join('')}</tbody></table></div></div>`
       : '<p>No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data) if this list is empty.</p>';
     $('#blist').querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
+    if ($('#ball')) $('#ball').onclick = () => run(true);
   };
-  let t; $('#bq').oninput = () => { clearTimeout(t); t = setTimeout(run, 250); }; $('#bk').onchange = run;
+  let t; $('#bq').oninput = () => { clearTimeout(t); t = setTimeout(() => run(), 250); }; $('#bk').onchange = () => run();
   run();
 }
 // one small bar per party: width = speeches, outlined part = speeches arguing against
@@ -458,8 +471,8 @@ async function billView(bill) {
      <details data-id="${esc(s.id)}"><summary>Full text (${s.words} words)</summary><div class="full">Loading…</div></details></div>`; }).join('')}`;
   wireFullText(view);
   wireImport('bimp', () => billView(bill));
-  const c = await api('bill_context', {term: b.term, bill: b.bill}).catch(e => ({error: e.message}));
-  if (!$('#bctx')) return;
+  const c = await api('bill_context', {term: b.term, bill: b.bill}).catch(e => e instanceof Stale ? null : {error: e.message});
+  if (!c || !$('#bctx')) return;
   if (c.error) { $('#bctx').innerHTML = `<p class="small">Not available: ${esc(c.error)}. The export will still work from the speeches and sitting results.</p>`; return; }
   $('#blinks').innerHTML = `<a href="${esc(c.url)}" target="_blank" rel="noopener">Titania</a>${c.likumi_url ? ` · <a href="${esc(c.likumi_url)}" target="_blank" rel="noopener">law on likumi.lv</a>` : ''}`;
   const m = c.memo || {};
@@ -587,10 +600,10 @@ db     → data/saeima.db (SQLite + full-text index)</pre>
   <div class="card" style="margin-top:16px" id="llmimp"><h3>AI context imported from LLM answers</h3><p class="muted">Loading…</p></div>
   <div class="grid3" style="margin-top:16px">${CAVEATS.map(([h, t]) => `<div class="card"><h3>${esc(h)}</h3><p style="margin:6px 0 0">${t}</p></div>`).join('')}</div>`;
   updateCard();
-  llmImports();
+  llmImports().catch(() => {});  // only fails when the user has moved on
 }
 async function llmImports() {
-  const rows = await api('enrichments').catch(() => []);
+  const rows = await api('enrichments').catch(e => { if (e instanceof Stale) throw e; return []; });
   const el = $('#llmimp'); if (!el) return;
   el.innerHTML = `<h3>AI context imported from LLM answers</h3>
    <p class="small">Export a bill (Bills tab) or a party's promises (Promises tab) as a file, give it to a chat LLM with web search, and import its JSON answer there. Imports are checked for format, ids, verbatim quotes and sources before they are kept in <code>data/enrichments/</code>; they are shown as AI-written and never replace the Saeima's data or the hand labels. The newest import for a bill or party is shown.</p>
@@ -600,7 +613,7 @@ async function llmImports() {
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm('Delete this imported AI context? This cannot be undone.')) return;
     await fetch('/api/enrichments?path=' + encodeURIComponent(b.dataset.del), {method: 'DELETE', headers: {'X-SaeimaRead': '1'}});
-    llmImports();
+    llmImports().catch(() => {});
   });
 }
 // "Update the data" card: runs the pipeline for the current term on the server and shows its log

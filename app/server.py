@@ -51,7 +51,8 @@ def meta(key: str):
 
 
 DEBATE = "kind='member' AND role='debate'"
-THIS_YEAR = __import__("datetime").date.today().year
+def this_year() -> int:
+    return __import__("datetime").date.today().year  # not fixed at start: the app may run over New Year
 
 
 def topic_words(term: int, extra: str = "", args: tuple = ()) -> dict[str, int]:
@@ -172,7 +173,7 @@ def api_deputies(term: int = 15):
         pp = ppl.get(d["person"], {})
         d.update({"birth_year": pp.get("birth_year"), "birth_src": pp.get("birth_src"), "years_total": pp.get("years_total"),
                   "words_per_year": pp.get("words_per_year"), "years_loaded": pp.get("years_loaded"), "first_year": pp.get("first_year"),
-                  "age": THIS_YEAR - pp["birth_year"] if pp.get("birth_year") else None})
+                  "age": this_year() - pp["birth_year"] if pp.get("birth_year") else None})
         s = sp.get(d["person"], {})
         d.update({"speeches": s.get("speeches", 0), "words": s.get("words", 0), "heat": s.get("heat"),
                   "applause": s.get("applause", 0), "top_topic": top.get(d["person"])})
@@ -216,7 +217,7 @@ def api_deputy(person: str, term: int = 15):
     pp = pp[0] if pp else None
     if pp:
         pp["terms"], pp["periods"] = json.loads(pp["terms"]), json.loads(pp["periods"])
-        pp["age"] = THIS_YEAR - pp["birth_year"] if pp["birth_year"] else None
+        pp["age"] = this_year() - pp["birth_year"] if pp["birth_year"] else None
         rank = q("SELECT COUNT(*)+1 r, (SELECT COUNT(*) FROM people WHERE words_per_year IS NOT NULL AND years_loaded>=0.5) n FROM people WHERE years_loaded>=0.5 AND words_per_year>?", pp["words_per_year"] or 0)
         pp["wpy_rank"], pp["wpy_of"] = rank[0]["r"], rank[0]["n"]
     return {"person": pp, "records": rec, "terms": terms, "topics": topics, "timeline": timeline, "positions": positions,
@@ -342,22 +343,23 @@ def _check_header(request: Request) -> None:
 
 
 @app.get("/api/bills")
-def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = True):
+def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = True, limit: int = Query(200, ge=1, le=5000)):
     from saeimaread import llm
 
     rows = q("SELECT * FROM bills WHERE term=? " + ("AND speeches>0 " if debated else "") + "ORDER BY last_date DESC, bill", term)
     want = _fold(text)
     rows = [r for r in rows if (not want or want in _fold(r["title"] or "") or want in r["bill"].lower()) and (not kind or r["kind"] == kind)]
+    total, rows = len(rows), rows[:limit]
     sides = defaultdict(dict)
     for r in q("""SELECT bill, faction, SUM(position='support') sup, SUM(position='oppose') opp, COUNT(*) n FROM speeches
                   WHERE term=? AND bill IS NOT NULL AND kind='member' AND role='debate' GROUP BY bill, faction""", term):
         sides[r["bill"]][r["faction"] or "?"] = {"support": r["sup"], "oppose": r["opp"], "n": r["n"]}
     for r in rows:
         ev = json.loads(r.pop("events") or "[]")
-        r["last_result"] = ev[-1]["result"] if ev else None
+        r["last_result"] = next((e["result"] for e in reversed(ev) if e["result"]), None)
         r["sides"] = sides.get(r["bill"], {})
         r["llm"] = any((llm.STORE / "bill" / _bill_key(term, r["bill"])).glob("*.json"))
-    return rows
+    return {"total": total, "rows": rows}
 
 
 @app.get("/api/bill")
@@ -381,11 +383,19 @@ def api_bill(term: int, bill: str):
     return {"bill": b, "speeches": speeches, "votes": votes, "llm": llm.latest("bill", _bill_key(term, bill))}
 
 
+_ctx_locks: dict[str, "threading.Lock"] = {}
+
+
 def _context(term: int, bill: str) -> dict:
+    import threading
+
     from saeimaread import context
 
+    # two requests for the same bill (page + export) would download into the same files
+    lock = _ctx_locks.setdefault(_bill_key(term, bill), threading.Lock())
     try:
-        return context.bill_context(term, bill)
+        with lock:
+            return context.bill_context(term, bill)
     except Exception as e:  # offline, or Titania does not know the number
         return {"error": f"{type(e).__name__}: {e}"}
 
@@ -411,7 +421,7 @@ def api_export_bill(term: int, bill: str, max_words: int = Query(60000, ge=2000,
     try:
         text = llm.export_bill(term, bill, DB, None if ctx.get("error") else ctx, max_words)
     except KeyError as e:
-        raise HTTPException(404, str(e)) from None
+        raise HTTPException(404, e.args[0]) from None
     return _download(text, f"saeimaread-{_bill_key(term, bill)}.md")
 
 
@@ -464,7 +474,7 @@ def api_export_promises(term: int, party: str):
     try:
         text = llm.export_promises(term, party, promises_data(), DB)
     except KeyError as e:
-        raise HTTPException(404, str(e)) from None
+        raise HTTPException(404, e.args[0]) from None
     return _download(text, f"saeimaread-promises-{term}-{re.sub(r'[^A-Za-z]', '', party).lower()}.md")
 
 
@@ -518,7 +528,11 @@ def semantic_index():
         raise HTTPException(503, "The meaning search index is not built yet: run an update (Methods → Update the data).")
     with _sem["lock"]:
         if _sem["index"] is None or _sem["index"].mtime != vec.stat().st_mtime or _sem.get("db") != DB.stat().st_mtime:
-            _sem["index"] = embed.Index()
+            try:
+                _sem["index"] = embed.Index()
+            except Exception as e:  # files mid-write: keep serving the previous index
+                if _sem["index"] is None:
+                    raise HTTPException(503, str(e)) from None
             # filter fields in memory: filtering through SQL would scan the whole speeches table on every query
             _sem["meta"] = {r["id"]: r for r in q("SELECT id, term, faction, topic, person FROM speeches WHERE kind='member' AND role!='procedural'")}
             _sem["db"] = DB.stat().st_mtime
@@ -545,6 +559,8 @@ def api_semantic(text: str, term: str | None = None, faction: str | None = None,
                                        quote, quote_src, text FROM speeches WHERE id IN ({','.join('?' * len(hits))})""", *[h["speech"] for h in hits])}
     rows = []
     for h in hits:
+        if h["speech"] not in meta:
+            continue  # the index is older than the database (e.g. a transcript was replaced)
         m = dict(meta[h["speech"]])
         t = m.pop("text")
         m.update(score=h["score"], passage=t[h["start"]:h["end"]], before=t[max(0, h["start"] - 160):h["start"]],

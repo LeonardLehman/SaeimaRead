@@ -62,7 +62,10 @@ def model():
         from fastembed import TextEmbedding
 
         MODELS.mkdir(parents=True, exist_ok=True)
-        _model = TextEmbedding(MODEL, cache_dir=str(MODELS))
+        try:  # the copy on disk, without asking Hugging Face (works offline, no warning on every start)
+            _model = TextEmbedding(MODEL, cache_dir=str(MODELS), local_files_only=True)
+        except Exception:
+            _model = TextEmbedding(MODEL, cache_dir=str(MODELS))  # first run: download (~220 MB)
     return _model
 
 
@@ -108,10 +111,11 @@ def build(db: Path = ROOT / "data" / "saeima.db") -> None:
         done = min(k + step, len(todo))
         rate = done / max(time.time() - t0, 1e-6)
         print(f"  {done}/{len(todo)} passages ({rate:.0f}/s, ~{(len(todo) - done) / max(rate, 1e-6) / 60:.0f} min left)", flush=True)
-    tmp = DIR / "vectors.new.npy"
-    np.save(tmp, vec)
-    tmp.replace(DIR / "vectors.npy")
-    (DIR / "passages.json").write_text(json.dumps({"model": MODEL, "passages": plist}), encoding="utf-8")
+    tmp_v, tmp_p = DIR / "vectors.new.npy", DIR / "passages.new.json"
+    np.save(tmp_v, vec)
+    tmp_p.write_text(json.dumps({"model": MODEL, "passages": plist, "rows": len(plist)}), encoding="utf-8")
+    tmp_p.replace(DIR / "passages.json")
+    tmp_v.replace(DIR / "vectors.npy")  # the app reloads when this file changes
     print(f"wrote data/embeddings: {len(plist)} passages x 384")
 
 
@@ -122,6 +126,8 @@ class Index:
         meta = json.loads((directory / "passages.json").read_text(encoding="utf-8"))
         self.passages = meta["passages"]
         self.vec = np.load(directory / "vectors.npy").astype(np.float32)
+        if len(self.vec) != len(self.passages):
+            raise RuntimeError("the meaning index is being rebuilt (vectors and passages differ)")
         self.sids = sorted({p[0] for p in self.passages})
         pos = {s: i for i, s in enumerate(self.sids)}
         self.sid_of = np.array([pos[p[0]] for p in self.passages], dtype=np.int32)

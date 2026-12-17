@@ -191,5 +191,49 @@ class LLMImport(unittest.TestCase):
             self.answer(bill="99/Lp15")
 
 
+
+class BugFixes(unittest.TestCase):
+    def test_decision_documents_are_read(self):
+        # draft decisions have "Lēmumprojekta teksts", not "LP teksts"; the final law and notices are not proposals
+        from saeimaread.context import pick_docs
+        docs = [{"label": "Paziņojums", "url": "a"}, {"label": "[Nr. 32] Lēmumprojekta teksts: Par uzticības izteikšanu", "url": "b"},
+                {"label": "Paziņojuma teksts: Par uzticības izteikšanu", "url": "c"}, {"label": "Likuma teksts: X", "url": "d"}]
+        memo, text = pick_docs(docs)
+        self.assertEqual(memo, [])
+        self.assertEqual([d["url"] for d in text], ["b"])
+
+    def test_signed_copies_come_last(self):
+        from saeimaread.context import pick_docs
+        docs = [{"label": "LP teksts: un anotācija (elektroniski parakstīts)", "url": "signed"},
+                {"label": "[Nr. 64] LP teksts: un anotācija", "url": "plain"}]
+        self.assertEqual([d["url"] for d in pick_docs(docs)[0]], ["plain", "signed"])
+
+    def test_optional_step_failure_does_not_stop_the_update(self):
+        from unittest import mock
+        from saeimaread import update
+        boom = mock.Mock(side_effect=RuntimeError("no network"))
+        ok = mock.Mock()
+        with mock.patch.multiple(update.crawl, main=ok), mock.patch.multiple(update.parse, main=ok), \
+             mock.patch.multiple(update.context, main=boom), mock.patch.multiple(update.label, main=ok), \
+             mock.patch.multiple(update.audio, main=ok), mock.patch.multiple(update.db, build=ok), \
+             mock.patch.multiple(update.embed, build=boom), mock.patch.multiple(update.promises, main=ok):
+            update.main(["--terms", "15"])  # context and embed fail, the rest runs
+            self.assertTrue(update.db.build.called)
+        with mock.patch.multiple(update.crawl, main=boom):
+            with self.assertRaises(RuntimeError):  # a failed crawl must stop it
+                update.main(["--terms", "15"])
+
+    def test_mismatched_index_files_are_refused(self):
+        import json
+        import tempfile
+        import numpy as np
+        from saeimaread.embed import Index
+        with tempfile.TemporaryDirectory() as d:
+            np.save(Path(d) / "vectors.npy", np.zeros((3, 384), dtype=np.float16))
+            (Path(d) / "passages.json").write_text(json.dumps({"model": "m", "passages": [["s", "h", 0, 5]]}), encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                Index(Path(d))
+
+
 if __name__ == "__main__":
     unittest.main()
