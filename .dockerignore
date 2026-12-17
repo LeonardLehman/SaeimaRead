@@ -12,3 +12,5 @@ data/enrichments/
 .env
 .env.*
 data/secrets/
+data/claude-queue/
+data/settings/

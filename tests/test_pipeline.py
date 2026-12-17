@@ -235,6 +235,8 @@ class Secrets(unittest.TestCase):
             lines = (root / f).read_text(encoding="utf-8").split()
             self.assertIn(rel, lines, f)
             self.assertIn(".env", lines, f)
+            self.assertIn("data/claude-queue/", lines, f)   # prompts and Claude Code output
+            self.assertIn("data/settings/", lines, f)
 
     def test_bad_key_is_refused_before_any_call(self):
         from unittest import mock
@@ -382,6 +384,88 @@ class AnswerCleaning(unittest.TestCase):
                                                   {"id": "S2", "url": "https://likumi.lv/ta/id/1"}]}
         clean_answer(d)
         self.assertEqual([s["redirect"] for s in d["sources"]], [True, False])
+
+
+class ClaudeCodeBridge(unittest.TestCase):
+    """The app's side of the Claude Code bridge, against a fake bridge that follows the same file protocol."""
+
+    def run_bridge(self, events, exit_code=0, err=""):
+        import json
+        import tempfile
+        import threading
+        import time
+        from unittest import mock
+
+        from saeimaread import claude_code
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        q = Path(d.name)
+        (q / "bridge.json").write_text(json.dumps({"time": time.time(), "claude": True, "version": "9.9"}), encoding="utf-8")
+        seen = {}
+
+        def fake():
+            for _ in range(200):
+                for req in q.glob("*.request.json"):
+                    jid = req.name.split(".")[0]
+                    started = q / f"{jid}.started.json"
+                    req.rename(started)
+                    seen["req"] = json.loads(started.read_text(encoding="utf-8"))
+                    seen["prompt"] = (q / f"{jid}.prompt.md").read_text(encoding="utf-8")
+                    (q / f"{jid}.out.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+                    (q / f"{jid}.err.txt").write_text(err, encoding="utf-8")
+                    (q / f"{jid}.done.json").write_text(json.dumps({"exit": exit_code}), encoding="utf-8")
+                    return
+                time.sleep(0.05)
+        t = threading.Thread(target=fake)
+        t.start()
+        got = []
+        with mock.patch.object(claude_code, "QUEUE", q):
+            try:
+                res = claude_code.call("the export", "system", "high", got.append, timeout=20)
+            finally:
+                t.join()
+        self.assertEqual(sorted(p.name for p in q.iterdir()), ["bridge.json"])   # the run's files are cleaned up
+        return res, got, seen
+
+    def test_answer_and_progress(self):
+        from saeimaread import claude_code
+        search = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {}}]}}
+        result = {"type": "result", "subtype": "success", "is_error": False, "result": "{}", "total_cost_usd": 1.2,
+                  "modelUsage": {"claude-haiku-5-5": {"outputTokens": 10}, "claude-opus-5-5": {"outputTokens": 900}}}
+        res, got, seen = self.run_bridge([{"type": "system", "subtype": "init"}, search, result])
+        self.assertEqual(res["result"], "{}")
+        self.assertEqual(sum(len(claude_code.web_calls(e)) for e in got), 1)
+        self.assertEqual(claude_code.model_of(res), "claude-opus-5-5")
+        self.assertEqual(seen["prompt"], "the export")
+        self.assertEqual(seen["req"]["model"], "claude-opus-5-5")
+
+    def test_signed_out_is_explained(self):
+        from saeimaread import claude_code
+        bad = {"type": "result", "subtype": "success", "is_error": True,
+               "result": "Failed to authenticate: OAuth session expired and could not be refreshed"}
+        with self.assertRaises(claude_code.CodeError) as e:
+            self.run_bridge([bad])
+        self.assertIn("/login", str(e.exception))
+
+    def test_no_bridge(self):
+        import tempfile
+        from unittest import mock
+
+        from saeimaread import claude_code
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(claude_code, "QUEUE", Path(d)):
+            with self.assertRaises(claude_code.CodeError) as e:
+                claude_code.call("x", "y")
+        self.assertIn("launch.cmd", str(e.exception))
+
+    def test_default_engine_is_claude_code(self):
+        import tempfile
+        from unittest import mock
+
+        from saeimaread import ask
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ask, "SETTINGS", Path(d) / "claude.json"):
+            self.assertEqual(ask.engine(), "code")
+            ask.set_engine("api")
+            self.assertEqual(ask.engine(), "api")
 
 
 if __name__ == "__main__":

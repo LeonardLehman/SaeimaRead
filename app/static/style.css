@@ -208,3 +208,11 @@ dialog.dlg h3{margin-top:0}
 dialog.dlg textarea{width:100%;box-sizing:border-box;font:13px/1.4 ui-monospace,Consolas,monospace;border-radius:var(--r-s);border:1px solid var(--axis);background:var(--plane);color:var(--ink);padding:8px}
 .row.end{justify-content:flex-end;margin-top:14px}
 .errtext{color:var(--bad)}
+fieldset.engines{border:0;padding:0;margin:0}
+fieldset.engines legend{padding:0;margin-bottom:6px}
+label.eng{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:var(--r-m);cursor:pointer;margin-top:6px}
+label.eng:has(input:checked){background:var(--tonal)}
+label.eng input{margin-top:5px;min-height:0}
+label.eng .small{display:block;margin-top:4px}
+.engbody{margin:8px 0 4px 34px}
+.okline{color:var(--good)}

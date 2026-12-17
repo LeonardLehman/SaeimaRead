@@ -24,3 +24,5 @@ data/enrichments/
 # local Claude Code settings
 .claude/settings.local.json
 data/secrets/
+data/claude-queue/
+data/settings/

@@ -429,7 +429,7 @@ def store(data: dict, warnings: list[str], filename: str) -> Path:
     return path
 
 
-SOURCES = {"api": "asked through the Claude API", "paste": "pasted from the clipboard", "file": "imported from a file"}
+SOURCES = {"code": "asked through Claude Code on this computer", "api": "asked through the Claude API", "paste": "pasted from the clipboard", "file": "imported from a file"}
 
 
 def _load(f: Path) -> dict | None:

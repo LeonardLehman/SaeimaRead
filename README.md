@@ -53,20 +53,24 @@ Port 8731 is set in `docker-compose.yml` (`ports`) and the `PORT` variable in th
 
 Every bill (Bills tab) and every party's promises (Promises tab) has one row of AI tools.
 
-**Ask Claude** sends the export to Claude Opus 5.5 through the Anthropic API, with web search (up to 8
-searches). Before it starts, it shows the file's size in tokens and a rough cost. A run takes a few
-minutes; you can leave the page, and you can stop it. The answer goes through the same checks as an
-import, and its real cost (list prices) is stored with it. It needs an Anthropic API key: create one in
-the Claude Console (platform.claude.com → API keys); API use is paid per use there, separately from a
-claude.ai subscription. Then either:
+**Ask Claude** has Claude Opus 5.5 read the export, search the web and answer in the import format. A
+run takes a few minutes; you can leave the page, and you can stop it. The answer goes through the same
+checks as an import. The **⚙** next to it (or Methods → Claude settings) chooses how it runs:
 
-- click **⚙** next to Ask Claude (or Methods → Claude settings) and paste the key. The server checks it
-  with the API (free) and keeps it in `data/secrets/`, which is git-ignored and left out of the Docker
-  image; only its last four characters are ever shown again, and it can be forgotten there; or
-- put `ANTHROPIC_API_KEY=...` in a file named `.env` next to `docker-compose.yml` (also git-ignored and
-  left out of the image) and restart with `launch.cmd`. A key saved in the app is used first.
-
-Running the app without Docker, `ant auth login` signs in without a key.
+- **Claude Code on this computer** (the default): uses your Claude login and plan, so runs count toward
+  the plan's usage limits and use no API tokens. The app runs in Docker and cannot start programs on the
+  host, so `launch.cmd` also starts a small bridge, `tools/claude-bridge.ps1`, that stops with the
+  launcher window. The app leaves a request in `data/claude-queue/` (git-ignored), the bridge runs
+  `claude -p` for it with only WebSearch and WebFetch (no shell, no files, no MCP servers, none of your
+  Claude Code settings, `ANTHROPIC_API_KEY` removed) and the app reads its output as it streams.
+  Claude Code must be installed and signed in: if the settings' check says it is not, open a terminal,
+  run `claude` and type `/login`.
+- **Anthropic API key**: paid per token in the Claude Console, separately from a Claude plan. Paste the
+  key in the settings (it is checked with the API, then kept in `data/secrets/`, git-ignored and left
+  out of the Docker image; only its last four characters are shown again), or put
+  `ANTHROPIC_API_KEY=...` in a `.env` file next to `docker-compose.yml` (also git-ignored). Before a
+  run it shows a rough cost; the real cost is stored with the answer. New API accounts have low rate
+  limits that a large bill can exceed (error 429).
 
 **Any other chat LLM** (Claude, ChatGPT, Gemini), by hand:
 

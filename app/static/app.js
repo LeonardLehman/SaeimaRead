@@ -453,7 +453,7 @@ function cite(refs, a, speeches = {}) {
 // target = {kind: 'bill'|'promises', term, bill|party, key, href}
 const billKey = (term, bill) => `${term}-${bill.replace('/', '_')}`;
 const partyKey = (term, party) => `${term}-${party.replace(/[^A-Za-z]/g, '').toLowerCase()}`;
-const SRC = {api: ['API', 'Asked through the Claude API from this app'], paste: ['pasted', 'Pasted from the clipboard'], file: ['file', 'Imported from a file']};
+const SRC = {code: ['Claude Code', 'Asked through Claude Code on this computer, on your Claude plan'], api: ['API', 'Asked through the Claude API from this app'], paste: ['pasted', 'Pasted from the clipboard'], file: ['file', 'Imported from a file']};
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)})
   .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d; });
 function dialog(html) {
@@ -526,51 +526,80 @@ async function sendAnswer(text, name, source, done) {
   dialog(`<h3>Imported, with ${d.warnings.length} warnings</h3><p class="small">The answer is shown; these parts were dropped or marked:</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`)
     .addEventListener('close', () => flash(toolBtn(act), `✓ Imported, ${d.warnings.length} warnings`, 'warn'));
 }
-// Claude settings: the API key is typed here, checked by the server and kept in data/secrets/ (never sent back)
+// Claude settings: which engine runs Ask Claude. Claude Code on this computer (the default) uses your Claude
+// login and plan; the API key option is paid per token. A key is checked by the server and kept in data/secrets/.
 async function claudeSettings(after) {
   const d = dialog('<h3>Claude settings</h3><p class="muted">Loading…</p>');
+  const load = () => fetch('/api/claude').then(r => r.json());
   const draw = (s, note = '') => {
+    const c = s.code, a = s.api;
+    const codeState = c.ready ? `<span class="status good">Connected</span> Claude Code ${esc(c.version || '')} found; the bridge is running.`
+      : !c.running ? '<span class="status bad">Not running</span> The bridge starts with the app: close the app and start it again with <code>launch.cmd</code>.'
+      : '<span class="status bad">Not found</span> The <code>claude</code> command is not installed on this computer (claude.com/claude-code).';
     d.innerHTML = `<h3>Claude settings</h3>
-     <p>${s.configured ? `<span class="status good">Ready</span> ${esc(s.via)}${s.hint ? ` (key ending ${esc(s.hint)})` : ''}` : '<span class="status none">Not set up</span> Ask Claude needs an Anthropic API key.'}</p>
-     <form class="keyform"><label for="ckey">${s.saved ? 'Replace the saved key' : 'API key'}</label>
-      <div class="row"><input id="ckey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" style="flex:1;min-width:220px" aria-describedby="ckeyhelp">
-      <button class="chip" type="submit">Check and save</button></div>
-      <p class="small" id="cnote" aria-live="polite">${note}</p></form>
-     <div class="small" id="ckeyhelp"><p>Create a key in the Claude Console (platform.claude.com → API keys). API use is paid per use there, separately from a claude.ai subscription.</p>
-      <p>The key is checked with the API (free), then kept on this computer in <code>data/secrets/</code>, which is git-ignored and left out of the Docker image. Only its last four characters are shown again. A key saved here is used before <code>ANTHROPIC_API_KEY</code>.</p>
-      <p>Runs use ${esc(s.model)} with up to 8 web searches. The cost is shown before each run and stored with its answer.</p></div>
-     <div class="row end">${s.saved ? '<button class="chip" data-forget>Forget the saved key</button>' : ''}<button class="chip" data-close>Close</button></div>`;
-    const f = d.querySelector('form'), inp = d.querySelector('#ckey');
-    inp.focus();
-    f.onsubmit = async e => {
+     <fieldset class="engines"><legend class="small">Ask Claude runs with</legend>
+      <label class="eng"><input type="radio" name="eng" value="code" ${s.engine === 'code' ? 'checked' : ''}><span><b>Claude Code on this computer</b> – your Claude login and plan (Pro, Max…): runs count toward the plan's usage limits, with no API tokens or cost.
+        <span class="small">${codeState}</span></span></label>
+      <div class="engbody" ${s.engine === 'code' ? '' : 'hidden'}>
+       <div class="row"><button class="chip" id="ctest">Check that Claude Code is signed in</button></div>
+       <p class="small" id="ctestnote" aria-live="polite"></p>
+       <p class="small">Runs use ${esc(s.model)} with web search and web fetch only: no shell, no files, no MCP servers, none of your Claude Code settings. If Claude Code is not signed in, open a terminal, run <code>claude</code> and type <code>/login</code>.</p></div>
+      <label class="eng"><input type="radio" name="eng" value="api" ${s.engine === 'api' ? 'checked' : ''}><span><b>Anthropic API key</b> – paid per token in the Claude Console, separately from a Claude plan.
+        <span class="small">${a.configured ? `<span class="status good">Key set</span> ${esc(a.via)}${a.hint ? ` (ending ${esc(a.hint)})` : ''}` : '<span class="status none">No key</span>'}</span></span></label>
+      <div class="engbody" ${s.engine === 'api' ? '' : 'hidden'}>
+       <form class="keyform"><label for="ckey">${a.saved ? 'Replace the saved key' : 'API key'}</label>
+        <div class="row"><input id="ckey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" style="flex:1;min-width:220px">
+        <button class="chip" type="submit">Check and save</button></div></form>
+       <p class="small">Create a key in the Claude Console (platform.claude.com → API keys). It is checked with the API (free) and kept on this computer in <code>data/secrets/</code>, which is git-ignored and left out of the Docker image; only its last four characters are shown again. New API accounts have low rate limits, which a large bill can exceed (429).</p>
+       ${a.saved ? '<div class="row"><button class="chip" data-forget>Forget the saved key</button></div>' : ''}</div>
+     </fieldset>
+     <p class="small" id="cnote" aria-live="polite">${note}</p>
+     <div class="row end"><button class="chip" data-close>Close</button></div>`;
+    d.querySelectorAll('[name=eng]').forEach(r => r.onchange = async () => {
+      try { await post('/api/claude/engine', {engine: r.value}); draw(await load(), `Ask Claude now runs with ${r.value === 'code' ? 'Claude Code on this computer' : 'the API key'}.`); after?.(); }
+      catch (err) { d.querySelector('#cnote').innerHTML = `<span class="errtext">✗ ${esc(err.message)}</span>`; }
+    });
+    const tb = d.querySelector('#ctest');
+    if (tb) tb.onclick = async () => {
+      tb.disabled = true; d.querySelector('#ctestnote').textContent = 'Asking Claude Code for a one-word answer…';
+      const r = await post('/api/claude/test', {}).catch(err => ({ok: false, message: err.message}));
+      tb.disabled = false;
+      d.querySelector('#ctestnote').innerHTML = r.ok ? `<span class="okline">✓ ${esc(r.message)}</span>` : `<span class="errtext">✗ ${esc(r.message)}</span>`;
+      flash(tb, r.ok ? '✓ Signed in' : '✗ Not ready', r.ok ? 'ok' : 'fail');
+    };
+    const f = d.querySelector('form');
+    if (f) f.onsubmit = async e => {
       e.preventDefault();
-      const btn = f.querySelector('[type=submit]');
+      const inp = d.querySelector('#ckey'), btn = f.querySelector('[type=submit]');
       if (!inp.value.trim()) { flash(btn, '✗ Empty', 'fail'); return; }
       btn.disabled = true; d.querySelector('#cnote').textContent = 'Checking the key with the API…';
-      try { const r = await post('/api/claude/key', {key: inp.value}); draw({...s, ...r}, r.checked ? '✓ Saved; the API accepted it.' : 'Saved, but the API could not be reached to check it (offline?).'); flash(d.querySelector('[type=submit]'), '✓ Saved'); after?.(); }
+      try { const r = await post('/api/claude/key', {key: inp.value}); draw(await load(), r.checked ? '✓ Saved; the API accepted it.' : 'Saved, but the API could not be reached to check it (offline?).'); after?.(); }
       catch (err) { btn.disabled = false; inp.value = ''; d.querySelector('#cnote').innerHTML = `<span class="errtext">✗ Not saved: ${esc(err.message)}</span>`; flash(btn, '✗ Refused', 'fail'); }
     };
     d.querySelector('[data-forget]')?.addEventListener('click', async () => {
       if (!confirm('Forget the saved API key? It is deleted from this computer.')) return;
-      const r = await post('/api/claude/key', {key: null}); draw({...s, ...r}, 'The saved key was deleted.'); after?.();
+      await post('/api/claude/key', {key: null}); draw(await load(), 'The saved key was deleted.'); after?.();
     });
   };
-  const s = await fetch('/api/claude').then(r => r.json()).catch(() => null);
+  const s = await load().catch(() => null);
   if (!s) { d.innerHTML = '<h3>Claude settings</h3><p>The app could not be reached.</p><div class="row end"><button class="chip" data-close>Close</button></div>'; return; }
   draw(s);
 }
 async function askClaude(t, done) {
   const s = await fetch('/api/claude').then(r => r.json()).catch(() => ({configured: false}));
   if (!s.configured) { claudeSettings(); return; }
-  const d = dialog(`<h3>Ask ${esc(s.model)}</h3><p class="muted">Preparing the export and counting its tokens…</p>`);
+  const d = dialog(`<h3>Ask ${esc(s.model)}</h3><p class="muted">Preparing the export…</p>`);
   let e;
   try { e = await post('/api/claude/estimate', {kind: t.kind, term: t.term, bill: t.bill, party: t.party}); }
   catch (err) { d.innerHTML = `<h3>Ask Claude</h3><p>Could not prepare the export: ${esc(err.message)}</p><div class="row end"><button class="chip" data-close>Close</button></div>`; return; }
+  const code = e.engine === 'code';
   d.innerHTML = `<h3>Ask ${esc(e.model)} about ${esc(e.label)}</h3>
-   <p>Claude reads the same file as the export – ${num(e.tokens)} tokens${e.counted ? '' : ' (estimated)'} – searches the web up to ${e.max_searches} times, and answers in the import format. The answer is checked like an import and shown next to the other AIs' answers.</p>
-   <div class="adds"><div><b>$${e.low.toFixed(2)}–${e.high.toFixed(2)}</b><span>rough cost at list prices; the real cost is shown with the answer</span></div><div><b>2–10 min</b><span>usual time; you can leave this page meanwhile</span></div></div>
-   ${e.error ? `<p class="small errtext">The API could not be reached to count tokens: ${esc(e.error)}. The run will probably fail the same way.</p>` : ''}
-   <p class="small">The file holds only public Saeima records and goes to Anthropic's API.</p>
+   <p>${code ? 'Claude Code on this computer' : 'Claude, through the API,'} reads the same file as the export – about ${num(e.tokens)} tokens${e.counted ? '' : ' (estimated)'} – searches the web, and answers in the import format. The answer is checked like an import and shown next to the other AIs' answers.</p>
+   <div class="adds">${code ? `<div><b>Your Claude plan</b><span>counts toward its usage limits; no API tokens or cost</span></div>`
+      : `<div><b>$${e.low.toFixed(2)}–${e.high.toFixed(2)}</b><span>rough cost at API list prices; the real cost is shown with the answer</span></div>`}
+    <div><b>2–10 min</b><span>usual time; you can leave this page meanwhile</span></div></div>
+   ${e.error ? `<p class="small errtext">${code ? esc(e.error) : `The API could not be reached to count tokens: ${esc(e.error)}. The run will probably fail the same way.`}</p>` : ''}
+   <p class="small">The file holds only public Saeima records. ${code ? 'Change the engine in the Claude settings (⚙).' : 'It goes to Anthropic\'s API.'}</p>
    <div class="row end"><button class="chip" data-close>Cancel</button><button class="chip" type="submit">Ask Claude</button></div>`;
   d.querySelector('[type=submit]').onclick = async () => {
     d.close();
@@ -588,7 +617,7 @@ function watchJob(id, key, done) {
     if (!j) { el.className = 'job small err'; el.textContent = 'The Claude run was lost: the app restarted while it ran.'; return; }
     if (j.status === 'running') {
       el.className = 'job small';
-      el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(j.model)}: ${esc(j.phase)} · ${j.searches} searches · ${mmss(Date.now() / 1000 - j.started)} <button class="link" id="aistop">Stop</button>`;
+      el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(j.model)}: ${esc(j.phase)} · ${j.searches} web lookups · ${mmss(Date.now() / 1000 - j.started)} <button class="link" id="aistop">Stop</button>`;
       $('#aistop').onclick = () => post('/api/claude/cancel?id=' + id, {});
       setTimeout(tick, 2500);
     } else if (j.status === 'done') {
@@ -797,7 +826,7 @@ function compareBill(A, B, who, speeches) {
     ['… supported / disputed / false / unverifiable', a => ['supported', 'disputed', 'false', 'unverifiable'].map(k => vc(a, k)).join(' / ')],
     ['Timeline events', a => (a.timeline || []).length],
     ['Import warnings', a => (a._warnings || []).length],
-    ['Cost', a => a._usage?.cost != null ? '$' + a._usage.cost.toFixed(2) : '–'],
+    ['Cost', a => a._usage?.plan ? 'Claude plan' : a._usage?.cost != null ? '$' + a._usage.cost.toFixed(2) : '–'],
   ];
   const st = a => Object.fromEntries((a.speeches || []).map(s => [s.id, s.stance]));
   const sa = st(A), sb = st(B);
@@ -915,7 +944,7 @@ function aiPromises(ans, promises) {
   const vs = promises.map(p => p.verdicts[ans.id]).filter(Boolean);
   const n = k => vs.filter(v => v.status === k).length;
   const web = vs.filter(v => isWeb(v.evidence)).length;
-  return `<p class="small">${esc(ans.model)} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.cost != null ? ` (cost $${ans.usage.cost.toFixed(2)})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.</p>
+  return `<p class="small">${esc(ans.model)} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.plan ? ' (through Claude Code, on your Claude plan)' : ans.usage?.cost != null ? ` (cost $${ans.usage.cost.toFixed(2)})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.</p>
    <div class="adds">${ORDER.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>verdicts use web sources</span></div></div>
    ${vbar(vs)}${srcList(ans)}
    ${ans.warnings.length ? `<details><summary>${ans.warnings.length} import warnings</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
@@ -987,8 +1016,8 @@ async function llmImports() {
   const [rows, cl] = await Promise.all([api('enrichments'), api('claude')].map(p => p.catch(e => { if (e instanceof Stale) throw e; return null; })));
   const el = $('#llmimp'); if (!el) return;
   el.innerHTML = `<h3>AI answers</h3>
-   <p class="small">Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app sends the export to the Claude API and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.</p>
-   <div class="row"><span class="small"><b>Claude API:</b> ${cl?.configured ? `ready (${esc(cl.via)}), using ${esc(cl.model)}.` : 'not set up: add an API key in the Claude settings.'}</span><button class="chip" id="mcfg">⚙ Claude settings</button></div>
+   <p class="small">Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.</p>
+   <div class="row"><span class="small"><b>Ask Claude:</b> ${cl?.configured ? `ready – ${esc(cl.via)}, using ${esc(cl.model)}.` : cl?.engine === 'code' ? 'Claude Code on this computer is not ready: see the Claude settings.' : 'no API key: add one in the Claude settings.'}</span><button class="chip" id="mcfg">⚙ Claude settings</button></div>
    ${rows?.length ? `<div class="scroll"><table><thead><tr><th>Added</th><th>What</th><th>Model</th><th>How</th><th class="num">Cost</th><th class="num">Warnings</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc((r.imported || '').slice(0, 16).replace('T', ' '))}</td>
      <td>${r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">promises ${esc(r.party)}, ${ord(r.term)}</a>`}</td><td>${esc(r.model)}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
      <td class="num">${r.cost != null ? '$' + r.cost.toFixed(2) : '–'}</td><td class="num">${r.warnings}</td>

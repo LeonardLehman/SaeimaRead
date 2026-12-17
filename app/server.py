@@ -551,7 +551,27 @@ def _ask_target(body: dict) -> tuple[str, str, str, str]:
 def api_claude():
     from saeimaread import ask
 
-    return {**ask.configured(), "model": ask.NAMES[ask.MODEL], "jobs": ask.jobs()}
+    return {**ask.status(), "jobs": ask.jobs()}
+
+
+@app.post("/api/claude/engine")
+async def api_claude_engine(request: Request):
+    from saeimaread import ask
+
+    _check_header(request)
+    try:
+        return ask.set_engine((await request.json()).get("engine"))
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+@app.post("/api/claude/test")
+def api_claude_test(request: Request):
+    """A one-word Claude Code run: is the bridge up and Claude Code signed in?"""
+    from saeimaread import ask
+
+    _check_header(request)
+    return ask.test_code()
 
 
 @app.post("/api/claude/key")
@@ -579,7 +599,7 @@ async def api_claude_estimate(request: Request):
 
     _check_header(request)
     kind, key, label, text = await run_in_threadpool(_ask_target, await request.json())
-    return {**await run_in_threadpool(ask.estimate, text), **ask.configured(), "label": label}
+    return {**await run_in_threadpool(ask.estimate, text), "configured": ask.status()["configured"], "label": label}
 
 
 @app.post("/api/claude/run")
@@ -589,8 +609,10 @@ async def api_claude_run(request: Request):
     from saeimaread import ask, llm
 
     _check_header(request)
-    if not ask.configured()["configured"]:
-        raise HTTPException(400, "no Claude API credentials: set ANTHROPIC_API_KEY (see Methods)")
+    st = ask.status()
+    if not st["configured"]:
+        raise HTTPException(400, "Claude Code is not ready: start the app with launch.cmd, which starts the bridge (see Claude settings)"
+                            if st["engine"] == "code" else "no Claude API key: add one in the Claude settings")
     kind, key, label, text = await run_in_threadpool(_ask_target, await request.json())
     try:
         return ask.start(kind, key, label, text, lambda data: llm.validate(data, DB, promises_data()))

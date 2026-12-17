@@ -27,6 +27,8 @@ docker compose run --rm update || (pause & exit /b 1)
 docker compose build web || (pause & exit /b 1)
 rem stop the app if this window is closed instead of Ctrl+C
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\stop-when-closed.ps1"
+rem "Ask Claude" runs Claude Code on this computer (your Claude plan); this bridge serves it while the window is open
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\claude-bridge.ps1"
 rem open the browser once the app answers, while this window follows the container
 start "" /b cmd /c call "%~f0" --open-when-ready
 echo.

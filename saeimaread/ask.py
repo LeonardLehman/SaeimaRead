@@ -1,13 +1,16 @@
-"""Ask Claude directly: send the same export a chat LLM would get to the Claude API (with web search), check
-the answer exactly like an import, and store it next to the answers of other AIs.
+"""Ask Claude directly: send the same export a chat LLM would get to Claude (with web search), check the
+answer exactly like an import, and store it next to the answers of other AIs.
 
-Credentials, first found wins: a key saved from the app's Claude settings (data/secrets/, git-ignored),
-ANTHROPIC_API_KEY (in Docker: a .env file next to docker-compose.yml, also git-ignored), or, when the app
-runs outside Docker, a sign-in with `ant auth login`.
-A run takes a few minutes and costs money (shown before it starts and stored with the answer).
+Two engines, chosen in the app's Claude settings (data/settings/claude.json):
+- "code" (the default): Claude Code on this computer, with your Claude login: the run counts toward your
+  Claude plan's usage limits and uses no API tokens. See claude_code.py and tools/claude-bridge.ps1.
+- "api": the Anthropic API, paid per token. Credentials, first found wins: a key saved from the Claude
+  settings (data/secrets/, git-ignored), ANTHROPIC_API_KEY (a .env file next to docker-compose.yml, also
+  git-ignored), or, outside Docker, a sign-in with `ant auth login`.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
@@ -15,7 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import llm
+from . import claude_code, llm
 from .common import ROOT
 
 MODEL = "claude-opus-5-5"
@@ -34,6 +37,36 @@ Your final message must be the JSON object in the return format and nothing else
 
 
 KEY_FILE = ROOT / "data" / "secrets" / "anthropic-api-key"
+SETTINGS = ROOT / "data" / "settings" / "claude.json"
+ENGINES = {"code": "Claude Code on this computer (your Claude plan)", "api": "Anthropic API key (paid per token)"}
+
+
+def engine() -> str:
+    try:
+        e = json.loads(SETTINGS.read_text(encoding="utf-8")).get("engine")
+    except (OSError, ValueError):
+        e = None
+    return e if e in ENGINES else "code"
+
+
+def set_engine(e: str) -> dict:
+    if e not in ENGINES:
+        raise ValueError("engine must be code or api")
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS.write_text(json.dumps({"engine": e}), encoding="utf-8")
+    return status()
+
+
+def status() -> dict:
+    """Which engine runs Ask Claude and whether it is ready, for the settings and the Ask dialog."""
+    e, api, b = engine(), configured(), claude_code.bridge()
+    code = {"ready": bool(b["running"] and b.get("claude")), "running": b["running"], "claude": bool(b.get("claude")),
+            "version": b.get("version")}
+    ready = code["ready"] if e == "code" else api["configured"]
+    via = (f"Claude Code {code['version'] or ''} on this computer (your Claude plan)".replace("  ", " ") if e == "code"
+           else api["via"])
+    return {"engine": e, "engines": ENGINES, "configured": ready, "via": via if ready else None, "code": code, "api": api,
+            "model": NAMES[MODEL]}
 
 
 def saved_key() -> str | None:
@@ -104,7 +137,14 @@ def _request(text: str) -> dict:
 
 
 def estimate(text: str) -> dict:
-    """Tokens in the export (counted by the API when it can be reached, free) and a rough cost range."""
+    """Tokens in the export (counted by the API when it can be reached, free) and a rough cost range.
+    With Claude Code there is no API cost: the run counts toward the Claude plan's usage limits."""
+    if engine() == "code":
+        st = status()
+        return {"engine": "code", "tokens": round(len(text) / 3.2), "counted": False, "model": NAMES[MODEL],
+                "error": None if st["configured"] else "Claude Code is not ready: " + (
+                    "start the app with launch.cmd" if not st["code"]["running"] else "the claude command was not found"),
+                "version": st["code"]["version"]}
     counted, err = None, None
     try:
         r = _request(text)
@@ -118,7 +158,7 @@ def estimate(text: str) -> dict:
     low = tokens * PRICE["cache_write"] * m + 3 * PRICE["search"] + 3 * 8000 * PRICE["input"] * m + 8000 * PRICE["output"] * m
     high = (tokens * PRICE["cache_write"] * m + tokens * 10 * PRICE["cache_read"] * m + MAX_SEARCHES * PRICE["search"]
             + MAX_SEARCHES * 20000 * PRICE["input"] * m + 40000 * PRICE["output"] * m)
-    return {"tokens": tokens, "counted": counted is not None, "error": err, "low": round(low, 2), "high": round(high, 2),
+    return {"engine": "api", "tokens": tokens, "counted": counted is not None, "error": err, "low": round(low, 2), "high": round(high, 2),
             "model": NAMES[MODEL], "max_searches": MAX_SEARCHES, "price": PRICE}
 
 
@@ -175,11 +215,13 @@ def start(kind: str, key: str, label: str, text: str, check) -> dict:
         for old in sorted(_jobs.values(), key=lambda j: j["started"])[:-20]:
             if old["status"] != "running":
                 _jobs.pop(old["id"], None)
-        job = {"id": uuid.uuid4().hex[:12], "kind": kind, "key": key, "label": label, "model": NAMES[MODEL],
+        eng = engine()
+        job = {"id": uuid.uuid4().hex[:12], "kind": kind, "key": key, "label": label, "engine": eng,
+               "model": NAMES[MODEL] + (" in Claude Code" if eng == "code" else ""),
                "status": "running", "phase": "sending the file", "started": time.time(), "finished": None,
                "searches": 0, "chars": 0, "error": None, "answer": None, "warnings": [], "cost": None}
         _jobs[job["id"]] = job
-    threading.Thread(target=_run, args=(job, text, check), daemon=True).start()
+    threading.Thread(target=_run_code if job["engine"] == "code" else _run, args=(job, text, check), daemon=True).start()
     return {k: v for k, v in job.items() if not k.startswith("_")}
 
 
@@ -235,20 +277,7 @@ def _run(job: dict, text: str, check) -> None:
             raise RuntimeError("Claude declined to answer this request")
         if msg.stop_reason == "max_tokens":
             raise RuntimeError("the answer was cut off at the length limit")
-        job["phase"] = "checking the answer"
-        try:
-            data = llm.parse_answer(texts[-1])
-        except llm.ImportError_:
-            data = llm.parse_answer("".join(texts))
-        data, warnings = check(data)
-        if data["kind"] != job["kind"] or data["_key"] != job["key"]:
-            raise RuntimeError(f"Claude answered for {data['_key']}, not {job['key']}")
-        data["model"] = NAMES.get(msg.model, msg.model)
-        data["_source"] = "api"
-        data["_model_id"] = msg.model
-        data["_usage"] = {**usage, "cost": job["cost"], "seconds": round(time.time() - job["started"])}
-        path = llm.store(data, warnings, f"Claude API ({msg.model})")
-        job.update(status="done", phase="done", answer=path.relative_to(llm.STORE).as_posix(), warnings=warnings)
+        _finish(job, texts, check, msg.model, "api", {**usage, "cost": job["cost"]})
     except Cancelled:
         job.update(status="cancelled", phase="stopped", cost=cost(usage))
     except llm.ImportError_ as e:
@@ -257,3 +286,69 @@ def _run(job: dict, text: str, check) -> None:
         job.update(status="error", phase="failed", error=_explain(e), cost=cost(usage))
     finally:
         job["finished"] = time.time()
+
+
+def _finish(job: dict, texts: list[str], check, model_id: str, source: str, usage: dict) -> None:
+    """Parse, check and store the answer, like an import."""
+    job["phase"] = "checking the answer"
+    try:
+        data = llm.parse_answer(texts[-1])
+    except llm.ImportError_:
+        data = llm.parse_answer("".join(texts))
+    data, warnings = check(data)
+    if data["kind"] != job["kind"] or data["_key"] != job["key"]:
+        raise RuntimeError(f"Claude answered for {data['_key']}, not {job['key']}")
+    base = re.sub(r"\[.*\]$", "", model_id)  # "claude-opus-5-5[1m]" → "claude-opus-5-5"
+    data["model"] = NAMES.get(base, model_id)
+    data["_source"] = source
+    data["_model_id"] = model_id
+    data["_usage"] = {**usage, "seconds": round(time.time() - job["started"])}
+    path = llm.store(data, warnings, ("Claude Code" if source == "code" else "Claude API") + f" ({model_id})")
+    job.update(status="done", phase="done", answer=path.relative_to(llm.STORE).as_posix(), warnings=warnings)
+
+
+def _run_code(job: dict, text: str, check) -> None:
+    """The same request through Claude Code on this computer: the Claude plan, no API tokens."""
+    def on_event(ev):
+        calls = claude_code.web_calls(ev)
+        if calls:
+            job["searches"] += len(calls)
+            job["phase"] = "searching the web"
+        elif ev.get("type") == "assistant":
+            for b in (ev.get("message") or {}).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "text":
+                    job["chars"] += len(b.get("text") or "")
+                    job["phase"] = "writing the answer"
+                elif isinstance(b, dict) and b.get("type") == "thinking":
+                    job["phase"] = "thinking"
+        elif ev.get("type") == "system" and ev.get("subtype") == "init":
+            job["phase"] = "reading the file"
+    try:
+        job["phase"] = "waiting for Claude Code on this computer"
+        res = claude_code.call(text, SYSTEM, "high", on_event, lambda: job.get("_cancel"))
+        u = res.get("usage") or {}
+        stu = u.get("server_tool_use") or {}
+        usage = {"input_tokens": u.get("input_tokens", 0), "output_tokens": u.get("output_tokens", 0),
+                 "cache_creation_input_tokens": u.get("cache_creation_input_tokens", 0),
+                 "cache_read_input_tokens": u.get("cache_read_input_tokens", 0),
+                 "web_search_requests": stu.get("web_search_requests", 0), "web_fetch_requests": stu.get("web_fetch_requests", 0),
+                 "cost": None, "plan": True, "api_value": res.get("total_cost_usd")}
+        _finish(job, [str(res.get("result") or "")], check, claude_code.model_of(res), "code", usage)
+    except InterruptedError:
+        job.update(status="cancelled", phase="stopped")
+    except llm.ImportError_ as e:
+        job.update(status="error", phase="failed", error=f"the answer did not pass the checks: {e}")
+    except Exception as e:
+        job.update(status="error", phase="failed", error=str(e)[:400])
+    finally:
+        job["finished"] = time.time()
+
+
+def test_code() -> dict:
+    """A tiny Claude Code run to check that the bridge works and Claude Code is signed in."""
+    try:
+        res = claude_code.call("Reply with the single word: ok", "Answer in one word.", "low", timeout=120)
+        return {"ok": True, "model": NAMES.get(claude_code.model_of(res), claude_code.model_of(res)),
+                "message": "Claude Code answered: it is signed in and ready."}
+    except Exception as e:
+        return {"ok": False, "message": str(e)[:400]}
