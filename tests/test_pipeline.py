@@ -190,6 +190,96 @@ class LLMImport(unittest.TestCase):
         with self.assertRaises(llm.ImportError_):
             self.answer(bill="99/Lp15")
 
+    def test_newest_answer_of_each_ai_is_kept(self):
+        from unittest import mock
+
+        from saeimaread import llm
+        with mock.patch.object(llm, "STORE", Path(self.dir.name) / "enr"):
+            for model, source in (("Gemini", "file"), ("Gemini", "file"), ("Claude Opus 5.5", "api"), ("Claude Opus 5.5", "paste")):
+                data, w = self.answer(model=model)
+                data["_source"] = source
+                llm.store(data, w, "x")
+            got = llm.answers("bill", "15-22_Lp15")
+            self.assertEqual(sorted((a["model"], a["_source"]) for a in got),
+                             [("Claude Opus 5.5", "api"), ("Claude Opus 5.5", "paste"), ("Gemini", "file")])
+            self.assertEqual(len(llm.listing()), 4)                  # older answers stay listed
+            self.assertEqual(llm.latest("bill", "15-22_Lp15")["_source"], "paste")
+
+
+class AskClaude(unittest.TestCase):
+    """A Claude API run with a fake client: paused turns are continued, the answer is checked and stored."""
+
+    def fake_client(self, replies):
+        from types import SimpleNamespace as NS
+        from unittest import mock
+
+        def usage(searches):
+            return NS(input_tokens=1000, output_tokens=500, cache_creation_input_tokens=0, cache_read_input_tokens=0,
+                      server_tool_use=NS(web_search_requests=searches))
+
+        class Stream:
+            def __init__(self, stop, text, searches):
+                self.events = [NS(type="content_block_start", content_block=NS(type="server_tool_use", name="web_search"))] * searches
+                self.msg = NS(stop_reason=stop, model="claude-opus-5-5", usage=usage(searches), container=None,
+                              content=[NS(type="text", text=text)])
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def __iter__(self):
+                return iter(self.events)
+
+            def get_final_message(self):
+                return self.msg
+
+        streams = iter(Stream(*r) for r in replies)
+        client = mock.Mock()
+        client.beta.messages.stream.side_effect = lambda **kw: next(streams)
+        return client
+
+    def run_job(self, replies, key="15-22_Lp15", cancel=False):
+        import json
+        import tempfile
+        from unittest import mock
+
+        from saeimaread import ask, llm
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(llm, "STORE", Path(d)), \
+                mock.patch.object(ask, "_client", return_value=self.fake_client(replies)):
+            job = {"kind": "bill", "key": key, "started": 0, "searches": 0, "chars": 0, "phase": "", "_cancel": cancel}
+
+            def check(data):
+                data["_key"] = f"{data['term']}-{data['bill'].replace('/', '_')}"
+                return data, []
+            ask._run(job, "export", check)
+            stored = [json.loads(f.read_text(encoding="utf-8")) for f in Path(d).glob("*/*/*.json")]
+        return job, stored
+
+    ANSWER = '```json\n{"format": "saeimaread-enrichment/1", "kind": "bill", "term": 15, "bill": "22/Lp15", "model": "me"}\n```'
+
+    def test_paused_turn_is_continued_and_answer_stored(self):
+        job, stored = self.run_job([("pause_turn", "Searching…", 3), ("end_turn", self.ANSWER, 2)])
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(job["searches"], 5)
+        self.assertEqual(stored[0]["model"], "Claude Opus 5.5")
+        self.assertEqual(stored[0]["_source"], "api")
+        self.assertEqual(stored[0]["_usage"]["web_search_requests"], 5)
+        self.assertAlmostEqual(stored[0]["_usage"]["cost"], 2000 * 4e-6 + 1000 * 20e-6 + 5 * 0.01)
+
+    def test_answer_for_another_bill_is_refused(self):
+        job, stored = self.run_job([("end_turn", self.ANSWER, 0)], key="15-99_Lp15")
+        self.assertEqual(job["status"], "error")
+        self.assertFalse(stored)
+
+    def test_refusal_and_cancel(self):
+        job, _ = self.run_job([("refusal", "", 0)])
+        self.assertIn("declined", job["error"])
+        job, stored = self.run_job([("end_turn", self.ANSWER, 1)], cancel=True)
+        self.assertEqual(job["status"], "cancelled")
+        self.assertFalse(stored)
+
 
 
 class BugFixes(unittest.TestCase):

@@ -336,6 +336,12 @@ def _bill_key(term: int, bill: str) -> str:
     return f"{term}-{bill.replace('/', '_')}"
 
 
+def _party_key(term: int, party: str) -> str:
+    import re
+
+    return f"{term}-{re.sub(r'[^A-Za-z]', '', party).lower()}"
+
+
 def _check_header(request: Request) -> None:
     # a custom header cannot be sent cross-site without a CORS preflight, which this app never grants
     if request.headers.get("x-saeimaread") != "1":
@@ -358,7 +364,8 @@ def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = Tr
         ev = json.loads(r.pop("events") or "[]")
         r["last_result"] = next((e["result"] for e in reversed(ev) if e["result"]), None)
         r["sides"] = sides.get(r["bill"], {})
-        r["llm"] = any((llm.STORE / "bill" / _bill_key(term, r["bill"])).glob("*.json"))
+        d = llm.STORE / "bill" / _bill_key(term, r["bill"])
+        r["llm"] = len(llm.answers("bill", _bill_key(term, r["bill"]))) if d.is_dir() else 0
     return {"total": total, "rows": rows}
 
 
@@ -380,7 +387,7 @@ def api_bill(term: int, bill: str):
     for v in votes:
         v["by_faction"] = q("""SELECT faction, SUM(vote='Par') par, SUM(vote='Pret') pret, SUM(vote='Atturas') atturas,
                                SUM(vote NOT IN ('Par','Pret','Atturas')) other FROM vote_casts WHERE vote_id=? GROUP BY faction ORDER BY faction""", v["id"])
-    return {"bill": b, "speeches": speeches, "votes": votes, "llm": llm.latest("bill", _bill_key(term, bill))}
+    return {"bill": b, "speeches": speeches, "votes": votes, "llm": llm.answers("bill", _bill_key(term, bill))}
 
 
 _ctx_locks: dict[str, "threading.Lock"] = {}
@@ -413,16 +420,19 @@ def _download(text: str, name: str):
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-@app.get("/api/export/bill")
-def api_export_bill(term: int, bill: str, max_words: int = Query(60000, ge=2000, le=400000)):
+def _bill_export(term: int, bill: str, max_words: int = 60000) -> str:
     from saeimaread import llm
 
     ctx = _context(term, bill)
     try:
-        text = llm.export_bill(term, bill, DB, None if ctx.get("error") else ctx, max_words)
+        return llm.export_bill(term, bill, DB, None if ctx.get("error") else ctx, max_words)
     except KeyError as e:
         raise HTTPException(404, e.args[0]) from None
-    return _download(text, f"saeimaread-{_bill_key(term, bill)}.md")
+
+
+@app.get("/api/export/bill")
+def api_export_bill(term: int, bill: str, max_words: int = Query(60000, ge=2000, le=400000)):
+    return _download(_bill_export(term, bill, max_words), f"saeimaread-{_bill_key(term, bill)}.md")
 
 
 # ------------------------------------------------------------------ promises
@@ -441,8 +451,6 @@ def promises_data() -> list[dict]:
 
 @app.get("/api/promises")
 def api_promises(term: int = 15, party: str = ""):
-    import re
-
     from saeimaread import llm
 
     allp = promises_data()
@@ -450,39 +458,42 @@ def api_promises(term: int = 15, party: str = ""):
     for p in allp:
         parties.setdefault(p["term"], {}).setdefault(p["code"], {"code": p["code"], "list": p["list"], "year": p["year"], "n": 0, "source": p["source"]})
         parties[p["term"]][p["code"]]["n"] += 1
-    mine = [p for p in allp if p["term"] == term and (not party or p["code"] == party)]
-    verdicts, answers = {}, {}
+    mine = [dict(p) for p in allp if p["term"] == term and (not party or p["code"] == party)]  # copies: the list is cached
+    answers = {}
+    for p in mine:
+        p["verdicts"] = {}
+    by_id = {p["id"]: p for p in mine}
     for code in {p["code"] for p in mine}:
-        ans = llm.latest("promises", f"{term}-{re.sub(r'[^A-Za-z]', '', code).lower()}")  # cleaned on read
-        if ans:
+        answers[code] = []
+        for ans in llm.answers("promises", _party_key(term, code)):  # cleaned on read
             sources = {s["id"]: s for s in ans.get("sources", [])}
             for v in ans["promises"]:
-                verdicts[v["id"]] = {**v, "model": ans["model"], "imported": ans["_imported"],
-                                     "sources": [sources[e] for e in v["evidence"] if e in sources]}
-            answers[code] = {"model": ans["model"], "imported": ans["_imported"], "warnings": ans.get("_warnings", []),
-                             "sources": ans.get("sources", []), "judged": len(ans["promises"])}
-    for p in mine:
-        p["verdict"] = verdicts.get(p["id"])
+                if v["id"] in by_id:
+                    by_id[v["id"]]["verdicts"][ans["_id"]] = {**v, "sources": [sources[e] for e in v["evidence"] if e in sources]}
+            answers[code].append({"id": ans["_id"], "model": ans["model"], "source": ans["_source"], "imported": ans["_imported"],
+                                  "warnings": ans.get("_warnings", []), "sources": ans.get("sources", []), "judged": len(ans["promises"]),
+                                  "usage": ans.get("_usage")})
     return {"terms": {t: sorted(v.values(), key=lambda x: -x["n"]) for t, v in sorted(parties.items(), reverse=True)},
             "promises": mine, "answers": answers}
 
 
-@app.get("/api/export/promises")
-def api_export_promises(term: int, party: str):
-    import re
-
+def _promises_export(term: int, party: str) -> str:
     from saeimaread import llm
 
     try:
-        text = llm.export_promises(term, party, promises_data(), DB)
+        return llm.export_promises(term, party, promises_data(), DB)
     except KeyError as e:
         raise HTTPException(404, e.args[0]) from None
-    return _download(text, f"saeimaread-promises-{term}-{re.sub(r'[^A-Za-z]', '', party).lower()}.md")
+
+
+@app.get("/api/export/promises")
+def api_export_promises(term: int, party: str):
+    return _download(_promises_export(term, party), f"saeimaread-promises-{_party_key(term, party)}.md")
 
 
 # ------------------------------------------------------------------ LLM imports
 @app.post("/api/import")
-async def api_import(request: Request, filename: str = "answer.json"):
+async def api_import(request: Request, filename: str = "answer.json", source: str = "file"):
     from saeimaread import llm
 
     _check_header(request)
@@ -494,9 +505,10 @@ async def api_import(request: Request, filename: str = "answer.json"):
         data, warnings = llm.validate(data, DB, promises_data())
     except llm.ImportError_ as e:
         raise HTTPException(422, str(e)) from None
+    data["_source"] = "paste" if source == "paste" else "file"
     path = llm.store(data, warnings, filename[:120])
     return {"kind": data["kind"], "term": data["term"], "bill": data.get("bill"), "party": data.get("party"),
-            "warnings": warnings, "stored": path.name}
+            "warnings": warnings, "stored": path.name, "id": path.relative_to(llm.STORE).as_posix()}
 
 
 @app.get("/api/enrichments")
@@ -516,6 +528,65 @@ def api_enrichment_delete(request: Request, path: str):
     except (llm.ImportError_, FileNotFoundError) as e:
         raise HTTPException(404, str(e)) from None
     return {"deleted": path}
+
+
+# ------------------------------------------------------------------ ask Claude
+def _ask_target(body: dict) -> tuple[str, str, str, str]:
+    """kind, storage key, label and export text for a {kind, term, bill|party} request."""
+    kind = body.get("kind")
+    try:
+        term = int(body.get("term"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "term must be a number") from None
+    if kind == "bill":
+        bill = str(body.get("bill") or "")
+        return kind, _bill_key(term, bill), bill, _bill_export(term, bill)
+    if kind == "promises":
+        party = str(body.get("party") or "")
+        return kind, _party_key(term, party), f"promises {party}, {term}th Saeima", _promises_export(term, party)
+    raise HTTPException(400, "kind must be bill or promises")
+
+
+@app.get("/api/claude")
+def api_claude():
+    from saeimaread import ask
+
+    return {**ask.configured(), "model": ask.NAMES[ask.MODEL], "jobs": ask.jobs()}
+
+
+@app.post("/api/claude/estimate")
+async def api_claude_estimate(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    from saeimaread import ask
+
+    _check_header(request)
+    kind, key, label, text = await run_in_threadpool(_ask_target, await request.json())
+    return {**await run_in_threadpool(ask.estimate, text), **ask.configured(), "label": label}
+
+
+@app.post("/api/claude/run")
+async def api_claude_run(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    from saeimaread import ask, llm
+
+    _check_header(request)
+    if not ask.configured()["configured"]:
+        raise HTTPException(400, "no Claude API credentials: set ANTHROPIC_API_KEY (see Methods)")
+    kind, key, label, text = await run_in_threadpool(_ask_target, await request.json())
+    try:
+        return ask.start(kind, key, label, text, lambda data: llm.validate(data, DB, promises_data()))
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from None
+
+
+@app.post("/api/claude/cancel")
+def api_claude_cancel(request: Request, id: str):
+    from saeimaread import ask
+
+    _check_header(request)
+    return {"cancelled": ask.cancel(id)}
 
 
 # ------------------------------------------------------------------ semantic search

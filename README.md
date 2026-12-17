@@ -49,20 +49,46 @@ Port 8731 is set in `docker-compose.yml` (`ports`) and the `PORT` variable in th
 | Sessions | every downloaded sitting: transcript type, counts, votes linked, label source, failures |
 | Methods | how labels are made, accuracy of the automatic labels against hand labels, caveats; **Update the data** button; imported AI context (list, delete) |
 
-## Adding context with an LLM (round trip)
+## Adding context with AI
 
-1. On a bill (Bills tab) or a party (Promises tab), click **Export for an LLM**. You get one Markdown
-   file: instructions, the official context first (the bill's explanatory memo and Titania status, or the
-   election programme), the speeches or evidence, and the exact JSON format to answer in.
-2. Give the file to any chat LLM with web search (Claude, ChatGPT, Gemini). The instructions tell it to
-   summarise from the official memo first, search the web only for what happened outside the Saeima,
-   prefer official sources and public media, cite every statement, never invent URLs, quote speeches
-   word for word and judge every party by the same standard.
-3. Save its answer and click **Import LLM answer**. The import accepts the bare JSON or a reply with a
-   JSON block, and checks it: the format, every speech id and bill number, quotes that must appear word for
-   word, a source for every judged claim, valid URLs. Problems are dropped or downgraded and listed as
-   warnings. Imports are stored in `data/enrichments/` (kept out of git), shown as AI-written next to the
-   Saeima's data, never replace it, and can be deleted in Methods.
+Every bill (Bills tab) and every party's promises (Promises tab) has one row of AI tools.
+
+**Ask Claude** sends the export to Claude Opus 5.5 through the Anthropic API, with web search (up to 8
+searches). Before it starts, it shows the file's size in tokens and a rough cost. A run takes a few
+minutes; you can leave the page, and you can stop it. The answer goes through the same checks as an
+import, and its real cost (list prices) is stored with it. It needs an API key on the server:
+
+1. Create a key in the Claude Console (platform.claude.com → API keys). API use is paid per use there,
+   separately from a claude.ai subscription.
+2. Put `ANTHROPIC_API_KEY=...` in a file named `.env` next to `docker-compose.yml`. The file is
+   git-ignored and kept out of the Docker image; Compose passes the key to the container.
+3. Restart with `launch.cmd`. Methods → AI answers shows whether it is set up.
+
+Running the app without Docker, `ant auth login` signs in without a key.
+
+**Any other chat LLM** (Claude, ChatGPT, Gemini), by hand:
+
+1. **Export file** downloads one Markdown file; **Copy** puts the same text on the clipboard. It holds
+   instructions, the official context first (the bill's explanatory memo and Titania status, or the
+   election programme), the speeches or evidence, and the exact JSON format to answer in. The
+   instructions tell the model to summarise from the official memo first, search the web only for what
+   happened outside the Saeima, prefer official sources and public media, cite every statement, never
+   invent URLs, quote speeches word for word and judge every party by the same standard.
+2. Bring the answer back with **Import file**, or copy the chat's reply and click **Paste answer** (if the
+   browser does not allow reading the clipboard, a box opens to paste into). The bare JSON or a reply
+   with a JSON block both work.
+
+Every answer is checked: the format, every speech id and bill number, quotes that must appear word for
+word, a source for every judged claim, valid URLs. Problems are dropped or downgraded and listed as
+warnings. Answers are stored in `data/enrichments/` (kept out of git), shown as AI-written next to the
+Saeima's data, never replace it, and can be deleted in Methods.
+
+**Several AIs.** The newest answer of each AI (model, and whether it came from the API, a file or the
+clipboard) is kept. Buttons above the AI context choose which one to show; **Compare** puts two side by
+side: for a bill, the counts, where the speakers' stances differ (with the rules' reading and the recorded
+vote), the summaries and outcomes, and which web sites each used; under each speech, both stances and
+both sets of fact-checks. For promises, how often the verdicts agree, a table of verdict A against
+verdict B, and a filter for the promises where they disagree, with both reasons.
 
 ## Meaning search and the promise tracker
 

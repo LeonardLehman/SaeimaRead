@@ -407,33 +407,61 @@ def store(data: dict, warnings: list[str], filename: str) -> Path:
     data["_imported"] = now.isoformat(timespec="seconds")
     data["_file"] = filename
     data["_warnings"] = warnings
+    data["_source"] = data.get("_source") if data.get("_source") in SOURCES else "file"
+    data.pop("_id", None)
     d = STORE / data["kind"] / data["_key"]
     d.mkdir(parents=True, exist_ok=True)
-    path = d / (now.strftime("%Y%m%dT%H%M%S") + ".json")
+    path = d / (now.strftime("%Y%m%dT%H%M%S%f") + ".json")  # sorts after the older second-only names
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return path
 
 
-def latest(kind: str, key: str) -> dict | None:
-    d = STORE / kind / key
-    files = sorted(d.glob("*.json")) if d.is_dir() else []
-    if not files:
+SOURCES = {"api": "asked through the Claude API", "paste": "pasted from the clipboard", "file": "imported from a file"}
+
+
+def _load(f: Path) -> dict | None:
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
         return None
-    data = json.loads(files[-1].read_text(encoding="utf-8"))
     clean_answer(data)  # answers imported before the cleaning existed
+    data["_id"] = f.relative_to(STORE).as_posix()
+    data["_source"] = data.get("_source") or "file"
     return data
+
+
+def answers(kind: str, key: str) -> list[dict]:
+    """The newest answer of every AI (model + how it came in) for a bill or a party, newest first.
+    Older answers of the same AI stay on disk and in the Methods list, but are not shown next to the data."""
+    d = STORE / kind / key
+    seen, out = set(), []
+    for f in sorted(d.glob("*.json"), reverse=True) if d.is_dir() else []:
+        data = _load(f)
+        if not data:
+            continue
+        who = (re.sub(r"\s+", " ", str(data.get("model") or "")).strip().lower(), data["_source"])
+        if who in seen:
+            continue
+        seen.add(who)
+        out.append(data)
+    return out
+
+
+def latest(kind: str, key: str) -> dict | None:
+    got = answers(kind, key)
+    return max(got, key=lambda a: a["_id"]) if got else None
 
 
 def listing() -> list[dict]:
     out = []
-    for f in sorted(STORE.glob("*/*/*.json"), reverse=True):
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-        except Exception:
+    for f in sorted(STORE.glob("*/*/*.json"), key=lambda p: p.name, reverse=True):
+        d = _load(f)
+        if not d:
             continue
-        out.append({"path": f.relative_to(STORE).as_posix(), "kind": d.get("kind"), "key": d.get("_key"), "term": d.get("term"),
+        out.append({"path": d["_id"], "kind": d.get("kind"), "key": d.get("_key"), "term": d.get("term"),
                     "bill": d.get("bill"), "party": d.get("party"), "model": d.get("model"), "imported": d.get("_imported"),
-                    "file": d.get("_file"), "warnings": len(d.get("_warnings") or [])})
+                    "file": d.get("_file"), "source": d["_source"], "cost": (d.get("_usage") or {}).get("cost"),
+                    "warnings": len(d.get("_warnings") or [])})
     return out
 
 

@@ -9,3 +9,5 @@ data/*.db*
 data/embeddings/
 data/models/
 data/enrichments/
+.env
+.env.*

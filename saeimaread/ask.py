@@ -1,0 +1,207 @@
+"""Ask Claude directly: send the same export a chat LLM would get to the Claude API (with web search), check
+the answer exactly like an import, and store it next to the answers of other AIs.
+
+Credentials: ANTHROPIC_API_KEY (in Docker: put it in a .env file next to docker-compose.yml, which is
+git-ignored), or, when the app runs outside Docker, a sign-in with `ant auth login`.
+A run takes a few minutes and costs money (shown before it starts and stored with the answer).
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import llm
+
+MODEL = "claude-opus-5-5"
+NAMES = {"claude-opus-5-5": "Claude Opus 5.5", "claude-opus-5": "Claude Opus 5", "claude-opus-4-8": "Claude Opus 4.8",
+         "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-fable-5-2": "Claude Fable 5.2"}
+# list prices in $ per million tokens (Claude Opus 5.5), and per web search
+PRICE = {"input": 4.0, "output": 20.0, "cache_write": 5.0, "cache_read": 0.20, "search": 0.01}
+MAX_SEARCHES = 8
+MAX_TOKENS = 64000
+TOOLS = [{"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_SEARCHES}]
+SYSTEM = """You are a careful, neutral research assistant for SaeimaRead, a tool that helps citizens understand
+the Latvian parliament. The user message is an export file with instructions, official records and a JSON
+return format. Follow its rules exactly: official context first, the web only where the rules allow, a source
+for every statement, the same standard for every party. Search the web when the rules call for it.
+Your final message must be the JSON object in the return format and nothing else."""
+
+
+def configured() -> dict:
+    """Whether the server has credentials for the Claude API (without calling it)."""
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        return {"configured": True, "via": "API key"}
+    if os.environ.get("ANTHROPIC_PROFILE") or (Path.home() / ".config" / "anthropic").is_dir():
+        return {"configured": True, "via": "ant sign-in"}
+    return {"configured": False, "via": None}
+
+
+def _client():
+    import anthropic
+
+    return anthropic.Anthropic(timeout=900, max_retries=2)
+
+
+def _request(text: str) -> dict:
+    return dict(model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, tools=TOOLS,
+                messages=[{"role": "user", "content": [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]}],
+                output_config={"effort": "high"})
+
+
+def estimate(text: str) -> dict:
+    """Tokens in the export (counted by the API when it can be reached, free) and a rough cost range."""
+    counted, err = None, None
+    try:
+        r = _request(text)
+        counted = _client().messages.count_tokens(model=r["model"], system=r["system"], tools=r["tools"],
+                                                  messages=r["messages"]).input_tokens
+    except Exception as e:  # no credentials or offline: estimate from the length
+        err = _explain(e)
+    tokens = counted or round(len(text) / 3.2)
+    m = 1e-6
+    # low: few searches, a short answer; high: every search, long search results re-read, a long answer
+    low = tokens * PRICE["cache_write"] * m + 3 * PRICE["search"] + 3 * 8000 * PRICE["input"] * m + 8000 * PRICE["output"] * m
+    high = (tokens * PRICE["cache_write"] * m + tokens * 10 * PRICE["cache_read"] * m + MAX_SEARCHES * PRICE["search"]
+            + MAX_SEARCHES * 20000 * PRICE["input"] * m + 40000 * PRICE["output"] * m)
+    return {"tokens": tokens, "counted": counted is not None, "error": err, "low": round(low, 2), "high": round(high, 2),
+            "model": NAMES[MODEL], "max_searches": MAX_SEARCHES, "price": PRICE}
+
+
+def _explain(e: Exception) -> str:
+    import anthropic
+
+    msg = getattr(e, "message", None) or str(e)
+    if "resolve authentication" in msg:
+        return "no API key or sign-in is set up on the server"
+    if isinstance(e, anthropic.AuthenticationError):
+        return "the API key or sign-in was refused (401): check ANTHROPIC_API_KEY"
+    if isinstance(e, anthropic.PermissionDeniedError):
+        return f"not allowed (403): {msg}"
+    if isinstance(e, anthropic.RateLimitError):
+        return "rate limited (429): try again in a minute"
+    if isinstance(e, anthropic.APIConnectionError):
+        return "could not reach the Claude API (offline?)"
+    if "credit balance" in msg.lower():
+        return "the Anthropic account has no API credits left (Console → Billing)"
+    return f"{type(e).__name__}: {msg}"[:400]
+
+
+# ------------------------------------------------------------------ jobs
+class Cancelled(Exception):
+    pass
+
+
+_jobs: dict[str, dict] = {}
+_lock = threading.Lock()
+
+
+def jobs() -> list[dict]:
+    with _lock:
+        return [{k: v for k, v in j.items() if not k.startswith("_")} for j in sorted(_jobs.values(), key=lambda j: -j["started"])]
+
+
+def cancel(job_id: str) -> bool:
+    with _lock:
+        j = _jobs.get(job_id)
+        if j and j["status"] == "running":
+            j["_cancel"] = True
+            j["phase"] = "stopping…"
+            return True
+    return False
+
+
+def start(kind: str, key: str, label: str, text: str, check) -> dict:
+    """Run in a background thread; `check(data)` validates the parsed answer and returns (data, warnings)."""
+    with _lock:
+        if any(j["status"] == "running" and j["kind"] == kind and j["key"] == key for j in _jobs.values()):
+            raise ValueError("Claude is already working on this one")
+        if sum(j["status"] == "running" for j in _jobs.values()) >= 2:
+            raise ValueError("two Claude runs are already going; wait for one to finish")
+        for old in sorted(_jobs.values(), key=lambda j: j["started"])[:-20]:
+            if old["status"] != "running":
+                _jobs.pop(old["id"], None)
+        job = {"id": uuid.uuid4().hex[:12], "kind": kind, "key": key, "label": label, "model": NAMES[MODEL],
+               "status": "running", "phase": "sending the file", "started": time.time(), "finished": None,
+               "searches": 0, "chars": 0, "error": None, "answer": None, "warnings": [], "cost": None}
+        _jobs[job["id"]] = job
+    threading.Thread(target=_run, args=(job, text, check), daemon=True).start()
+    return {k: v for k, v in job.items() if not k.startswith("_")}
+
+
+def cost(u: dict) -> float:
+    m = 1e-6
+    return round(u["input_tokens"] * PRICE["input"] * m + u["output_tokens"] * PRICE["output"] * m
+                 + u["cache_creation_input_tokens"] * PRICE["cache_write"] * m + u["cache_read_input_tokens"] * PRICE["cache_read"] * m
+                 + u["web_search_requests"] * PRICE["search"], 4)
+
+
+def _add_usage(total: dict, usage) -> None:
+    for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
+        total[k] += getattr(usage, k, None) or 0
+    stu = getattr(usage, "server_tool_use", None)
+    total["web_search_requests"] += getattr(stu, "web_search_requests", None) or 0
+
+
+def _run(job: dict, text: str, check) -> None:
+    usage = dict.fromkeys(("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "web_search_requests"), 0)
+    try:
+        client = _client()
+        req = _request(text)
+        messages = req.pop("messages")
+        extra: dict = {}
+        msg, texts = None, []
+        for _ in range(8):  # a long server-side search loop can pause; send the paused turn back to continue it
+            with client.beta.messages.stream(**req, messages=messages, betas=["server-side-fallback-2026-07-01"],
+                                             fallbacks="default", **extra) as stream:
+                for ev in stream:
+                    if job.get("_cancel"):
+                        raise Cancelled()
+                    if ev.type == "content_block_start":
+                        t = ev.content_block.type
+                        if t == "server_tool_use" and getattr(ev.content_block, "name", "") == "web_search":
+                            job["searches"] += 1
+                            job["phase"] = "searching the web"
+                        elif t == "thinking":
+                            job["phase"] = "thinking"
+                        elif t == "text":
+                            job["phase"] = "writing the answer"
+                    elif ev.type == "content_block_delta" and ev.delta.type == "text_delta":
+                        job["chars"] += len(ev.delta.text)
+                msg = stream.get_final_message()
+            _add_usage(usage, msg.usage)
+            texts.append("".join(b.text for b in msg.content if b.type == "text"))
+            if msg.stop_reason != "pause_turn":
+                break
+            messages = messages + [{"role": "assistant", "content": msg.content}]
+            if getattr(msg, "container", None):
+                extra["container"] = msg.container.id
+        job["cost"] = cost(usage)
+        if msg.stop_reason == "refusal":
+            raise RuntimeError("Claude declined to answer this request")
+        if msg.stop_reason == "max_tokens":
+            raise RuntimeError("the answer was cut off at the length limit")
+        job["phase"] = "checking the answer"
+        try:
+            data = llm.parse_answer(texts[-1])
+        except llm.ImportError_:
+            data = llm.parse_answer("".join(texts))
+        data, warnings = check(data)
+        if data["kind"] != job["kind"] or data["_key"] != job["key"]:
+            raise RuntimeError(f"Claude answered for {data['_key']}, not {job['key']}")
+        data["model"] = NAMES.get(msg.model, msg.model)
+        data["_source"] = "api"
+        data["_model_id"] = msg.model
+        data["_usage"] = {**usage, "cost": job["cost"], "seconds": round(time.time() - job["started"])}
+        path = llm.store(data, warnings, f"Claude API ({msg.model})")
+        job.update(status="done", phase="done", answer=path.relative_to(llm.STORE).as_posix(), warnings=warnings)
+    except Cancelled:
+        job.update(status="cancelled", phase="stopped", cost=cost(usage))
+    except llm.ImportError_ as e:
+        job.update(status="error", phase="failed", error=f"the answer did not pass the checks: {e}", cost=cost(usage))
+    except Exception as e:
+        job.update(status="error", phase="failed", error=_explain(e), cost=cost(usage))
+    finally:
+        job["finished"] = time.time()

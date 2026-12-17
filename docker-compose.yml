@@ -9,6 +9,9 @@ services:
     volumes:
       - ./data:/app/data          # serves ./data/saeima.db; the "Fetch the newest sittings" button writes here
       - ./sittings.json:/app/sittings.json:ro
+    environment:
+      # "Ask Claude": put ANTHROPIC_API_KEY=... in a .env file next to this file (git-ignored); empty = not set up
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     # no restart policy: the app runs while launch.cmd's window is open (or until `docker compose down`)
 
   # full refresh of every term: docker compose run --rm update

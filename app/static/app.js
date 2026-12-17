@@ -420,7 +420,6 @@ const STATUS = {kept: ['good', 'Kept'], partly_kept: ['warn', 'Partly kept'], in
   broken: ['bad', 'Broken'], no_action: ['none', 'No action found'], unclear: ['none', 'Unclear']};
 const VERDICT = {supported: ['good', 'Supported'], disputed: ['warn', 'Disputed'], false: ['bad', 'False'], unverifiable: ['none', 'Unverifiable']};
 const stat = ([cls, label], t = '') => `<span class="status ${cls}" ${t ? `data-tip="${esc(t)}"` : ''}>${esc(label)}</span>`;
-const aiBadge = a => `<span class="badge ai" data-tip="Written by an AI model from an exported file, then imported and checked for format, ids and quotes – not for truth. Check the sources.">AI · ${esc(a.model)} · ${esc((a._imported || a.imported || '').slice(0, 10))}</span>`;
 // a citation: S1 → link, OFFICIAL:memo → label, SPEECH:id → the speaker
 function cite(refs, a, speeches = {}) {
   const src = Object.fromEntries((a.sources || []).map(s => [s.id, s]));
@@ -450,26 +449,156 @@ function cite(refs, a, speeches = {}) {
   return items.slice(0, 4).map(chip).join('') +
     (items.length > 4 ? `<span class="cite" data-tip="${esc(items.slice(4).map(it => it.label).join('<br>'))}">+${items.length - 4}</span>` : '');
 }
-const exportLink = (href, label = 'Export for an LLM') => `<a class="chip" href="${esc(href)}" download data-tip="A Markdown file with instructions, the official context and the speeches. Give it to a chat LLM with web search (Claude, ChatGPT, Gemini), then import its JSON answer here.">⤓ ${label}</a>`;
-const importBtn = id => `<label class="chip" data-tip="Import the JSON answer an LLM gave for an exported file"><input type="file" id="${id}" accept=".json,.txt,.md" hidden>⤒ Import LLM answer</label>`;
-function wireImport(id, done) {
-  const el = $('#' + id);
-  if (!el) return;
-  el.onchange = async () => {
-    const f = el.files[0]; if (!f) return;
-    const r = await fetch('/api/import?filename=' + encodeURIComponent(f.name), {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'text/plain'}, body: await f.text()});
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { alert('Import refused: ' + (d.detail || r.status)); return; }
-    alert(`Imported (${d.kind} ${d.bill || d.party || ''}).` + (d.warnings.length ? `\n\n${d.warnings.length} warnings:\n- ` + d.warnings.slice(0, 15).join('\n- ') : ''));
-    done();
+// ---- export / import / ask Claude: one row of tools per bill or party
+// target = {kind: 'bill'|'promises', term, bill|party, key, href}
+const billKey = (term, bill) => `${term}-${bill.replace('/', '_')}`;
+const partyKey = (term, party) => `${term}-${party.replace(/[^A-Za-z]/g, '').toLowerCase()}`;
+const SRC = {api: ['API', 'Asked through the Claude API from this app'], paste: ['pasted', 'Pasted from the clipboard'], file: ['file', 'Imported from a file']};
+const post = (url, body) => fetch(url, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+  .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d; });
+function dialog(html) {
+  const d = document.createElement('dialog');
+  d.className = 'dlg'; d.innerHTML = html; document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', e => { if (e.target.closest('[data-close]')) d.close(); });
+  d.showModal(); return d;
+}
+const aiTools = t => `<div class="aitools">
+  <span class="split"><a class="chip" href="${esc(t.href)}" download data-tip="Download a Markdown file with instructions, the official context and the evidence, for a chat LLM with web search (Claude, ChatGPT, Gemini)">⤓ Export file</a><button class="chip" data-act="copy" data-tip="Copy the same text to the clipboard, to paste into a chat LLM">⧉ Copy</button></span>
+  <span class="split"><label class="chip" data-tip="Import the JSON answer an LLM gave, from a file"><input type="file" data-act="file" accept=".json,.txt,.md" hidden>⤒ Import file</label><button class="chip" data-act="paste" data-tip="Import the answer you copied from the chat">⎘ Paste answer</button></span>
+  <button class="chip claude" data-act="ask" data-tip="Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import">✦ Ask Claude</button>
+  <span class="job small" id="aijob" aria-live="polite"></span></div>`;
+function wireAITools(t, done) {
+  const root = $('.aitools'); if (!root) return;
+  root.querySelector('[data-act=copy]').onclick = e => copyExport(t.href, e.currentTarget);
+  root.querySelector('[data-act=paste]').onclick = () => pasteAnswer(done);
+  root.querySelector('[data-act=ask]').onclick = () => askClaude(t, done);
+  const f = root.querySelector('[data-act=file]');
+  f.onchange = async () => { const x = f.files[0]; if (x) sendAnswer(await x.text(), x.name, 'file', done); f.value = ''; };
+  fetch('/api/claude').then(r => r.json()).then(s => { const j = s.jobs.find(j => j.kind === t.kind && j.key === t.key && j.status === 'running'); if (j) watchJob(j.id, done); }).catch(() => {});
+}
+function flash(el, text) { const old = el.innerHTML; el.textContent = text; setTimeout(() => el.innerHTML = old, 1800); }
+async function copyExport(href, btn) {
+  const get = () => fetch(href).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+  try {
+    // ClipboardItem takes a promise, so the copy still counts as part of the click while the file is made
+    if (window.ClipboardItem && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({'text/plain': get().then(t => new Blob([t], {type: 'text/plain'}))})]);
+    else await navigator.clipboard.writeText(await get());
+    flash(btn, '✓ Copied');
+  } catch {
+    const text = await get().catch(e => `Could not make the export: ${e.message}`);
+    const d = dialog(`<h3>Copy the export</h3><p class="small">The browser did not allow copying. The text is selected below: press Ctrl+C (⌘C), then paste it into the chat.</p><textarea rows="12" readonly></textarea><div class="row end"><button class="chip" data-close>Close</button></div>`);
+    const ta = d.querySelector('textarea'); ta.value = text; ta.select();
+  }
+}
+async function pasteAnswer(done) {
+  let text = '';
+  try { text = await navigator.clipboard.readText(); } catch { /* not allowed: ask for it below */ }
+  if (text.includes('{')) return sendAnswer(text, 'clipboard', 'paste', done);
+  const d = dialog(`<h3>Paste an AI answer</h3><p class="small">${text.trim() ? 'The clipboard holds no JSON answer.' : 'The browser did not let the app read the clipboard.'} Paste the whole answer below (Ctrl+V or ⌘V): the JSON, or the chat reply that contains it.</p><textarea rows="12" placeholder="{ &quot;format&quot;: &quot;saeimaread-enrichment/1&quot;, … }"></textarea>
+    <div class="row end"><button class="chip" data-close>Cancel</button><button class="chip" type="submit">Import</button></div>`);
+  const ta = d.querySelector('textarea'); ta.focus();
+  d.querySelector('[type=submit]').onclick = () => { d.close(); sendAnswer(ta.value, 'clipboard', 'paste', done); };
+}
+async function sendAnswer(text, name, source, done) {
+  const r = await fetch(`/api/import?filename=${encodeURIComponent(name)}&source=${source}`, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'text/plain'}, body: text});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { dialog(`<h3>Import refused</h3><p>${esc(d.detail || String(r.status))}</p><div class="row end"><button class="chip" data-close>Close</button></div>`); return; }
+  if (d.warnings.length) dialog(`<h3>Imported, with ${d.warnings.length} warnings</h3><p class="small">The answer is shown; these parts were dropped or marked:</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
+  done(d.id);
+}
+const CLAUDE_SETUP = `<p>Ask Claude needs an Anthropic API key on the server that runs this app. API use is paid per use in the Claude Console, separately from a claude.ai subscription.</p>
+  <ol class="small"><li>Create a key in the Claude Console (platform.claude.com → API keys).</li>
+  <li>Put the line <code>ANTHROPIC_API_KEY=…</code> in a file named <code>.env</code> next to <code>docker-compose.yml</code> (the file is git-ignored, so the key stays on this computer).</li>
+  <li>Restart the app with <code>launch.cmd</code>.</li></ol>
+  <p class="small">Running the app without Docker instead? <code>ant auth login</code> signs in without a key.</p>`;
+async function askClaude(t, done) {
+  const s = await fetch('/api/claude').then(r => r.json()).catch(() => ({configured: false}));
+  if (!s.configured) { dialog(`<h3>Set up Claude</h3>${CLAUDE_SETUP}<div class="row end"><button class="chip" data-close>Close</button></div>`); return; }
+  const d = dialog(`<h3>Ask ${esc(s.model)}</h3><p class="muted">Preparing the export and counting its tokens…</p>`);
+  let e;
+  try { e = await post('/api/claude/estimate', {kind: t.kind, term: t.term, bill: t.bill, party: t.party}); }
+  catch (err) { d.innerHTML = `<h3>Ask Claude</h3><p>Could not prepare the export: ${esc(err.message)}</p><div class="row end"><button class="chip" data-close>Close</button></div>`; return; }
+  d.innerHTML = `<h3>Ask ${esc(e.model)} about ${esc(e.label)}</h3>
+   <p>Claude reads the same file as the export – ${num(e.tokens)} tokens${e.counted ? '' : ' (estimated)'} – searches the web up to ${e.max_searches} times, and answers in the import format. The answer is checked like an import and shown next to the other AIs' answers.</p>
+   <div class="adds"><div><b>$${e.low.toFixed(2)}–${e.high.toFixed(2)}</b><span>rough cost at list prices; the real cost is shown with the answer</span></div><div><b>2–10 min</b><span>usual time; you can leave this page meanwhile</span></div></div>
+   ${e.error ? `<p class="small errtext">The API could not be reached to count tokens: ${esc(e.error)}. The run will probably fail the same way.</p>` : ''}
+   <p class="small">The file holds only public Saeima records and goes to Anthropic's API.</p>
+   <div class="row end"><button class="chip" data-close>Cancel</button><button class="chip" type="submit">Ask Claude</button></div>`;
+  d.querySelector('[type=submit]').onclick = async () => {
+    d.close();
+    try { const j = await post('/api/claude/run', {kind: t.kind, term: t.term, bill: t.bill, party: t.party}); watchJob(j.id, done); }
+    catch (err) { const el = $('#aijob'); if (el) { el.className = 'job small err'; el.textContent = 'Claude: ' + err.message; } }
   };
+}
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function watchJob(id, done) {
+  const tick = async () => {
+    const el = $('#aijob'); if (!el) return;  // left the page: the run goes on on the server
+    const s = await fetch('/api/claude').then(r => r.json()).catch(() => null);
+    const j = s?.jobs.find(x => x.id === id); if (!j) return;
+    if (j.status === 'running') {
+      el.className = 'job small';
+      el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(j.model)}: ${esc(j.phase)} · ${j.searches} searches · ${mmss(Date.now() / 1000 - j.started)} <button class="link" id="aistop">Stop</button>`;
+      $('#aistop').onclick = () => post('/api/claude/cancel?id=' + id, {});
+      setTimeout(tick, 2500);
+    } else if (j.status === 'done') {
+      el.innerHTML = '';
+      if (j.warnings.length) dialog(`<h3>Claude answered, with ${j.warnings.length} warnings</h3><ul class="small">${j.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
+      done(j.answer);
+    } else {
+      el.className = 'job small err';
+      el.textContent = `Claude ${j.status === 'cancelled' ? 'stopped' : 'failed: ' + j.error}${j.cost ? ` · cost so far $${j.cost.toFixed(2)}` : ''}`;
+    }
+  };
+  tick();
+}
+
+// ---- which AI answer to show: one of them, or two side by side
+const aiSel = (key, answers) => {
+  const ids = answers.map(a => a._id || a.id);
+  let s = {}; try { s = JSON.parse(localStorage.getItem('ai:' + key)) || {}; } catch { /* default */ }
+  const a = ids.includes(s.a) ? s.a : ids[0];
+  const b = ids.includes(s.b) && s.b !== a ? s.b : ids.find(i => i !== a);
+  return {mode: s.mode === 'compare' && b ? 'compare' : 'one', a, b};
+};
+const setAiSel = (key, s) => localStorage.setItem('ai:' + key, JSON.stringify(s));
+const aiName = a => `${a.model} · ${SRC[a._source || a.source]?.[0] || 'file'} · ${(a._imported || a.imported || '').slice(0, 10)}`;
+const AB = x => `<span class="ab ${x}" aria-label="answer ${x.toUpperCase()}">${x.toUpperCase()}</span>`;
+function aiPicker(answers, sel) {
+  const id = a => a._id || a.id;
+  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` · cost $${(a._usage || a.usage).cost.toFixed(2)}` : ''}">${esc(a.model)} <span class="small">${esc(SRC[a._source || a.source]?.[0] || 'file')} · ${esc((a._imported || a.imported || '').slice(0, 10))}</span></button>`).join('');
+  const opts = cur => answers.map(a => `<option value="${esc(id(a))}" ${cur === id(a) ? 'selected' : ''}>${esc(aiName(a))}</option>`).join('');
+  return `<div class="aipick" role="group" aria-label="Which AI answer to show">${one}${answers.length > 1 ? `<button class="chip" data-ai="compare" aria-pressed="${sel.mode === 'compare'}" data-tip="Two answers side by side, with where they disagree">⇆ Compare</button>` : ''}</div>
+   ${sel.mode === 'compare' && answers.length > 2 ? `<div class="row">${AB('a')}<select data-ab="a" aria-label="Answer A">${opts(sel.a)}</select>${AB('b')}<select data-ab="b" aria-label="Answer B">${opts(sel.b)}</select></div>` : ''}`;
+}
+function wireAiPicker(root, key, answers, redraw) {
+  root.querySelectorAll('[data-ai]').forEach(b => b.onclick = () => {
+    const s = aiSel(key, answers);
+    setAiSel(key, b.dataset.ai === 'compare' ? {...s, mode: 'compare'} : {mode: 'one', a: b.dataset.ai, b: s.a !== b.dataset.ai ? s.a : s.b});
+    redraw();
+  });
+  root.querySelectorAll('[data-ab]').forEach(el => el.onchange = () => {
+    const s = aiSel(key, answers); s[el.dataset.ab] = el.value;
+    if (s.a === s.b) s[el.dataset.ab === 'a' ? 'b' : 'a'] = answers.map(a => a._id || a.id).find(i => i !== el.value);
+    setAiSel(key, {...s, mode: 'compare'}); redraw();
+  });
+}
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+// web sites both answers used, and those only one did
+function siteDiff(A, B) {
+  const sa = new Set((A.sources || []).map(s => host(s.url)).filter(Boolean)), sb = new Set((B.sources || []).map(s => host(s.url)).filter(Boolean));
+  const both = [...sa].filter(h => sb.has(h)), onlyA = [...sa].filter(h => !sb.has(h)), onlyB = [...sb].filter(h => !sa.has(h));
+  const list = xs => xs.length ? xs.map(esc).join(', ') : '–';
+  return `<h4>Web sources</h4><table class="cmpt"><tbody><tr><td>Sites both used</td><td colspan="2">${list(both)}</td></tr>
+    <tr><td>Only ${AB('a')}</td><td colspan="2">${list(onlyA)}</td></tr><tr><td>Only ${AB('b')}</td><td colspan="2">${list(onlyB)}</td></tr></tbody></table>`;
 }
 
 // ---------------------------------------------------------------- bills
 async function bills(arg) {
   if (arg) return billView(arg);
   const st = {text: sessionStorage.getItem('bq') || ''};
-  view.innerHTML = `<div class="head"><h1>Bills and decisions</h1><p>Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context you can add by exporting it to an LLM.</p>
+  view.innerHTML = `<div class="head"><h1>Bills and decisions</h1><p>Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context: ask Claude from here, or export it to any chat LLM and import the answer.</p>
    <div class="row"><input id="bq" type="search" placeholder="Filter by title or number, e.g. airBaltic, 22/Lp15" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Filter bills">
    <select id="bk" aria-label="Kind"><option value="">All kinds</option><option value="bill">Bills</option><option value="draft decision">Draft decisions</option><option value="request">Requests</option><option value="question">Questions</option></select></div></div><div id="blist"><p class="muted">Loading…</p></div>`;
   const run = async (all = false) => {
@@ -480,7 +609,7 @@ async function bills(arg) {
      <div class="card"><div class="scroll"><table><thead><tr><th>Number</th><th>Title</th><th>Last sitting</th><th>Latest result</th><th class="num">Speeches</th><th>Parties in the debate</th><th></th></tr></thead><tbody>
      ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td>${esc(r.title)}<div class="small">${esc(r.kind || '')}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
        <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${esc(r.last_result || '')}</td><td class="num">${r.speeches}</td>
-       <td>${sides(r.sides)}</td><td>${r.llm ? '<span class="badge ai" data-tip="AI-written context imported">AI</span>' : ''}</td></tr>`).join('')}</tbody></table></div></div>`
+       <td>${sides(r.sides)}</td><td>${r.llm ? `<span class="badge ai" data-tip="${r.llm} AI answer${r.llm > 1 ? 's – open the bill to compare them' : ''}">AI${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
       : '<p>No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data) if this list is empty.</p>';
     $('#blist').querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
     if ($('#ball')) $('#ball').onclick = () => run(true);
@@ -495,37 +624,40 @@ const sides = s => `<span class="sides">${Object.entries(s || {}).sort((a, b) =>
 async function billView(bill) {
   const bt = +(bill.match(/(\d+)$/) || [0, term])[1];  // 22/Lp15 → 15th Saeima, whatever term is selected
   const d = await api('bill', {term: bt, bill});
-  const b = d.bill, a = d.llm;
+  const b = d.bill, answers = d.llm || [];
+  const byId = Object.fromEntries(answers.map(a => [a._id, a]));
   const who = Object.fromEntries(d.speeches.map(s => [s.id, `${s.speaker} (${s.faction || '?'})`]));
-  const stance = Object.fromEntries((a?.speeches || []).map(s => [s.id, s]));
+  const target = {kind: 'bill', term: b.term, bill: b.bill, key: billKey(b.term, b.bill), href: `/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}`};
+  const sk = 'bill:' + target.key;
   const parties = {};
   d.speeches.filter(s => s.role === 'debate').forEach(s => { const p = parties[s.faction || '?'] ||= {n: 0, support: 0, oppose: 0}; p.n++; if (s.position === 'support') p.support++; if (s.position === 'oppose') p.oppose++; });
   const maxN = Math.max(1, ...Object.values(parties).map(p => p.n));
   view.innerHTML = `<p><a href="#bills">← All bills</a></p><div class="head"><h1>${esc(b.title)}</h1>
-   <p>${esc(b.bill)} · ${esc(b.kind || '')} · ${ord(b.term)} Saeima${b.submitter ? ' · submitted by ' + esc(b.submitter) : ''}${b.committee ? ' · ' + esc(b.committee) : ''}</p>
-   <div class="row">${exportLink(`/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}`)}${importBtn('bimp')}<span id="blinks" class="small"></span></div></div>
+   <p>${esc(b.bill)} · ${esc(b.kind || '')} · ${ord(b.term)} Saeima${b.submitter ? ' · submitted by ' + esc(b.submitter) : ''}${b.committee ? ' · ' + esc(b.committee) : ''} <span id="blinks"></span></p>
+   ${aiTools(target)}</div>
   <div class="grid">
    <div class="card"><h3>Official context</h3><div id="bctx"><p class="muted">Fetching the Titania page and the explanatory memo…</p></div></div>
    <div class="card"><h3>Who argued what</h3><p class="small">Debate speeches per party; blue = called to vote for, red = against (automatic rules or hand labels).</p>
     ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${sw(f)}${esc(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || '<p class="small">No debate speeches.</p>'}</div>
   </div>
-  <div class="card ai" style="margin-top:16px"><h3>AI context ${a ? aiBadge(a) : ''}</h3>${a ? llmBill(a, who, d.speeches.length) : `<p class="small">None yet. Export this bill for an LLM: the file asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Then import its JSON answer.</p>`}
-   <div class="card" style="margin-top:16px"><h3>Votes</h3>${d.votes.length ? voteTable(d.votes)
+  <div class="card ai" style="margin-top:16px" id="aicard"></div>
+  <div class="card" style="margin-top:16px"><h3>Votes</h3>${d.votes.length ? voteTable(d.votes)
       : `<p class="small">${b.term === 15 ? 'No recorded vote is linked to these speeches.' : 'Per-deputy votes are loaded for the 15th Saeima only.'} Results per sitting: ${b.events.map(e => `${esc(e.date)} ${esc(e.result)}`).join('; ') || '–'}</p>`}</div>
-  </div>
-  <h2>Speeches (${d.speeches.length})</h2>
-  ${d.speeches.map(s => { const x = stance[s.id]; return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span><span>${esc(s.role || '')}</span>
-     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="How this deputy voted on the motion argued about">voted ${esc(s.vote_cast)}</span>` : ''}
-     ${x ? `<span class="tag ${x.stance === 'for' ? 'support' : x.stance === 'against' ? 'oppose' : 'mixed'}" data-tip="Stance according to the imported AI context">AI: ${esc(x.stance)}</span>` : ''}</div>
-     ${s.quote ? `<p class="ctx" style="margin:4px 0">${qmark(s.quote, s.quote_src)}</p>` : ''}
-     ${x?.claims?.length ? `<ul class="claims">${x.claims.map(c => `<li>${stat(VERDICT[c.verdict] || VERDICT.unverifiable)} ${esc(c.claim)} <span class="small">${esc(c.explanation)}</span> ${cite(c.sources, a, who)}</li>`).join('')}</ul>` : ''}
-     <details data-id="${esc(s.id)}"><summary>Full text (${s.words} words)</summary><div class="full">Loading…</div></details></div>`; }).join('')}`;
-  wireFullText(view);
-  wireImport('bimp', () => billView(bill));
+  <h2>Speeches (${d.speeches.length})</h2><div id="splist"></div>`;
+  const draw = () => {
+    const sel = aiSel(sk, answers), A = byId[sel.a], B = sel.mode === 'compare' ? byId[sel.b] : null;
+    $('#aicard').innerHTML = `<h3>AI context</h3>${answers.length ? aiPicker(answers, sel) + (B ? compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length))
+      : `<p class="small">None yet. <b>Ask Claude</b> above, or export this bill to any chat LLM with web search and import its answer. The request asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Answers from several AIs are kept side by side, so you can compare them.</p>`}`;
+    wireAiPicker($('#aicard'), sk, answers, draw);
+    $('#splist').innerHTML = d.speeches.map(s => speechCard(s, A, B, who)).join('');
+    wireFullText($('#splist'));
+  };
+  draw();
+  wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); billView(bill); });
   const c = await api('bill_context', {term: b.term, bill: b.bill}).catch(e => e instanceof Stale ? null : {error: e.message});
   if (!c || !$('#bctx')) return;
   if (c.error) { $('#bctx').innerHTML = `<p class="small">Not available: ${esc(c.error)}. The export will still work from the speeches and sitting results.</p>`; return; }
-  $('#blinks').innerHTML = `<a href="${esc(c.url)}" target="_blank" rel="noopener">Titania</a>${c.likumi_url ? ` · <a href="${esc(c.likumi_url)}" target="_blank" rel="noopener">law on likumi.lv</a>` : ''}`;
+  $('#blinks').innerHTML = ` · <a href="${esc(c.url)}" target="_blank" rel="noopener">Titania</a>${c.likumi_url ? ` · <a href="${esc(c.likumi_url)}" target="_blank" rel="noopener">law on likumi.lv</a>` : ''}`;
   const m = c.memo || {};
   $('#bctx').innerHTML = `${c.stages?.length ? `<div class="stages">${c.stages.map(s => `<div class="${s.date ? 'done' : ''}"><b>${esc(s.stage)}</b><span>${esc(s.date || '')}</span><span>${esc(s.result || '')}</span></div>`).join('')}</div>` : ''}
     <p class="small">${[c.committee && 'Committee: ' + esc(c.committee), c.rapporteur && 'Rapporteur: ' + esc(c.rapporteur), c.submitters && 'Submitted by: ' + esc(c.submitters)].filter(Boolean).join(' · ')}</p>
@@ -583,6 +715,68 @@ function llmBill(a, who, nSpeeches) {
    ${a.sources?.length ? `<details><summary>${a.sources.length} web sources${redirects ? ` – ${redirects} link through a search tool's redirect and may stop working` : ''}</summary><ol class="small srcs">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ' <span class="badge src" data-tip="The link goes through a search tool\'s redirect, not to the page itself; it may stop working">redirect</span>' : ''}</li>`).join('')}</ol></details>` : ''}
    ${a._warnings?.length ? `<details><summary>${a._warnings.length} import warnings</summary><ul class="small">${a._warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
 }
+// one speech; with the AI answer shown (A), or two answers side by side (A and B)
+const STANCE_CLS = {for: 'support', against: 'oppose'};
+function speechCard(s, A, B, who) {
+  const x = (A?.speeches || []).find(v => v.id === s.id), y = B ? (B.speeches || []).find(v => v.id === s.id) : null;
+  const differ = B && x && y && x.stance !== y.stance;
+  const tag = (v, label, tip) => v ? `<span class="tag ${STANCE_CLS[v.stance] || 'mixed'}${differ ? ' differ' : ''}" data-tip="${esc(tip)}">${label} ${esc(v.stance)}</span>` : '';
+  const claims = (v, a, mark) => (v?.claims || []).map(c => `<li>${mark}${stat(VERDICT[c.verdict] || VERDICT.unverifiable)} ${esc(c.claim)} <span class="small">${esc(c.explanation)}</span> ${cite(c.sources, a, who)}</li>`).join('');
+  const cl = B ? claims(x, A, AB('a') + ' ') + claims(y, B, AB('b') + ' ') : claims(x, A, '');
+  return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span><span>${esc(s.role || '')}</span>
+     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="How this deputy voted on the motion argued about">voted ${esc(s.vote_cast)}</span>` : ''}
+     ${B ? tag(x, AB('a'), `Stance according to ${A.model}${differ ? ' – the two AIs disagree' : ''}`) + tag(y, AB('b'), `Stance according to ${B.model}${differ ? ' – the two AIs disagree' : ''}`)
+         : tag(x, 'AI:', `Stance according to ${A?.model || 'the AI answer'}`)}</div>
+     ${s.quote ? `<p class="ctx" style="margin:4px 0">${qmark(s.quote, s.quote_src)}</p>` : ''}
+     ${cl ? `<ul class="claims">${cl}</ul>` : ''}
+     <details data-id="${esc(s.id)}"><summary>Full text (${s.words} words)</summary><div class="full">Loading…</div></details></div>`;
+}
+// two answers for a bill: the numbers, where the stances differ, and the main texts side by side
+function compareBill(A, B, who, speeches) {
+  const pts = a => [a.summary, ...(a.what_changes || []), ...(a.who_is_affected || []), ...(a.background || []), ...(a.timeline || []), a.outcome].filter(Boolean);
+  const claims = a => (a.speeches || []).flatMap(s => s.claims || []);
+  const vc = (a, k) => claims(a).filter(c => c.verdict === k).length;
+  const side = (a, k) => (a.arguments || []).filter(x => x.side === k).length;
+  const rows = [
+    ['Points that use web sources', a => `${pts(a).filter(x => isWeb(x.sources)).length} of ${pts(a).length}`],
+    ['Web sources listed', a => (a.sources || []).length],
+    ['Arguments for / against / other', a => `${side(a, 'for')} / ${side(a, 'against')} / ${side(a, 'other')}`],
+    ['Speeches given a stance', a => (a.speeches || []).length],
+    ['Claims fact-checked', a => claims(a).length],
+    ['… supported / disputed / false / unverifiable', a => ['supported', 'disputed', 'false', 'unverifiable'].map(k => vc(a, k)).join(' / ')],
+    ['Timeline events', a => (a.timeline || []).length],
+    ['Import warnings', a => (a._warnings || []).length],
+    ['Cost', a => a._usage?.cost != null ? '$' + a._usage.cost.toFixed(2) : '–'],
+  ];
+  const st = a => Object.fromEntries((a.speeches || []).map(s => [s.id, s.stance]));
+  const sa = st(A), sb = st(B);
+  const both = speeches.filter(s => sa[s.id] && sb[s.id]);
+  const differ = both.filter(s => sa[s.id] !== sb[s.id]);
+  const onlyA = speeches.filter(s => sa[s.id] && !sb[s.id]).length, onlyB = speeches.filter(s => sb[s.id] && !sa[s.id]).length;
+  const tag = v => `<span class="tag ${STANCE_CLS[v] || 'mixed'}">${esc(v)}</span>`;
+  const two = f => `<div class="cmp"><div>${AB('a')}${f(A)}</div><div>${AB('b')}${f(B)}</div></div>`;
+  const para = x => x ? `<p>${esc(x.text)} ${origin(x.sources)}</p>` : '<p class="small">Not given.</p>';
+  const list = xs => xs?.length ? `<ul>${xs.map(x => `<li>${esc(x.text)} ${origin(x.sources)}</li>`).join('')}</ul>` : '<p class="small">None.</p>';
+  const argl = a => (a.arguments || []).length ? `<ul>${a.arguments.map(x => `<li><span class="tag ${STANCE_CLS[x.side] || 'mixed'}">${esc(x.side)}</span> ${esc(x.text)} <span class="small">${x.parties.map(esc).join(', ')}</span></li>`).join('')}</ul>` : '<p class="small">None.</p>';
+  return `<p class="small">Two AI answers side by side. Where they agree is not proof; where they differ, read the speech and open the sources.</p>
+   <div class="scroll"><table class="cmpt"><thead><tr><th></th><th>${AB('a')} ${esc(aiName(A))}</th><th>${AB('b')} ${esc(aiName(B))}</th></tr></thead>
+    <tbody>${rows.map(([l, f]) => `<tr><td>${l}</td><td>${f(A)}</td><td>${f(B)}</td></tr>`).join('')}</tbody></table></div>
+   <h4>Stances of the speakers</h4>
+   <p>${both.length ? `Both judged ${both.length} speeches and give the same stance for <b>${both.length - differ.length}</b> (${Math.round((both.length - differ.length) / both.length * 100)}%).` : 'No speech was judged by both.'}
+    ${onlyA || onlyB ? `<span class="small">Judged by one only: ${onlyA} by ${AB('a')}, ${onlyB} by ${AB('b')}.</span>` : ''}</p>
+   ${differ.length ? `<div class="scroll"><table class="cmpt"><thead><tr><th>Where they disagree</th><th>${AB('a')}</th><th>${AB('b')}</th><th>Rules</th><th>Voted</th></tr></thead><tbody>
+     ${differ.map(s => `<tr><td>${esc(who[s.id])}<div class="small">${esc(s.date)}</div></td><td>${tag(sa[s.id])}</td><td>${tag(sb[s.id])}</td><td>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>` : '–'}</td><td>${esc(s.vote_cast || '–')}</td></tr>`).join('')}</tbody></table></div>
+     <p class="small">"Rules" is the app's own reading of the speaker's call to vote; "voted" is the recorded vote, where there is one.</p>` : ''}
+   <h4>In short</h4>${two(a => para(a.summary))}
+   <h4>Outcome so far</h4>${two(a => para(a.outcome))}
+   ${siteDiff(A, B)}
+   <details><summary>Everything else side by side: what changes, who is affected, background, arguments</summary>
+    <h4>What changes</h4>${two(a => list(a.what_changes))}
+    <h4>Who is affected</h4>${two(a => list(a.who_is_affected))}
+    <h4>Outside the Saeima</h4>${two(a => list(a.background))}
+    <h4>Arguments in the debate</h4>${two(argl)}</details>
+   <p class="small">Fact-checks of both answers are shown under each speech below, marked ${AB('a')} and ${AB('b')}.</p>`;
+}
 function wireFullText(root) {
   root.querySelectorAll('details[data-id]').forEach(det => det.addEventListener('toggle', async () => {
     if (!det.open || det.dataset.loaded) return; det.dataset.loaded = 1;
@@ -602,54 +796,95 @@ async function promises(arg) {
   const d = await api('promises', {term: t, party});
   const pinfo = parties.find(p => p.code === party);
   const st = {topic: '', match: '', status: ''};
-  const ans = d.answers[party];
+  const answers = d.answers[party] || [];
+  const byId = Object.fromEntries(answers.map(a => [a.id, a]));
+  const target = {kind: 'promises', term: t, party, key: partyKey(t, party), href: `/api/export/promises?term=${t}&party=${encodeURIComponent(party)}`};
+  const sk = 'promises:' + target.key;
   const who = {};
   d.promises.forEach(p => [...p.own, ...p.others].forEach(h => who[h.speech] = `${h.speaker} (${h.faction || '?'})`));
-  view.innerHTML = `<div class="head"><h1>Promise tracker</h1><p>Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: export a party for an LLM to research it with sources, then import the answer.</p>
+  view.innerHTML = `<div class="head"><h1>Promise tracker</h1><p>Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: ask Claude, or export the party to any chat LLM to research it with sources, then import the answer. Answers from several AIs can be compared.</p>
    ${t !== term ? `<p class="small">Showing the ${ord(t)} Saeima: programmes are loaded for the ${terms.map(ord).join(', ')} Saeima (the CVK archive has none for 2014).</p>` : ''}
    <div class="chips">${parties.map(p => `<button class="chip" data-p="${esc(p.code)}" aria-pressed="${p.code === party}">${sw(p.code)}${esc(p.code)} <span class="small">${p.n}</span></button>`).join('')}</div>
    <p class="small">${esc(pinfo.list)} · <a href="${esc(pinfo.source)}" target="_blank" rel="noopener">programme on cvk.lv</a></p>
-   <div class="row">${exportLink(`/api/export/promises?term=${t}&party=${encodeURIComponent(party)}`)}${importBtn('pimp')}
-   <select id="ptop" aria-label="Topic"><option value="">All topics</option>${[...new Set(d.promises.map(p => p.topic))].map(k => `<option value="${k}">${esc(T(k))}</option>`).join('')}</select>
+   ${aiTools(target)}
+   <div class="row"><select id="ptop" aria-label="Topic"><option value="">All topics</option>${[...new Set(d.promises.map(p => p.topic))].map(k => `<option value="${k}">${esc(T(k))}</option>`).join('')}</select>
    <select id="pmat" aria-label="Debate match"><option value="">Any debate match</option><option value="strong">Close passage</option><option value="some">Related passage</option><option value="none">Not in debates</option></select>
-   ${ans ? `<select id="pstat" aria-label="AI verdict"><option value="">Any AI verdict</option>${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>` : ''}</div></div>
-  <div class="kpis" id="pk"></div>${ans ? `<div class="card ai" style="margin-bottom:16px">${aiPromises(ans, d.promises)}</div>` : ''}<div id="plist"></div>`;
+   <span id="pstatw"></span></div></div>
+  <div class="kpis" id="pk"></div>${answers.length ? '<div class="card ai" style="margin-bottom:16px" id="aicard"></div>' : ''}<div id="plist"></div>`;
   view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => location.hash = 'promises/' + encodeURIComponent(b.dataset.p));
-  wireImport('pimp', () => promises(party));
+  wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); promises(party); });
   const MATCH = {strong: 'A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.', some: 'Related passages in the same area (similarity 0.60–0.70)', none: 'Nothing close in this party\'s debate speeches'};
+  let A = null, B = null;
+  const vbox = (v, a, mark) => v ? `<div class="verdict">${mark}${B ? stat(STATUS[v.status] || STATUS.unclear) : '<span class="vlabel">AI verdict</span>'} ${esc(v.explanation)} ${origin(v.evidence)}${cite(v.evidence, a, who)}</div>`
+    : B ? `<div class="verdict none">${mark}<span class="small">No verdict in this answer.</span></div>` : '';
   const render = () => {
-    const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match) && (!st.status || p.verdict?.status === st.status));
+    const va = p => A ? p.verdicts[A.id] : null, vb = p => B ? p.verdicts[B.id] : null;
+    const differ = p => va(p) && vb(p) && va(p).status !== vb(p).status;
+    const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match)
+      && (!st.status || (st.status === 'differ' ? differ(p) : st.status === 'same' ? va(p) && vb(p) && !differ(p) : va(p)?.status === st.status)));
     const c = k => d.promises.filter(p => p.match === k).length;
     $('#pk').innerHTML = `<div class="kpi"><b>${d.promises.length}</b><span>promises found in the programme</span></div>
-      <div class="kpi"><b>${c('strong')}</b><span>with a close passage in the party's speeches</span></div><div class="kpi"><b>${c('some')}</b><span>with related passages</span></div><div class="kpi"><b>${c('none')}</b><span>not raised in its speeches</span></div>
-`;
-    $('#plist').innerHTML = rows.map(p => `<div class="card promise"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: 'close passage', some: 'related passage', none: 'not in debates'}[p.match]}</span>${p.verdict ? stat(STATUS[p.verdict.status] || STATUS.unclear, 'AI verdict – see the reason below') : ''}<span class="small">${esc(p.id)}</span></div>
+      <div class="kpi"><b>${c('strong')}</b><span>with a close passage in the party's speeches</span></div><div class="kpi"><b>${c('some')}</b><span>with related passages</span></div><div class="kpi"><b>${c('none')}</b><span>not raised in its speeches</span></div>`;
+    $('#plist').innerHTML = rows.map(p => `<div class="card promise${differ(p) ? ' differ' : ''}"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: 'close passage', some: 'related passage', none: 'not in debates'}[p.match]}</span>
+        ${B ? [[va(p), 'a', A], [vb(p), 'b', B]].map(([v, x, a]) => v ? `<span class="pair">${AB(x)}${stat(STATUS[v.status] || STATUS.unclear, 'Verdict of ' + a.model)}</span>` : '').join('') + (differ(p) ? '<span class="small">the AIs disagree</span>' : '')
+          : va(p) ? stat(STATUS[va(p).status] || STATUS.unclear, 'AI verdict – see the reason below') : ''}<span class="small">${esc(p.id)}</span></div>
       <p class="ptext">${esc(p.text)}</p>
-      ${p.verdict ? `<div class="verdict"><span class="vlabel">AI verdict</span> ${esc(p.verdict.explanation)} ${origin(p.verdict.evidence)}${cite(p.verdict.evidence, ans, who)}</div>` : ''}
+      ${B ? (va(p) || vb(p) ? `<div class="cmp">${vbox(va(p), A, AB('a'))}${vbox(vb(p), B, AB('b'))}</div>` : '') : vbox(va(p), A, '')}
       ${p.own.slice(0, 2).map(evid).join('')}
       ${p.own.length > 2 || p.others.length || p.bills.length ? `<details><summary>More evidence${p.bills.length ? ` · ${p.bills.length} related bills` : ''}</summary>
         ${p.own.slice(2).map(evid).join('')}
         ${p.others.length ? `<p class="small" style="margin:8px 0 0"><b>Other parties on this</b></p>${p.others.map(evid).join('')}` : ''}
         ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>Bills those debates were about</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${esc(b.title || '')}${b.party_vote ? ` · ${esc(party)} voted <b>${esc(b.party_vote)}</b>` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') || '<p>No promises match.</p>';
   };
+  const draw = () => {
+    if (answers.length) {
+      const sel = aiSel(sk, answers);
+      A = byId[sel.a]; B = sel.mode === 'compare' ? byId[sel.b] : null;
+      $('#aicard').innerHTML = `<h3>AI verdicts</h3>${aiPicker(answers, sel)}${B ? comparePromises(A, B, d.promises) : aiPromises(A, d.promises)}`;
+      wireAiPicker($('#aicard'), sk, answers, draw);
+      if (!B && ['differ', 'same'].includes(st.status)) st.status = '';
+      $('#pstatw').innerHTML = `<select id="pstat" aria-label="AI verdict"><option value="">Any AI verdict</option>${B ? `<option value="differ">Where the AIs disagree</option><option value="same">Where they agree</option>` : ''}
+        ${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}">${B ? 'A: ' : ''}${esc(l)}</option>`).join('')}</select>`;
+      $('#pstat').value = st.status;
+      $('#pstat').onchange = e => { st.status = e.target.value; render(); };
+    }
+    render();
+  };
   $('#ptop').onchange = e => { st.topic = e.target.value; render(); };
   $('#pmat').onchange = e => { st.match = e.target.value; render(); };
-  if ($('#pstat')) $('#pstat').onchange = e => { st.status = e.target.value; render(); };
-  render();
+  draw();
 }
-// the party's imported AI answer at a glance: how many promises it judged, the verdicts, where they come from
+const ORDER = ['kept', 'partly_kept', 'in_progress', 'not_kept', 'broken', 'no_action', 'unclear'];
+const vbar = vs => { const n = k => vs.filter(v => v.status === k).length;
+  return `<div class="vbar" role="img" aria-label="${esc(ORDER.filter(k => n(k)).map(k => `${n(k)} ${STATUS[k][1]}`).join(', '))}">${ORDER.filter(k => n(k)).map(k => `<span class="${STATUS[k][0]}" style="flex:${n(k)}" data-tip="${n(k)} ${esc(STATUS[k][1])}"></span>`).join('')}</div>`; };
+const srcList = ans => { const redirects = ans.sources.filter(x => x.redirect).length;
+  return ans.sources.length ? `<details><summary>${ans.sources.length} web sources${redirects ? ` – ${redirects} link through a search tool's redirect and may stop working` : ''}</summary><ol class="small srcs">${ans.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ' <span class="badge src" data-tip="The link goes through a search tool\'s redirect, not to the page itself; it may stop working">redirect</span>' : ''}</li>`).join('')}</ol></details>` : ''; };
+// one AI answer for a party at a glance: how many promises it judged, the verdicts, where they come from
 function aiPromises(ans, promises) {
-  const judged = promises.filter(p => p.verdict);
-  const order = ['kept', 'partly_kept', 'in_progress', 'not_kept', 'broken', 'no_action', 'unclear'];
-  const n = k => judged.filter(p => p.verdict.status === k).length;
-  const web = judged.filter(p => isWeb(p.verdict.evidence)).length;
-  const redirects = ans.sources.filter(x => x.redirect).length;
-  return `<h3>AI verdicts ${aiBadge(ans)}</h3>
-   <p class="small">${esc(ans.model)} judged ${judged.length} of ${promises.length} promises from the exported evidence and a web search. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.</p>
-   <div class="adds">${order.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>verdicts use web sources</span></div></div>
-   <div class="vbar" role="img" aria-label="${esc(order.filter(k => n(k)).map(k => `${n(k)} ${STATUS[k][1]}`).join(', '))}">${order.filter(k => n(k)).map(k => `<span class="${STATUS[k][0]}" style="flex:${n(k)}" data-tip="${n(k)} ${esc(STATUS[k][1])}"></span>`).join('')}</div>
-   ${ans.sources.length ? `<details><summary>${ans.sources.length} web sources${redirects ? ` – ${redirects} link through a search tool's redirect and may stop working` : ''}</summary><ol class="small srcs">${ans.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ' <span class="badge src" data-tip="The link goes through a search tool\'s redirect, not to the page itself; it may stop working">redirect</span>' : ''}</li>`).join('')}</ol></details>` : ''}
+  const vs = promises.map(p => p.verdicts[ans.id]).filter(Boolean);
+  const n = k => vs.filter(v => v.status === k).length;
+  const web = vs.filter(v => isWeb(v.evidence)).length;
+  return `<p class="small">${esc(ans.model)} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.cost != null ? ` (cost $${ans.usage.cost.toFixed(2)})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.</p>
+   <div class="adds">${ORDER.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>verdicts use web sources</span></div></div>
+   ${vbar(vs)}${srcList(ans)}
    ${ans.warnings.length ? `<details><summary>${ans.warnings.length} import warnings</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
+}
+// two AI answers for a party: how often they agree, and a table of verdict A against verdict B
+function comparePromises(A, B, promises) {
+  const both = promises.filter(p => p.verdicts[A.id] && p.verdicts[B.id]);
+  const sa = p => p.verdicts[A.id].status, sb = p => p.verdicts[B.id].status;
+  const same = both.filter(p => sa(p) === sb(p)).length;
+  const near = both.filter(p => sa(p) !== sb(p) && STATUS[sa(p)]?.[0] === STATUS[sb(p)]?.[0]).length;
+  const rowsK = ORDER.filter(k => both.some(p => sa(p) === k)), colsK = ORDER.filter(k => both.some(p => sb(p) === k));
+  const pc = x => both.length ? Math.round(x / both.length * 100) + '%' : '–';
+  return `<p class="small">Two AI answers side by side. When they agree it is not proof; where they differ, choose "Where the AIs disagree" in the verdict filter above the list to read both reasons.</p>
+   <div class="adds"><div><b>${both.length}</b><span>promises judged by both</span></div><div><b>${same} <small>${pc(same)}</small></b><span>same verdict</span></div>
+    <div><b>${near}</b><span>close (e.g. partly kept vs in progress)</span></div><div><b>${both.length - same - near}</b><span>clearly different</span></div></div>
+   <div class="cmp"><div>${AB('a')} <b>${esc(aiName(A))}</b>${vbar(promises.map(p => p.verdicts[A.id]).filter(Boolean))}</div><div>${AB('b')} <b>${esc(aiName(B))}</b>${vbar(promises.map(p => p.verdicts[B.id]).filter(Boolean))}</div></div>
+   ${both.length ? `<h4>Verdict of ${AB('a')} (rows) against ${AB('b')} (columns)</h4><div class="scroll"><table class="cmpt matrix"><thead><tr><th></th>${colsK.map(k => `<th>${stat(STATUS[k])}</th>`).join('')}</tr></thead><tbody>
+     ${rowsK.map(r => `<tr><th>${stat(STATUS[r])}</th>${colsK.map(c => { const n = both.filter(p => sa(p) === r && sb(p) === c).length; return `<td class="num${r === c ? ' same' : n ? ' off' : ''}">${n || ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+     <p class="small">The diagonal is where both gave the same verdict.</p>` : ''}
+   ${siteDiff(A, B)}`;
 }
 const evid = h => `<div class="evid"><div class="meta"><span>${esc(h.date)}</span><b>${esc(h.speaker)}</b><span>${sw(h.faction)}${esc(h.faction || '')}</span><span data-tip="Similarity of meaning, 0–1 (local model)">${h.score.toFixed(2)}</span>${h.bill ? `<a href="#bills/${encodeURIComponent(h.bill)}">${esc(h.bill)}</a>` : `<span>${esc((h.agenda || '').slice(0, 70))}</span>`}</div><p>“${esc(h.passage)}”</p></div>`;
 
@@ -692,21 +927,23 @@ db     → data/saeima.db (SQLite + full-text index)</pre>
     <p class="small">Data: <a href="https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/">saeima.lv sittings</a>, transcripts, <a href="https://titania.saeima.lv/LIVS15/saeimalivs2_dk.nsf/DK?ReadForm&calendar=1">Titania votes</a>, deputy lists and profiles. Built ${esc(M.built)}.</p></div>
   </div>
   <div class="card" style="margin-top:16px" id="upd"><h3>Update the data</h3><p class="muted">Loading…</p></div>
-  <div class="card" style="margin-top:16px" id="llmimp"><h3>AI context imported from LLM answers</h3><p class="muted">Loading…</p></div>
+  <div class="card" style="margin-top:16px" id="llmimp"><h3>AI answers</h3><p class="muted">Loading…</p></div>
   <div class="grid3" style="margin-top:16px">${CAVEATS.map(([h, t]) => `<div class="card"><h3>${esc(h)}</h3><p style="margin:6px 0 0">${t}</p></div>`).join('')}</div>`;
   updateCard();
   llmImports().catch(() => {});  // only fails when the user has moved on
 }
 async function llmImports() {
-  const rows = await api('enrichments').catch(e => { if (e instanceof Stale) throw e; return []; });
+  const [rows, cl] = await Promise.all([api('enrichments'), api('claude')].map(p => p.catch(e => { if (e instanceof Stale) throw e; return null; })));
   const el = $('#llmimp'); if (!el) return;
-  el.innerHTML = `<h3>AI context imported from LLM answers</h3>
-   <p class="small">Export a bill (Bills tab) or a party's promises (Promises tab) as a file, give it to a chat LLM with web search, and import its JSON answer there. Imports are checked for format, ids, verbatim quotes and sources before they are kept in <code>data/enrichments/</code>; they are shown as AI-written and never replace the Saeima's data or the hand labels. The newest import for a bill or party is shown.</p>
-   ${rows.length ? `<div class="scroll"><table><thead><tr><th>Imported</th><th>What</th><th>Model</th><th>File</th><th class="num">Warnings</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc((r.imported || '').slice(0, 16).replace('T', ' '))}</td>
-     <td>${r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">promises ${esc(r.party)}, ${ord(r.term)}</a>`}</td><td>${esc(r.model)}</td><td class="small">${esc(r.file)}</td><td class="num">${r.warnings}</td>
-     <td><button class="chip" data-del="${esc(r.path)}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small">Nothing imported yet.</p>'}`;
+  el.innerHTML = `<h3>AI answers</h3>
+   <p class="small">Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app sends the export to the Claude API and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.</p>
+   <p class="small"><b>Claude API:</b> ${cl?.configured ? `ready (${esc(cl.via)}), using ${esc(cl.model)}.` : 'not set up.'}</p>${cl && !cl.configured ? `<details><summary>How to set up Ask Claude</summary>${CLAUDE_SETUP}</details>` : ''}
+   ${rows?.length ? `<div class="scroll"><table><thead><tr><th>Added</th><th>What</th><th>Model</th><th>How</th><th class="num">Cost</th><th class="num">Warnings</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc((r.imported || '').slice(0, 16).replace('T', ' '))}</td>
+     <td>${r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">promises ${esc(r.party)}, ${ord(r.term)}</a>`}</td><td>${esc(r.model)}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
+     <td class="num">${r.cost != null ? '$' + r.cost.toFixed(2) : '–'}</td><td class="num">${r.warnings}</td>
+     <td><button class="chip" data-del="${esc(r.path)}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small">No AI answers yet.</p>'}`;
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm('Delete this imported AI context? This cannot be undone.')) return;
+    if (!confirm('Delete this AI answer? This cannot be undone.')) return;
     await fetch('/api/enrichments?path=' + encodeURIComponent(b.dataset.del), {method: 'DELETE', headers: {'X-SaeimaRead': '1'}});
     llmImports().catch(() => {});
   });
@@ -757,7 +994,7 @@ const CAVEATS = [
   ['Bills', 'Speeches are linked to bill numbers by matching each agenda item of a sitting to the Titania agenda of that day. The explanatory memo is taken from the bill\'s first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported.'],
   ['Promise tracker', 'Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party\'s own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.'],
   ['Search by meaning', 'Every debate speech is cut into ~60-word passages and embedded with <i>paraphrase-multilingual-MiniLM-L12-v2</i> (Apache-2.0), run on this computer with ONNX. It knows Latvian less well than English and misses rare terms; use word search for names and exact phrases.'],
-  ['AI context', 'Imported LLM answers are checked for format, known speech ids and bill numbers, quotes that appear word for word, and a source for every judged claim. They are not checked for truth: open the sources. Exports put the official memo first and ask the model to cite everything and use the same standard for every party.'],
+  ['AI context', 'Imported LLM answers are checked for format, known speech ids and bill numbers, quotes that appear word for word, and a source for every judged claim. They are not checked for truth: open the sources. Exports put the official memo first and ask the model to cite everything and use the same standard for every party. When several AIs answered, compare them: agreement is no proof, but disagreement shows where to look closer.'],
   ['Audio', 'Voice intensity exists only for sittings pinned with audio (10 December). It is approximate: no per-speech timestamps.'],
 ];
 }
