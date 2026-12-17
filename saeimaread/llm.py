@@ -40,6 +40,9 @@ SOURCE_RULES = """\
 5. A speech is cited as "SPEECH:<id>" using the ids below. Quotes must be copied exactly from the speech text.
 6. Use neutral language and the same standard for every party and person. Separate facts from claims.
 7. Write in English. Keep Latvian names, party names and law titles as they are.
+8. Put citations only in the "sources" lists of the JSON, never inside the text: no [1], no links, no URLs in
+   any "text", "event", "claim" or "explanation". Give each source's final address (the page itself), not a
+   redirect from a search tool such as vertexaisearch.cloud.google.com or google.com/url.
 """
 
 
@@ -186,6 +189,61 @@ class ImportError_(ValueError):
     pass
 
 
+# citations some chat models put inside the text: [[1](https://…)], [1](…), 【1†source】, [cite: 1], bare URLs
+INLINE_CITES = [
+    re.compile(r"\s*\[\[\d+\]\([^)\s]*\)\]"),
+    re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]\([^)\s]*\)"),
+    re.compile(r"\s*【[^】]*】"),
+    re.compile(r"\s*\[cite[^\]]*\]", re.I),
+    re.compile(r"\s*\[\d+(?:\s*[,–-]\s*\d+)*\](?!\()"),
+    re.compile(r"\s*\(?https?://[^\s)\]]+\)?"),
+]
+MD_LINK = re.compile(r"\[([^\]]+)\]\(https?://[^)\s]+\)")
+REDIRECT = re.compile(r"^https?://(?:[\w-]+\.)*(?:vertexaisearch\.cloud\.google\.com|google\.[a-z.]+/url|bing\.com/ck|t\.co)/", re.I)
+
+
+def clean_text(text: str) -> tuple[str, int]:
+    """Text without inline citations and links (the answer cites through its sources lists); and how many went."""
+    n = 0
+    text = str(text or "")
+    for i, rx in enumerate(INLINE_CITES):
+        if i == 2:  # numbered citation links first, then ordinary links keep their words
+            text, k = MD_LINK.subn(r"\1", text)
+            n += k
+        text, k = rx.subn("", text)
+        n += k
+    text = re.sub(r"\s+([.,;:!?])", r"\1", re.sub(r"[ \t]{2,}", " ", text)).strip()
+    return text, n
+
+
+TEXT_KEYS = ("text", "event", "claim", "explanation")
+
+
+def clean_answer(data: dict) -> int:
+    """Clean every text field in place (idempotent, so stored answers are cleaned when read as well);
+    mark sources whose link is a search tool's redirect. Returns how many inline citations were removed."""
+    removed = 0
+
+    def walk(o):
+        nonlocal removed
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in TEXT_KEYS and isinstance(v, str):
+                    o[k], n = clean_text(v)
+                    removed += n
+                else:
+                    walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk({k: v for k, v in data.items() if k != "sources"})
+    for s in data.get("sources") or []:
+        if isinstance(s, dict):
+            s["redirect"] = bool(REDIRECT.match(str(s.get("url") or "")))
+    return removed
+
+
 def _norm(s: str) -> str:
     s = s.replace("“", '"').replace("”", '"').replace("„", '"').replace("’", "'").replace("–", "-").replace("—", "-")
     return re.sub(r"\s+", " ", s).strip().lower()
@@ -251,6 +309,12 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
         raise ImportError_('"term" must be a number') from None
     data["term"] = term
     src = _check_sources(data, warnings)
+    removed = clean_answer(data)
+    if removed:
+        warnings.append(f"removed {removed} citation links written inside the text (sources are cited through the sources lists)")
+    redirects = sum(1 for x in data["sources"] if x.get("redirect"))
+    if redirects:
+        warnings.append(f"{redirects} sources link to a search tool's redirect, not the page itself: they may stop working")
     if kind == "bill":
         bill = str(data.get("bill") or "")
         if not con.execute("SELECT 1 FROM bills WHERE term=? AND bill=?", (term, bill)).fetchone():
@@ -353,7 +417,11 @@ def store(data: dict, warnings: list[str], filename: str) -> Path:
 def latest(kind: str, key: str) -> dict | None:
     d = STORE / kind / key
     files = sorted(d.glob("*.json")) if d.is_dir() else []
-    return json.loads(files[-1].read_text(encoding="utf-8")) if files else None
+    if not files:
+        return None
+    data = json.loads(files[-1].read_text(encoding="utf-8"))
+    clean_answer(data)  # answers imported before the cleaning existed
+    return data
 
 
 def listing() -> list[dict]:

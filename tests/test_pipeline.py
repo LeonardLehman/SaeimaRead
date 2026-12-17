@@ -235,5 +235,23 @@ class BugFixes(unittest.TestCase):
                 Index(Path(d))
 
 
+
+class AnswerCleaning(unittest.TestCase):
+    def test_inline_citations_are_removed(self):
+        from saeimaread.llm import clean_text
+        gemini = ("Bill 19/Lp15 amends the law[[1](https://www.google.com/url?sa=E&q=https%3A%2F%2Fvertexaisearch."
+                  "cloud.google.com%2Fx)][[2](https://www.google.com/url?q=y)]. It applies from 2025[3].")
+        self.assertEqual(clean_text(gemini), ("Bill 19/Lp15 amends the law. It applies from 2025.", 3))
+        self.assertEqual(clean_text("See [the law](https://likumi.lv/x) 【4†source】 now [cite: 2].")[0], "See the law now.")
+        self.assertEqual(clean_text("Article 11(1) and 2023/2405 stay.")[0], "Article 11(1) and 2023/2405 stay.")
+
+    def test_redirect_sources_are_flagged(self):
+        from saeimaread.llm import clean_answer
+        d = {"summary": {"text": "x"}, "sources": [{"id": "S1", "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AB"},
+                                                  {"id": "S2", "url": "https://likumi.lv/ta/id/1"}]}
+        clean_answer(d)
+        self.assertEqual([s["redirect"] for s in d["sources"]], [True, False])
+
+
 if __name__ == "__main__":
     unittest.main()

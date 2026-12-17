@@ -390,13 +390,17 @@ const aiBadge = a => `<span class="badge ai" data-tip="Written by an AI model fr
 // a citation: S1 → link, OFFICIAL:memo → label, SPEECH:id → the speaker
 function cite(refs, a, speeches = {}) {
   const src = Object.fromEntries((a.sources || []).map(s => [s.id, s]));
-  return (refs || []).map(r => {
-    if (src[r]) return `<a class="cite" href="${esc(src[r].url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(`${src[r].publisher || ''} ${src[r].date || ''}<br>${src[r].title || ''}`)}">${esc(src[r].publisher || r)}</a>`;
+  refs = [...new Set(refs || [])];
+  // two speeches by one deputy would show the same name twice
+  const seen = new Set();
+  refs = refs.filter(r => { const k = r.startsWith('SPEECH:') ? speeches[r.slice(7)] || r : r; if (seen.has(k)) return false; seen.add(k); return true; });
+  return refs.slice(0, 4).map(r => {
+    if (src[r]) { const pub = src[r].publisher || r; return `<a class="cite" href="${esc(src[r].url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(`${src[r].publisher || ''} ${src[r].date || ''}<br>${src[r].title || ''}${src[r].redirect ? '<br><i>Link via a search tool\'s redirect: may stop working</i>' : ''}`)}">${esc(pub.length > 24 ? pub.slice(0, 22) + '…' : pub)}</a>`; }
     if (r.startsWith('OFFICIAL:')) return `<span class="cite off">${esc({memo: 'memo', titania: 'Titania', likumi: 'likumi.lv', programme: 'programme'}[r.slice(9)] || r)}</span>`;
     if (r.startsWith('SPEECH:')) return `<span class="cite">${esc(speeches[r.slice(7)] || 'speech')}</span>`;
     if (r.startsWith('BILL:')) return `<a class="cite" href="#bills/${encodeURIComponent(r.slice(5))}">${esc(r.slice(5))}</a>`;
     return '';
-  }).join('');
+  }).join('') + (refs.length > 4 ? `<span class="cite" data-tip="${esc(refs.slice(4).map(r => src[r]?.publisher || speeches[r.slice(7)] || r).join('<br>'))}">+${refs.length - 4}</span>` : '');
 }
 const exportLink = (href, label = 'Export for an LLM') => `<a class="chip" href="${esc(href)}" download data-tip="A Markdown file with instructions, the official context and the speeches. Give it to a chat LLM with web search (Claude, ChatGPT, Gemini), then import its JSON answer here.">⤓ ${label}</a>`;
 const importBtn = id => `<label class="chip" data-tip="Import the JSON answer an LLM gave for an exported file"><input type="file" id="${id}" accept=".json,.txt,.md" hidden>⤒ Import LLM answer</label>`;
@@ -454,11 +458,10 @@ async function billView(bill) {
    <div class="row">${exportLink(`/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}`)}${importBtn('bimp')}<span id="blinks" class="small"></span></div></div>
   <div class="grid">
    <div class="card"><h3>Official context</h3><div id="bctx"><p class="muted">Fetching the Titania page and the explanatory memo…</p></div></div>
-   <div class="card"><h3>AI context ${a ? aiBadge(a) : ''}</h3>${a ? llmBill(a, who) : `<p class="small">None yet. Export this bill for an LLM: the file asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Then import its JSON answer.</p>`}</div>
-  </div>
-  <div style="margin-top:16px">
    <div class="card"><h3>Who argued what</h3><p class="small">Debate speeches per party; blue = called to vote for, red = against (automatic rules or hand labels).</p>
     ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${sw(f)}${esc(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || '<p class="small">No debate speeches.</p>'}</div>
+  </div>
+  <div class="card ai" style="margin-top:16px"><h3>AI context ${a ? aiBadge(a) : ''}</h3>${a ? llmBill(a, who, d.speeches.length) : `<p class="small">None yet. Export this bill for an LLM: the file asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Then import its JSON answer.</p>`}
    <div class="card" style="margin-top:16px"><h3>Votes</h3>${d.votes.length ? voteTable(d.votes)
       : `<p class="small">${b.term === 15 ? 'No recorded vote is linked to these speeches.' : 'Per-deputy votes are loaded for the 15th Saeima only.'} Results per sitting: ${b.events.map(e => `${esc(e.date)} ${esc(e.result)}`).join('; ') || '–'}</p>`}</div>
   </div>
@@ -496,15 +499,40 @@ function voteTable(votes) {
     ${votes.map(v => `<tr><td style="min-width:260px"><span class="small">${esc(v.time.slice(0, 16).replace('T', ' '))}</span><br>${esc(v.motive.length > 110 ? v.motive.slice(0, 110) + '…' : v.motive)}</td><td class="num">${v.par}–${v.pret}–${v.atturas}</td>
       ${parties.map(p => cell(v.by_faction.find(f => f.faction === p))).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
-function llmBill(a, who) {
-  const list = (h, xs) => xs?.length ? `<h4>${h}</h4><ul>${xs.map(x => `<li>${esc(x.text)} ${cite(x.sources, a, who)}</li>`).join('')}</ul>` : '';
+// AI context: every point says whether it only restates the Saeima's records or brings something from the web
+const isWeb = refs => (refs || []).some(r => /^S\d+$/.test(r));
+const origin = refs => isWeb(refs) ? '<span class="orig web" data-tip="Uses web sources: new information from outside the Saeima\'s records">web</span>'
+  : (refs || []).length ? '<span class="orig rec" data-tip="Only from the Saeima\'s own records: the memo, Titania, the speeches">records</span>'
+  : '<span class="orig none" data-tip="The answer gives no source for this">no source</span>';
+function llmBill(a, who, nSpeeches) {
+  const point = x => `<li>${esc(x.text)} ${origin(x.sources)}${cite(x.sources, a, who)}</li>`;
+  const points = [a.summary, ...(a.what_changes || []), ...(a.who_is_affected || []), ...(a.background || []), ...(a.timeline || []), a.outcome].filter(Boolean);
+  const web = points.filter(x => isWeb(x.sources)).length;
+  const claims = (a.speeches || []).flatMap(sp => (sp.claims || []).map(c => ({...c, speech: sp.id})));
+  const vc = k => claims.filter(c => c.verdict === k).length;
+  const redirects = (a.sources || []).filter(x => x.redirect).length;
   const args = side => (a.arguments || []).filter(x => x.side === side);
-  return `${a.summary ? `<p>${esc(a.summary.text)} ${cite(a.summary.sources, a, who)}</p>` : ''}
-   ${list('What changes', a.what_changes)}${list('Who is affected', a.who_is_affected)}${list('Background', a.background)}
-   ${a.arguments?.length ? `<h4>Arguments</h4><div class="args">${['for', 'against', 'other'].map(side => args(side).length ? `<div><b>${side === 'for' ? 'For' : side === 'against' ? 'Against' : 'Other'}</b><ul>${args(side).map(x => `<li>${esc(x.text)} <span class="small">${x.parties.map(p => sw(p) + esc(p)).join(' ')}</span></li>`).join('')}</ul></div>` : '').join('')}</div>` : ''}
-   ${a.timeline?.length ? `<h4>Timeline</h4><ul>${a.timeline.map(t => `<li><b>${esc(t.date)}</b> ${esc(t.event)} ${cite(t.sources, a, who)}</li>`).join('')}</ul>` : ''}
-   ${a.outcome ? `<h4>Outcome</h4><p>${esc(a.outcome.text)} ${cite(a.outcome.sources, a, who)}</p>` : ''}
-   ${a.sources?.length ? `<details><summary>${a.sources.length} web sources</summary><ol class="small">${a.sources.map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a> – ${esc(s.publisher || '')} ${esc(s.date || '')} <span class="badge src">${esc(s.type)}</span></li>`).join('')}</ol></details>` : ''}
+  const timeline = a.timeline || [];
+  const tl = t => `<li><b>${esc(t.date)}</b> ${esc(t.event)} ${origin(t.sources)}${cite(t.sources, a, who)}</li>`;
+  return `<p class="small">${esc(a.model)} read the exported file (the explanatory memo, the Titania page and ${nSpeeches} speeches) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.</p>
+   <div class="adds">
+    <div><b>${web}</b><span>of ${points.length} points use web sources</span></div>
+    <div><b>${claims.length}</b><span>claims from the debate checked${claims.length ? `: ${[['supported', vc('supported')], ['disputed', vc('disputed')], ['false', vc('false')], ['unverifiable', vc('unverifiable')]].filter(x => x[1]).map(x => `${x[1]} ${x[0]}`).join(', ')}` : ''}</span></div>
+    <div><b>${(a.arguments || []).length}</b><span>arguments, grouped by side and party</span></div>
+    <div><b>${timeline.length}</b><span>timeline events, also before and after the Saeima</span></div>
+   </div>
+   <div class="ai-grid">
+    <div>${a.summary ? `<h4>In short</h4><p>${esc(a.summary.text)} ${origin(a.summary.sources)}${cite(a.summary.sources, a, who)}</p>` : ''}
+     ${a.what_changes?.length ? `<h4>What changes</h4><ul>${a.what_changes.map(point).join('')}</ul>` : ''}
+     ${a.who_is_affected?.length ? `<h4>Who is affected</h4><ul>${a.who_is_affected.map(point).join('')}</ul>` : ''}</div>
+    <div>${a.background?.length ? `<h4>Outside the Saeima</h4><ul>${a.background.map(point).join('')}</ul>` : ''}
+     ${timeline.length ? `<h4>Timeline</h4><ul class="tl">${timeline.slice(0, 6).map(tl).join('')}</ul>${timeline.length > 6 ? `<details><summary>${timeline.length - 6} more events</summary><ul class="tl">${timeline.slice(6).map(tl).join('')}</ul></details>` : ''}` : ''}
+     ${a.outcome ? `<h4>Outcome so far</h4><p>${esc(a.outcome.text)} ${origin(a.outcome.sources)}${cite(a.outcome.sources, a, who)}</p>` : ''}</div>
+   </div>
+   ${a.arguments?.length ? `<h4>Arguments in the debate</h4><div class="args">${[['for', 'For'], ['against', 'Against'], ['other', 'Other']].map(([side, label]) => args(side).length ? `<div class="side ${side}"><b>${label}</b><ul>${args(side).map(x => `<li>${esc(x.text)}<div class="small">${x.parties.map(p => sw(p) + esc(p)).join(' ')}${x.speeches.length ? ` · ${x.speeches.length} speech${x.speeches.length > 1 ? 'es' : ''}` : ''}</div></li>`).join('')}</ul></div>` : '').join('')}</div>` : ''}
+   ${claims.length ? `<h4>Fact-checks of claims made in the debate</h4><div class="scroll"><table class="facts"><thead><tr><th>Verdict</th><th>Claim</th><th>Said by</th><th>Why</th></tr></thead><tbody>
+     ${claims.map(c => `<tr><td>${stat(VERDICT[c.verdict] || VERDICT.unverifiable)}</td><td>${esc(c.claim)}</td><td class="small">${esc(who[c.speech] || '')}</td><td class="small">${esc(c.explanation)} ${cite(c.sources, a, who)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+   ${a.sources?.length ? `<details><summary>${a.sources.length} web sources${redirects ? ` – ${redirects} link through a search tool's redirect and may stop working` : ''}</summary><ol class="small srcs">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ' <span class="badge src" data-tip="The link goes through a search tool\'s redirect, not to the page itself; it may stop working">redirect</span>' : ''}</li>`).join('')}</ol></details>` : ''}
    ${a._warnings?.length ? `<details><summary>${a._warnings.length} import warnings</summary><ul class="small">${a._warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
 }
 function wireFullText(root) {
