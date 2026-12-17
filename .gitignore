@@ -7,9 +7,17 @@ __pycache__/
 data/raw/
 data/processed/
 data/*.db
+data/*.db.new
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+data/index/agendas.json
+data/index/promises.json
+data/embeddings/
+data/models/
+
+# AI context imported from LLM answers: your own, and not checked for truth
+data/enrichments/
 
 # local Claude Code settings
 .claude/settings.local.json

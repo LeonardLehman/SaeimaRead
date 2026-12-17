@@ -1,4 +1,4 @@
-"""Run the whole pipeline: crawl -> parse -> label -> audio -> db.
+"""Run the whole pipeline: crawl -> context -> parse -> label -> audio -> db -> embed -> promises.
 
 Usage:  python -m saeimaread.update [--terms 15 14] [--audio]
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import audio, crawl, db, label, parse
+from . import audio, context, crawl, db, embed, label, parse, promises
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -18,9 +18,13 @@ def main(argv: list[str] | None = None) -> None:
     steps = [
         ("crawl", lambda: crawl.main(["--terms", *args.terms] + (["--audio"] if args.audio else []))),
         ("parse", lambda: parse.main([])),
+        # programmes, agendas (bill numbers), and the 15th Saeima's bill pages and memos
+        ("context", lambda: context.main(["--terms", *args.terms] + (["--bills"] if "15" in args.terms else []))),
         ("label", label.main),
         ("audio", audio.main),
         ("db", db.build),
+        ("embed", embed.build),  # only new or changed speeches are embedded
+        ("promises", promises.main),
     ]
     for name, fn in steps:
         print(f"== {name}", flush=True)

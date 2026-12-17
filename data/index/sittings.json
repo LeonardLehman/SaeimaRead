@@ -13117,6 +13117,23 @@
    ],
    "audio": true,
    "annotations": "data/annotations/2026-12-10.json"
+  },
+  {
+   "term": 15,
+   "sitting_page": "https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/saeimas-2026-gada-10-decembra-karteja-sede/",
+   "sitting_title": "2026. gada 10. decembra Saeimas kārtējā sēde",
+   "agenda_nr": "b80169a4-0e5d-4dc8-8449-8e899ae7c08e",
+   "kind": "continuation",
+   "transcript": "https://www.saeima.lv/lv/neredigeta-stenogramma/2026-12-17-085941/",
+   "source": "unedited",
+   "date": "2026-12-17",
+   "title": "15. Saeimas 2026. gada 17. decembra (10. decembra sēdes turpinājuma) stenogrammas audio ieraksti un nerediģētais teksts",
+   "updated": "2026-12-17T08:52:02Z",
+   "path": "data/raw/transcripts/15/2026-12-17-085941.json",
+   "id": "15-2026-12-17-con-u",
+   "votes_dir": "data/raw/votes/15/b80169a4-0e5d-4dc8-8449-8e899ae7c08e",
+   "vote_records": 45,
+   "alternatives": []
   }
  ],
  "failed": []

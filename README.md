@@ -10,9 +10,16 @@ On Windows, with Docker Desktop running, double-click `launch.cmd` (or run it fr
 
 ```
 launch.cmd            start the app and open http://localhost:8731
-launch.cmd --update   fetch new sittings and rebuild the database, then start
+launch.cmd --update   fetch new sittings for every term and rebuild the database, then start
 launch.cmd --stop     stop the app
 ```
+
+The launcher window stays open with the app's log for as long as the app runs; press
+Ctrl+C there to stop it.
+
+To get the newest sittings while the app runs, use **Methods → Update the data → Fetch the
+newest sittings**. It crawls the current term, rebuilds the database and swaps it in; reload
+the page when it says so. The app listens on this computer only (127.0.0.1).
 
 The database is not in the repository. On the first start the launcher builds it
 by crawling saeima.lv politely: four terms take over an hour; later updates reuse the
@@ -22,7 +29,7 @@ Elsewhere, the same with Docker Compose:
 
 ```
 docker compose run --rm update     # build or refresh data/saeima.db
-docker compose up -d --build       # serve it at http://localhost:8731
+docker compose up --build          # serve it at http://localhost:8731 (Ctrl+C stops it)
 ```
 
 Port 8731 is set in `docker-compose.yml` (`ports`) and the `PORT` variable in the `Dockerfile`.
@@ -36,27 +43,58 @@ Port 8731 is set in `docker-compose.yml` (`ports`) and the `PORT` variable in th
 | Topics | per topic: words by party, which side parties argued, over time, top members, agenda items |
 | Members | newly elected first; sortable; names match without diacritics; per member: age, years in the Saeima, words per year in the Saeima, topics, activity, positions, votes cast, loyalty to party, closest voters in other parties, distinctive words, earlier terms, every speech with its key quote highlighted |
 | Seat map | the real seating plan (saeima.lv seat chart) with each seat labelled "A. Surname"; find a seat by name; colour by party, new vs returning, words, words per year, age, years in the Saeima, heat, loyalty |
-| Search speeches | full-text search across all terms with term/party/topic filters; key quotes highlighted |
+| Bills | every debated bill and draft decision with its Titania number; per bill: stages and results, the explanatory memo (anotācija), who argued what, how each party voted, every speech, and AI context imported from an LLM |
+| Promises | each party's election programme (2018, 2022, 2026) cut into promises; the closest passages from the party's own deputies and from others, found by meaning; related bills and the party's vote; AI verdicts (kept, broken…) with sources once imported |
+| Search speeches | **Words**: full-text search across all terms; **Meaning**: passages close in meaning, found by a local language model; term/party/topic filters; key quotes highlighted |
 | Sessions | every downloaded sitting: transcript type, counts, votes linked, label source, failures |
-| Methods | how labels are made, accuracy of the automatic labels against hand labels, caveats |
+| Methods | how labels are made, accuracy of the automatic labels against hand labels, caveats; **Update the data** button; imported AI context (list, delete) |
+
+## Adding context with an LLM (round trip)
+
+1. On a bill (Bills tab) or a party (Promises tab), click **Export for an LLM**. You get one Markdown
+   file: instructions, the official context first (the bill's explanatory memo and Titania status, or the
+   election programme), the speeches or evidence, and the exact JSON format to answer in.
+2. Give the file to any chat LLM with web search (Claude, ChatGPT, Gemini). The instructions tell it to
+   summarise from the official memo first, search the web only for what happened outside the Saeima,
+   prefer official sources and public media, cite every statement, never invent URLs, quote speeches
+   word for word and judge every party by the same standard.
+3. Save its answer and click **Import LLM answer**. The import accepts the bare JSON or a reply with a
+   JSON block, and checks it: the format, every speech id and bill number, quotes that must appear word for
+   word, a source for every judged claim, valid URLs. Problems are dropped or downgraded and listed as
+   warnings. Imports are stored in `data/enrichments/` (kept out of git), shown as AI-written next to the
+   Saeima's data, never replace it, and can be deleted in Methods.
+
+## Meaning search and the promise tracker
+
+Every debate speech is cut into ~60-word passages and embedded with
+`paraphrase-multilingual-MiniLM-L12-v2` (Apache-2.0, 50+ languages including Latvian), run on the CPU
+with ONNX through `fastembed`. Nothing leaves the computer. The model (~220 MB) is downloaded to
+`data/models/` on the first run, and embedding the whole archive (~180,000 passages) takes about an hour;
+later updates embed only new speeches. Promises are programme sentences that commit to something
+(“samazināsim…”, “ieviest…”, targets). The evidence is what deputies *said*; whether a promise was *kept*
+is left to the LLM round trip, which has to cite sources.
 
 ## Pipeline (without Docker)
 
 ```
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
-.venv/Scripts/python -m saeimaread.update            # crawl -> parse -> label -> audio -> db
+.venv/Scripts/python -m saeimaread.update            # crawl -> parse -> context -> label -> audio -> db -> embed -> promises
 .venv/Scripts/python -m uvicorn app.server:app --port 8731
 ```
 
 | Module | Does |
 |---|---|
 | `crawl` | 15th Saeima sitting pages (edited or unedited transcript, Titania agenda + per-deputy votes); 12th–14th Saeima transcript lists; deputy lists and profiles (terms served with dates → new/returning, years in the Saeima); seating chart; birth years (CVK 2026 candidate data, Wikidata for earlier members) |
+| `context` | CVK election programmes (2018, 2022, 2026); every sitting's Titania agenda (bill numbers); the 15th Saeima's bill pages and explanatory memos (older terms: fetched when a bill is opened) |
 | `parse` | speaker turns from both transcript formats, chair separated, agenda items, vote results in the text, faction on the day |
 | `label` | topic / role / position / heat / key quote by keyword and phrase rules, or hand/Claude labels where present; links each speech to the vote it argued about |
 | `analyze` | optional: label a sitting with Claude (`--sitting ID`, needs `ant auth login` or `ANTHROPIC_API_KEY`) |
 | `audio` | voice intensity for sittings pinned with `"audio": true` in `sittings.json` |
-| `db` | `data/saeima.db`: SQLite with an FTS5 index, word counts for trends, voting statistics |
+| `db` | `data/saeima.db`: SQLite with an FTS5 index, word counts for trends, voting statistics, bills and the speeches about each |
+| `embed` | passage vectors for the meaning search (`data/embeddings/`), incremental |
+| `promises` | promises from the programmes, with debate evidence and related bills (`data/index/promises.json`) |
+| `llm` | the export files and the import checks for the LLM round trip |
 
 `sittings.json` pins per-sitting settings. 10 December 2026 stays on the unedited transcript
 (timestamps for the audio) and uses the hand labels in `data/annotations/`.
@@ -72,4 +110,6 @@ python -m venv .venv
 See the Methods tab. In short: the automatic labels are approximate (accuracy shown in the
 app); per-deputy votes are loaded for the 15th Saeima only; the seating plan exists only for
 the current chamber; birth years before 2026 come from Wikidata and are missing for some
-former deputies; two different people with exactly the same name would be merged.
+former deputies; two different people with exactly the same name would be merged; the CVK archive has
+no programmes for 2014, so the promise tracker starts with the 13th Saeima; meaning search is weaker on
+rare terms and names than word search; imported AI context is checked for format and quotes, not truth.

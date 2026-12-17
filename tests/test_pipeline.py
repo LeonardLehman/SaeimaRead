@@ -95,5 +95,101 @@ class Fold(unittest.TestCase):
         self.assertEqual(parse.fold("Ļubova Švecova"), "lubova svecova")
 
 
+
+class Bills(unittest.TestCase):
+    def test_agenda_title_matches_bill(self):
+        from saeimaread.context import match_bill
+        items = [{"title": "Grozījumi “Air Baltic Corporation AS” finanšu stabilizācijas pasākumu likumā", "bill": "22/Lp15"},
+                 {"title": "Grozījumi likumā “Par policiju”", "bill": "6/Lp15"}]
+        self.assertEqual(match_bill('Grozījumi "Air Baltic Corporation AS" finanšu stabilizācijas pasākumu likumā', items), "22/Lp15")
+        self.assertEqual(match_bill("Par likumprojekta “Grozījumi likumā “Par policiju”” nodošanu komisijām", items), "6/Lp15")
+        self.assertIsNone(match_bill("Deputātu jautājumi", items))
+
+    def test_agenda_items_with_quotes_inside(self):
+        from saeimaread.context import parse_agenda
+        h = ('drawDKP_Pr("6","3","Grozījumi Dzelzceļa likumā","12/Lp15","12","2DC79C15B231AA11C2258EC2003AE4AC","Deput&#257;ti A","Komisija(atbildīgā)","par 63 <b>Nod. kom.</b>","1");\n'
+             'drawDKP_Pr("X","Y","Ministram "Par graudu tranzītu"","1/P15","17","558AD038832D0973C2258EC2003AE4B7","Deputāti","","","");')
+        items = parse_agenda(h)
+        self.assertEqual([i["bill"] for i in items], ["12/Lp15", "1/P15"])
+        self.assertEqual(items[0]["result"], "par 63 Nod. kom.")
+        self.assertEqual(items[0]["committee"], "Komisija")
+
+    def test_memo_starts_at_its_heading(self):
+        from saeimaread.context import memo_part
+        text = "Pielikumā: anotācija uz 6 lpp.\nLikumprojekts\nGrozījumi …\n1. pants.\nANOTĀCIJA\n1. Kādēļ likums ir vajadzīgs?"
+        part, found = memo_part(text)
+        self.assertTrue(found)
+        self.assertTrue(part.startswith("ANOTĀCIJA"))
+
+
+class Promises(unittest.TestCase):
+    def test_commitments(self):
+        from saeimaread.promises import is_promise
+        for p in ("Turpināsim samazināt darbaspēka nodokļus.", "pieņemt ģimenes stiprināšanas likumu;",
+                  "Ministriju apvienošana, 13 ministriju vietā 8 spēcīgas ministrijas.", "Lielās ostas – pilnīgā valsts kontrolē."):
+            self.assertTrue(is_promise(p), p)
+        for p in ("Augoša Latvija", "Mūsu mērķi 14. Saeimai:", "DROŠA LATVIJA DROŠĀ EIROPĀ"):
+            self.assertFalse(is_promise(p), p)
+
+    def test_bullets_with_several_promises_split(self):
+        from saeimaread.promises import extract
+        prog = [{"term": 14, "year": 2022, "code": "NA", "list": "NA", "url": "u",
+                 "text": "• Stiprināsim mūsu valsts austrumu robežu. Iestāsimies par Latgales vides saglabāšanu. Veicināsim Latgales sociālekonomisko izaugsmi."}]
+        self.assertEqual(len(extract(prog)), 3)
+
+
+class Passages(unittest.TestCase):
+    def test_passages_cover_the_text_at_sentence_ends(self):
+        from saeimaread.embed import passages
+        text = " ".join(f"Teikums numur {i} ir šeit un tas ir pietiekami garš." for i in range(40))
+        ps = passages(text)
+        self.assertGreater(len(ps), 3)
+        self.assertEqual(ps[0][0], 0)
+        self.assertTrue(all(text[b - 1] == "." for _, b in ps))
+
+
+class LLMImport(unittest.TestCase):
+    def setUp(self):
+        import sqlite3
+        import tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        self.db = Path(self.dir.name) / "t.db"
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE bills(term INT, bill TEXT)")
+        con.execute("CREATE TABLE speeches(id TEXT, term INT, bill TEXT, kind TEXT, text TEXT)")
+        con.execute("INSERT INTO bills VALUES(15, '22/Lp15')")
+        con.execute("INSERT INTO speeches VALUES('s1', 15, '22/Lp15', 'member', 'Mēs atbalstām šo likumprojektu. Paldies.')")
+        con.commit(); con.close()
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def answer(self, **kw):
+        from saeimaread import llm
+        base = {"format": llm.FORMAT, "kind": "bill", "term": 15, "bill": "22/Lp15", "model": "m",
+                "sources": [{"id": "S1", "url": "https://lsm.lv/a", "title": "t", "publisher": "LSM", "type": "media"},
+                            {"id": "S2", "url": "not a url"}],
+                "summary": {"text": "Sum.", "sources": ["OFFICIAL:memo", "S2", "S9"]},
+                "speeches": [{"id": "s1", "stance": "for", "quote": "Mēs atbalstām šo likumprojektu.",
+                              "claims": [{"claim": "c", "verdict": "false", "sources": []}]},
+                             {"id": "nope", "stance": "for"}]}
+        base.update(kw)
+        return llm.validate(llm.parse_answer("Here you go:\n```json\n" + __import__("json").dumps(base) + "\n```"), self.db)
+
+    def test_validation(self):
+        data, warnings = self.answer()
+        self.assertEqual([s["id"] for s in data["sources"]], ["S1"])          # S2 has no URL
+        self.assertEqual(data["summary"]["sources"], ["OFFICIAL:memo"])        # unknown refs dropped
+        self.assertEqual([s["id"] for s in data["speeches"]], ["s1"])          # not part of the bill
+        self.assertTrue(data["speeches"][0]["quote_ok"])
+        self.assertEqual(data["speeches"][0]["claims"][0]["verdict"], "unverifiable")  # no source for "false"
+        self.assertTrue(warnings)
+
+    def test_wrong_bill_is_refused(self):
+        from saeimaread import llm
+        with self.assertRaises(llm.ImportError_):
+            self.answer(bill="99/Lp15")
+
+
 if __name__ == "__main__":
     unittest.main()

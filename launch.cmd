@@ -1,14 +1,17 @@
 @echo off
-rem SaeimaRead launcher: starts the web app in Docker and opens it at http://localhost:8731
-rem   launch.cmd            start (builds the database first if there is none)
-rem   launch.cmd --update   download new sittings, rebuild the database, then start
+rem SaeimaRead launcher: runs the web app in Docker and opens http://localhost:8731
+rem   launch.cmd            start; this window stays open with the app's log while it runs
+rem   launch.cmd --update   fetch new sittings for every term and rebuild the database, then start
 rem   launch.cmd --stop     stop the app
+rem Close the window, or press Ctrl+C in it, to stop the app.
 setlocal
 cd /d "%~dp0"
 set "URL=http://localhost:8731"
+if "%~1"=="--open-when-ready" goto open_when_ready
 
-where docker >nul 2>nul || (echo Docker is not installed or not on PATH: https://docs.docker.com/get-docker/ & exit /b 1)
-docker info >nul 2>nul || (echo Docker is not running. Start Docker Desktop and try again. & exit /b 1)
+title SaeimaRead
+where docker >nul 2>nul || (echo Docker is not installed or not on PATH: https://docs.docker.com/get-docker/ & pause & exit /b 1)
+docker info >nul 2>nul || (echo Docker is not running. Start Docker Desktop and try again. & pause & exit /b 1)
 
 if /i "%~1"=="--stop" (docker compose down & exit /b)
 if /i "%~1"=="--update" goto update
@@ -17,19 +20,35 @@ echo No database yet: downloading and processing the Saeima sittings.
 echo The first run takes about an hour; later updates only fetch new sittings.
 
 :update
-docker compose build || exit /b 1
-docker compose run --rm update || exit /b 1
+docker compose build || (pause & exit /b 1)
+docker compose run --rm update || (pause & exit /b 1)
 
 :start
-docker compose up -d --build || exit /b 1
-echo Waiting for the app to start...
-for /l %%i in (1,1,60) do (
+docker compose build web || (pause & exit /b 1)
+rem stop the app if this window is closed instead of Ctrl+C
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\stop-when-closed.ps1"
+rem open the browser once the app answers, while this window follows the container
+start "" /b cmd /c call "%~f0" --open-when-ready
+echo.
+echo SaeimaRead runs while this window is open. Close it, or press Ctrl+C, to stop it.
+echo.
+docker compose up web
+docker compose stop web >nul 2>nul
+echo.
+echo SaeimaRead has stopped.
+pause
+exit /b
+
+:open_when_ready
+for /l %%i in (1,1,90) do (
   curl -s -o nul -f "%URL%/api/meta" && goto ready
   ping -n 2 127.0.0.1 >nul
 )
-echo The app did not answer within a minute. See the logs with: docker compose logs web
+echo The app did not answer within 90 seconds; see the log above.
 exit /b 1
-
 :ready
-echo SaeimaRead is running at %URL%  (stop it with: launch.cmd --stop)
+echo.
+echo   SaeimaRead is running at %URL%
+echo.
 start "" "%URL%"
+exit /b 0

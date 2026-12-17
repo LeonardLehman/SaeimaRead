@@ -33,18 +33,23 @@ def _session() -> requests.Session:
     return _local.s
 
 
-def fetch(url: str, dest: Path | None = None, *, refresh: bool = False) -> bytes:
-    """GET url with a disk cache and a rate limit. Returns the body bytes."""
+def throttle() -> None:
+    """Space out request starts, even across threads."""
     global _last_request
-    if dest is None:
-        dest = RAW / "cache" / (hashlib.sha1(url.encode()).hexdigest()[:16])
-    if dest.exists() and not refresh:
-        return dest.read_bytes()
-    with _lock:  # space out request starts, even across threads
+    with _lock:
         wait = MIN_INTERVAL_S - (time.monotonic() - _last_request)
         if wait > 0:
             time.sleep(wait)
         _last_request = time.monotonic()
+
+
+def fetch(url: str, dest: Path | None = None, *, refresh: bool = False) -> bytes:
+    """GET url with a disk cache and a rate limit. Returns the body bytes."""
+    if dest is None:
+        dest = RAW / "cache" / (hashlib.sha1(url.encode()).hexdigest()[:16])
+    if dest.exists() and not refresh:
+        return dest.read_bytes()
+    throttle()
     resp = _session().get(url, timeout=120)
     resp.raise_for_status()
     dest.parent.mkdir(parents=True, exist_ok=True)

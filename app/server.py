@@ -1,6 +1,6 @@
 """SaeimaRead web app: JSON API over data/saeima.db plus the static frontend.
 
-Run:  uvicorn app.server:app --port 8000
+Run:  uvicorn app.server:app --port 8731
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import sqlite3
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -303,13 +303,13 @@ def api_search(text: str = "", term: str | None = None, faction: str | None = No
     terms = " ".join(f'"{t}"' + ("*" if len(t) > 3 else "") for t in tokens)
     if tokens:
         rows = q(f"""SELECT s.id, s.date, s.term, s.speaker, s.person, s.faction, s.topic, s.position, s.agenda, s.words, s.sitting_id,
-                       s.quote, s.quote_src, snippet(speeches_fts, 0, '[[', ']]', ' … ', 28) snip, bm25(speeches_fts) score
+                       s.quote, s.quote_src, s.bill, snippet(speeches_fts, 0, '[[', ']]', ' … ', 28) snip, bm25(speeches_fts) score
                     FROM speeches_fts JOIN speeches s ON s.rowid=speeches_fts.rowid
                     WHERE speeches_fts MATCH ? AND {' AND '.join(where)} ORDER BY score LIMIT ?""", terms, *args, limit)
         count = q(f"SELECT COUNT(*) n FROM speeches_fts JOIN speeches s ON s.rowid=speeches_fts.rowid WHERE speeches_fts MATCH ? AND {' AND '.join(where)}", terms, *args)[0]["n"]
     else:
         rows = q(f"""SELECT s.id, s.date, s.term, s.speaker, s.person, s.faction, s.topic, s.position, s.agenda, s.words, s.sitting_id,
-                       s.quote, s.quote_src, substr(s.text,1,300) snip FROM speeches s WHERE {' AND '.join(where)} AND s.role='debate' ORDER BY s.date DESC, s.seq LIMIT ?""", *args, limit)
+                       s.quote, s.quote_src, s.bill, substr(s.text,1,300) snip FROM speeches s WHERE {' AND '.join(where)} AND s.role='debate' ORDER BY s.date DESC, s.seq LIMIT ?""", *args, limit)
         count = len(rows)
     by_term = q(f"""SELECT s.term, COUNT(*) n FROM speeches_fts JOIN speeches s ON s.rowid=speeches_fts.rowid
                    WHERE speeches_fts MATCH ? AND s.kind='member' GROUP BY s.term""", terms) if tokens else []
@@ -322,6 +322,300 @@ def api_speech(sid: str):
     if not r:
         raise HTTPException(404)
     return r[0]
+
+
+# ------------------------------------------------------------------ bills and official context
+def _fold(s: str) -> str:
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFKD", (s or "").lower()) if not unicodedata.combining(c))
+
+
+def _bill_key(term: int, bill: str) -> str:
+    return f"{term}-{bill.replace('/', '_')}"
+
+
+def _check_header(request: Request) -> None:
+    # a custom header cannot be sent cross-site without a CORS preflight, which this app never grants
+    if request.headers.get("x-saeimaread") != "1":
+        raise HTTPException(403, "missing X-SaeimaRead header")
+
+
+@app.get("/api/bills")
+def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = True):
+    from saeimaread import llm
+
+    rows = q("SELECT * FROM bills WHERE term=? " + ("AND speeches>0 " if debated else "") + "ORDER BY last_date DESC, bill", term)
+    want = _fold(text)
+    rows = [r for r in rows if (not want or want in _fold(r["title"] or "") or want in r["bill"].lower()) and (not kind or r["kind"] == kind)]
+    sides = defaultdict(dict)
+    for r in q("""SELECT bill, faction, SUM(position='support') sup, SUM(position='oppose') opp, COUNT(*) n FROM speeches
+                  WHERE term=? AND bill IS NOT NULL AND kind='member' AND role='debate' GROUP BY bill, faction""", term):
+        sides[r["bill"]][r["faction"] or "?"] = {"support": r["sup"], "oppose": r["opp"], "n": r["n"]}
+    for r in rows:
+        ev = json.loads(r.pop("events") or "[]")
+        r["last_result"] = ev[-1]["result"] if ev else None
+        r["sides"] = sides.get(r["bill"], {})
+        r["llm"] = any((llm.STORE / "bill" / _bill_key(term, r["bill"])).glob("*.json"))
+    return rows
+
+
+@app.get("/api/bill")
+def api_bill(term: int, bill: str):
+    from saeimaread import llm
+
+    b = q("SELECT * FROM bills WHERE term=? AND bill=?", term, bill)
+    if not b:
+        raise HTTPException(404, "unknown bill")
+    b = b[0]
+    b["events"] = json.loads(b["events"] or "[]")
+    speeches = q("""SELECT id, date, speaker, person, faction, role, position, position_src, quote, quote_src, words, vote_cast, agenda
+                    FROM speeches WHERE term=? AND bill=? AND kind='member' ORDER BY date, seq""", term, bill)
+    # votes on the bill itself: procedural motions (continue the sitting, breaks, registration) are left out
+    votes = q("""SELECT DISTINCT v.id, v.time, v.motive, v.par, v.pret, v.atturas FROM votes v JOIN speeches s ON s.vote_id=v.id
+                 WHERE s.term=? AND s.bill=? AND v.motive NOT LIKE '%sēdes turpināšan%' AND v.motive NOT LIKE '%pārtraukum%'
+                 AND v.motive NOT LIKE '%reģistr%' ORDER BY v.time""", term, bill)
+    for v in votes:
+        v["by_faction"] = q("""SELECT faction, SUM(vote='Par') par, SUM(vote='Pret') pret, SUM(vote='Atturas') atturas,
+                               SUM(vote NOT IN ('Par','Pret','Atturas')) other FROM vote_casts WHERE vote_id=? GROUP BY faction ORDER BY faction""", v["id"])
+    return {"bill": b, "speeches": speeches, "votes": votes, "llm": llm.latest("bill", _bill_key(term, bill))}
+
+
+def _context(term: int, bill: str) -> dict:
+    from saeimaread import context
+
+    try:
+        return context.bill_context(term, bill)
+    except Exception as e:  # offline, or Titania does not know the number
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+@app.get("/api/bill_context")
+def api_bill_context(term: int, bill: str):
+    """Titania page and explanatory memo; fetched from the Saeima on first use, then cached."""
+    return _context(term, bill)
+
+
+def _download(text: str, name: str):
+    from fastapi.responses import Response
+
+    return Response(text, media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/export/bill")
+def api_export_bill(term: int, bill: str, max_words: int = Query(60000, ge=2000, le=400000)):
+    from saeimaread import llm
+
+    ctx = _context(term, bill)
+    try:
+        text = llm.export_bill(term, bill, DB, None if ctx.get("error") else ctx, max_words)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from None
+    return _download(text, f"saeimaread-{_bill_key(term, bill)}.md")
+
+
+# ------------------------------------------------------------------ promises
+_promises = {"mtime": None, "data": []}
+
+
+def promises_data() -> list[dict]:
+    path = DATA / "index" / "promises.json"
+    if not path.exists():
+        return []
+    m = path.stat().st_mtime
+    if _promises["mtime"] != m:
+        _promises.update(mtime=m, data=json.loads(path.read_text(encoding="utf-8")))
+    return _promises["data"]
+
+
+@app.get("/api/promises")
+def api_promises(term: int = 15, party: str = ""):
+    import re
+
+    from saeimaread import llm
+
+    allp = promises_data()
+    parties = {}
+    for p in allp:
+        parties.setdefault(p["term"], {}).setdefault(p["code"], {"code": p["code"], "list": p["list"], "year": p["year"], "n": 0, "source": p["source"]})
+        parties[p["term"]][p["code"]]["n"] += 1
+    mine = [p for p in allp if p["term"] == term and (not party or p["code"] == party)]
+    verdicts = {}
+    for code in {p["code"] for p in mine}:
+        ans = llm.latest("promises", f"{term}-{re.sub(r'[^A-Za-z]', '', code).lower()}")
+        if ans:
+            sources = {s["id"]: s for s in ans.get("sources", [])}
+            for v in ans["promises"]:
+                verdicts[v["id"]] = {**v, "model": ans["model"], "imported": ans["_imported"],
+                                     "sources": [sources[e] for e in v["evidence"] if e in sources]}
+    for p in mine:
+        p["verdict"] = verdicts.get(p["id"])
+    return {"terms": {t: sorted(v.values(), key=lambda x: -x["n"]) for t, v in sorted(parties.items(), reverse=True)},
+            "promises": mine}
+
+
+@app.get("/api/export/promises")
+def api_export_promises(term: int, party: str):
+    import re
+
+    from saeimaread import llm
+
+    try:
+        text = llm.export_promises(term, party, promises_data(), DB)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from None
+    return _download(text, f"saeimaread-promises-{term}-{re.sub(r'[^A-Za-z]', '', party).lower()}.md")
+
+
+# ------------------------------------------------------------------ LLM imports
+@app.post("/api/import")
+async def api_import(request: Request, filename: str = "answer.json"):
+    from saeimaread import llm
+
+    _check_header(request)
+    raw = (await request.body()).decode("utf-8", "replace")
+    if len(raw) > 5_000_000:
+        raise HTTPException(413, "file too large")
+    try:
+        data = llm.parse_answer(raw)
+        data, warnings = llm.validate(data, DB, promises_data())
+    except llm.ImportError_ as e:
+        raise HTTPException(422, str(e)) from None
+    path = llm.store(data, warnings, filename[:120])
+    return {"kind": data["kind"], "term": data["term"], "bill": data.get("bill"), "party": data.get("party"),
+            "warnings": warnings, "stored": path.name}
+
+
+@app.get("/api/enrichments")
+def api_enrichments():
+    from saeimaread import llm
+
+    return llm.listing()
+
+
+@app.delete("/api/enrichments")
+def api_enrichment_delete(request: Request, path: str):
+    from saeimaread import llm
+
+    _check_header(request)
+    try:
+        llm.delete(path)
+    except (llm.ImportError_, FileNotFoundError) as e:
+        raise HTTPException(404, str(e)) from None
+    return {"deleted": path}
+
+
+# ------------------------------------------------------------------ semantic search
+_sem = {"index": None, "lock": __import__("threading").Lock()}
+
+
+def semantic_index():
+    from saeimaread import embed
+
+    vec = DATA / "embeddings" / "vectors.npy"
+    if not vec.exists():
+        raise HTTPException(503, "The meaning search index is not built yet: run an update (Methods → Update the data).")
+    with _sem["lock"]:
+        if _sem["index"] is None or _sem["index"].mtime != vec.stat().st_mtime or _sem.get("db") != DB.stat().st_mtime:
+            _sem["index"] = embed.Index()
+            # filter fields in memory: filtering through SQL would scan the whole speeches table on every query
+            _sem["meta"] = {r["id"]: r for r in q("SELECT id, term, faction, topic, person FROM speeches WHERE kind='member' AND role!='procedural'")}
+            _sem["db"] = DB.stat().st_mtime
+        embed.model()  # load the model once, under the lock
+    return _sem["index"]
+
+
+@app.get("/api/semantic")
+def api_semantic(text: str, term: str | None = None, faction: str | None = None, topic: str | None = None,
+                 person: str | None = None, limit: int = Query(40, le=200)):
+    from saeimaread import embed
+
+    if not text.strip():
+        return {"rows": []}
+    idx = semantic_index()
+    term = int(term) if term and term.strip().isdigit() else None
+    want = {k: v for k, v in (("term", term), ("faction", faction), ("topic", topic), ("person", person)) if v}
+    allowed = None if not want else {sid for sid, m in _sem["meta"].items() if all(m[k] == v for k, v in want.items())}
+    qv = embed.embed_texts([text[:500]])[0]
+    hits = idx.search(qv, allowed=allowed, k=limit)
+    if not hits:
+        return {"rows": []}
+    meta = {r["id"]: r for r in q(f"""SELECT id, date, term, speaker, person, faction, topic, position, agenda, bill, words, sitting_id,
+                                       quote, quote_src, text FROM speeches WHERE id IN ({','.join('?' * len(hits))})""", *[h["speech"] for h in hits])}
+    rows = []
+    for h in hits:
+        m = dict(meta[h["speech"]])
+        t = m.pop("text")
+        m.update(score=h["score"], passage=t[h["start"]:h["end"]], before=t[max(0, h["start"] - 160):h["start"]],
+                 after=t[h["end"]:h["end"] + 160])
+        rows.append(m)
+    return {"rows": rows}
+
+
+# ------------------------------------------------------------------ data update
+# The pipeline writes ./data (raw cache, index, processed files, data/saeima.db). When the app serves a copy
+# elsewhere (the container's /tmp, for speed), the new database is copied over it once the build succeeds.
+DATA = ROOT.parent / "data"
+UPDATE = {"state": "idle", "started": None, "finished": None, "log": None, "error": None}
+_update_lock = __import__("threading").Lock()
+
+
+def _run_update(terms: list[str]) -> None:
+    import shutil
+    import subprocess
+    import sys
+    from collections import deque
+    from datetime import datetime
+
+    log: deque[str] = deque(maxlen=300)
+    UPDATE.update(state="running", started=datetime.now().isoformat(timespec="seconds"), finished=None, log=log, error=None)
+    try:
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+        proc = subprocess.Popen([sys.executable, "-m", "saeimaread.update", "--terms", *terms], cwd=ROOT.parent, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        for line in proc.stdout:
+            log.append(line.rstrip())
+        if proc.wait() != 0:
+            raise RuntimeError(f"the pipeline stopped with exit code {proc.returncode}")
+        built = DATA / "saeima.db"
+        if built.resolve() != DB.resolve():
+            tmp = DB.with_name(DB.name + ".new")
+            shutil.copyfile(built, tmp)
+            os.replace(tmp, DB)  # requests already running keep the old file; new ones open this one
+        log.append("The new data is live: reload the page.")
+        UPDATE["state"] = "done"
+    except Exception as e:
+        UPDATE.update(state="failed", error=f"{type(e).__name__}: {e}")
+    finally:
+        UPDATE["finished"] = datetime.now().isoformat(timespec="seconds")
+        _update_lock.release()
+
+
+def update_status() -> dict:
+    writable = DATA.is_dir() and os.access(DATA, os.W_OK)
+    return {**{k: v for k, v in UPDATE.items() if k != "log"}, "log": list(UPDATE["log"] or [])[-80:], "writable": writable,
+            "built": meta("built") if DB.exists() else None}
+
+
+@app.get("/api/update")
+def api_update_status():
+    return update_status()
+
+
+@app.post("/api/update")
+def api_update(request: Request, terms: str = "15"):
+    # a custom header cannot be sent cross-site without a CORS preflight, which this app never grants,
+    # so other web pages open in the browser cannot start a crawl
+    if request.headers.get("x-saeimaread") != "1":
+        raise HTTPException(403, "missing X-SaeimaRead header")
+    if not update_status()["writable"]:
+        raise HTTPException(409, "the data folder is read-only here (mount ./data without :ro)")
+    wanted = [t for t in terms.split(",") if t.strip() in {"12", "13", "14", "15"}] or ["15"]
+    if not _update_lock.acquire(blocking=False):
+        raise HTTPException(409, "an update is already running")
+    __import__("threading").Thread(target=_run_update, args=(wanted,), daemon=True).start()
+    return update_status()
 
 
 # ------------------------------------------------------------------ static

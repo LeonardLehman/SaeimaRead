@@ -5,3 +5,7 @@ data/processed/
 data/index/
 .claude/
 *.md
+data/*.db*
+data/embeddings/
+data/models/
+data/enrichments/

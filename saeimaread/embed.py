@@ -1,0 +1,156 @@
+"""Local semantic search: every debate speech cut into short passages and embedded with a small
+multilingual model that runs on the CPU (no API, no key, nothing leaves the computer).
+
+    model     sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 (Apache-2.0, 384 dimensions,
+              trained on paraphrases in 50+ languages including Latvian), run with ONNX via fastembed
+    passages  ~60 words, cut at sentence ends; offsets point into the speech text so a hit can be highlighted
+    storage   data/embeddings/vectors.npy (float16) + passages.json; only new or changed speeches are embedded
+
+Usage:  python -m saeimaread.embed
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+from .common import ROOT
+
+MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+DIR = ROOT / "data" / "embeddings"
+MODELS = ROOT / "data" / "models"
+PASSAGE_WORDS = 60
+SENT = re.compile(r"[^.!?…\n]+(?:[.!?…]+|$)")
+# the solemn promise every deputy reads out when taking office says nothing about any debate
+OATH = re.compile(r"uzņemoties Saeimas deputāta amata pienākumus", re.I)
+
+
+def passages(text: str) -> list[tuple[int, int]]:
+    """(start, end) offsets of ~60-word passages that end at a sentence end."""
+    out, start, words, end = [], None, 0, 0
+    for m in SENT.finditer(text):
+        n = len(m.group(0).split())
+        if not n:
+            continue
+        if start is None:
+            start = m.start()
+        words += n
+        end = m.end()
+        if words >= PASSAGE_WORDS:
+            out.append((start, end))
+            start, words = None, 0
+    if start is not None:
+        if out and words < 20:  # a short tail joins the previous passage
+            out[-1] = (out[-1][0], end)
+        else:
+            out.append((start, end))
+    return out
+
+
+_model = None
+
+
+def model():
+    global _model
+    if _model is None:
+        from fastembed import TextEmbedding
+
+        MODELS.mkdir(parents=True, exist_ok=True)
+        _model = TextEmbedding(MODEL, cache_dir=str(MODELS))
+    return _model
+
+
+def embed_texts(texts: list[str], batch: int = 64) -> np.ndarray:
+    if not texts:
+        return np.zeros((0, 384), dtype=np.float32)
+    v = np.asarray(list(model().embed(texts, batch_size=batch)), dtype=np.float32)
+    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
+
+
+def build(db: Path = ROOT / "data" / "saeima.db") -> None:
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rows = con.execute("SELECT id, text FROM speeches WHERE kind='member' AND role!='procedural' AND words>=15 ORDER BY id").fetchall()
+    con.close()
+    rows = [r for r in rows if not OATH.search(r[1][:400])]
+    DIR.mkdir(parents=True, exist_ok=True)
+    old_meta = json.loads((DIR / "passages.json").read_text(encoding="utf-8")) if (DIR / "passages.json").exists() else {}
+    old_vec = np.load(DIR / "vectors.npy") if (DIR / "vectors.npy").exists() and old_meta.get("model") == MODEL else None
+    reuse = {}
+    if old_vec is not None:
+        for i, p in enumerate(old_meta["passages"]):
+            reuse[(p[0], p[1], p[2], p[3])] = i
+    plist, texts, todo = [], [], []
+    for sid, text in rows:
+        h = hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+        for a, b in passages(text):
+            key = (sid, h, a, b)
+            plist.append(list(key))
+            if key not in reuse:
+                todo.append(len(plist) - 1)
+                texts.append(text[a:b])
+    print(f"{len(plist)} passages from {len(rows)} speeches; {len(todo)} to embed", flush=True)
+    vec = np.zeros((len(plist), 384), dtype=np.float16)
+    if old_vec is not None:
+        for i, p in enumerate(plist):
+            j = reuse.get(tuple(p))
+            if j is not None:
+                vec[i] = old_vec[j]
+    t0, step = time.time(), 2048
+    for k in range(0, len(todo), step):
+        idx = todo[k:k + step]
+        vec[idx] = embed_texts(texts[k:k + step]).astype(np.float16)
+        done = min(k + step, len(todo))
+        rate = done / max(time.time() - t0, 1e-6)
+        print(f"  {done}/{len(todo)} passages ({rate:.0f}/s, ~{(len(todo) - done) / max(rate, 1e-6) / 60:.0f} min left)", flush=True)
+    tmp = DIR / "vectors.new.npy"
+    np.save(tmp, vec)
+    tmp.replace(DIR / "vectors.npy")
+    (DIR / "passages.json").write_text(json.dumps({"model": MODEL, "passages": plist}), encoding="utf-8")
+    print(f"wrote data/embeddings: {len(plist)} passages x 384")
+
+
+class Index:
+    """The passage vectors in memory, for the web app and the promise tracker."""
+
+    def __init__(self, directory: Path = DIR):
+        meta = json.loads((directory / "passages.json").read_text(encoding="utf-8"))
+        self.passages = meta["passages"]
+        self.vec = np.load(directory / "vectors.npy").astype(np.float32)
+        self.sids = sorted({p[0] for p in self.passages})
+        pos = {s: i for i, s in enumerate(self.sids)}
+        self.sid_of = np.array([pos[p[0]] for p in self.passages], dtype=np.int32)
+        self.mtime = (directory / "vectors.npy").stat().st_mtime
+
+    def search(self, qvec: np.ndarray, allowed: set[str] | None = None, k: int = 40, per_speech: int = 1) -> list[dict]:
+        """Best passages for a query vector, at most `per_speech` per speech, optionally only from `allowed` speeches."""
+        sims = self.vec @ qvec
+        if allowed is not None:
+            ok = np.zeros(len(self.sids), dtype=bool)
+            pos = {s: i for i, s in enumerate(self.sids)}
+            ok[[pos[s] for s in allowed if s in pos]] = True
+            sims = np.where(ok[self.sid_of], sims, -1.0)
+        order = np.argsort(-sims)
+        out, taken = [], {}
+        for i in order[: max(k * 20, 400)]:
+            if sims[i] <= -1.0:
+                break
+            sid = self.passages[i][0]
+            if taken.get(sid, 0) >= per_speech:
+                continue
+            taken[sid] = taken.get(sid, 0) + 1
+            out.append({"speech": sid, "start": self.passages[i][2], "end": self.passages[i][3], "score": round(float(sims[i]), 4)})
+            if len(out) >= k:
+                break
+        return out
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    build()

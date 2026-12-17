@@ -5,12 +5,13 @@ services:
     build: .
     image: saeimaread
     ports:
-      - "8731:8731"
+      - "127.0.0.1:8731:8731"   # this computer only: the app can start crawls
     volumes:
-      - ./data:/app/data:ro   # the app serves ./data/saeima.db
-    restart: unless-stopped
+      - ./data:/app/data          # serves ./data/saeima.db; the "Fetch the newest sittings" button writes here
+      - ./sittings.json:/app/sittings.json:ro
+    # no restart policy: the app runs while launch.cmd's window is open (or until `docker compose down`)
 
-  # refresh the data: docker compose run --rm update
+  # full refresh of every term: docker compose run --rm update
   update:
     build: .
     image: saeimaread

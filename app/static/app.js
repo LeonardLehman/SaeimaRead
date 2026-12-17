@@ -41,7 +41,7 @@ let M = {}, term = 15;
 const view = $('#view');
 
 // ---------------------------------------------------------------- routing
-const ROUTES = {overview, trending, topics, members, seats, search, sessions, methods};
+const ROUTES = {overview, trending, topics, members, seats, bills, promises, search, sessions, methods};
 async function route() {
   const [name, arg] = (location.hash.slice(1) || 'overview').split('/');
   document.querySelectorAll('#tabs a').forEach(a => a.setAttribute('aria-current', a.hash === '#' + name ? 'page' : 'false'));
@@ -327,15 +327,21 @@ async function seats() {
 // ---------------------------------------------------------------- search
 async function search() {
   const st = {text: sessionStorage.getItem('q') || '', faction: '', topic: '', term: String(term)};
-  view.innerHTML = `<div class="head"><h1>Search speeches</h1><p>Full-text search over every deputy speech in all loaded terms; names and words match without diacritics. Latvian endings are matched by prefix (e.g. <i>budžet</i> finds budžets, budžetu…); diacritics are optional.</p>
+  const mode = sessionStorage.getItem('smode') || 'words';
+  view.innerHTML = `<div class="head"><h1>Search speeches</h1>
+   <div class="chips" role="group" aria-label="Search mode"><button class="chip" data-mode="words" aria-pressed="${mode === 'words'}">Words</button><button class="chip" data-mode="meaning" aria-pressed="${mode === 'meaning'}">Meaning</button></div>
+   <p>${mode === 'words' ? 'Full-text search over every deputy speech in all loaded terms; names and words match without diacritics. Latvian endings are matched by prefix (e.g. <i>budžet</i> finds budžets, budžetu…); diacritics are optional.'
+     : 'Finds passages that <i>mean</i> something close to your text, even in other words (“pensiju palielināšana” also finds “vecuma pabalstu celšana”). A small multilingual model runs on this computer; nothing is sent anywhere. Write a phrase or a sentence, in Latvian for best results.'}</p>
    <form class="row" id="sf"><input id="sq" type="search" placeholder="e.g. airBaltic, valsts valoda, pensijas" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Search text">
    <select id="st" aria-label="Term">${M.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima</option>`).join('')}<option value="">All terms</option></select>
    <select id="sfac" aria-label="Party"><option value="">All parties</option>${[...new Set(M.factions.map(f => f.faction))].map(f => `<option>${esc(f)}</option>`).join('')}</select>
    <select id="stop" aria-label="Topic"><option value="">All topics</option>${Object.entries(M.topics).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
    <button class="chip" type="submit">Search</button></form></div><div id="sres"></div>`;
   $('#st').value = st.term;
+  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('smode', b.dataset.mode); search(); });
   const run = async () => {
     st.text = $('#sq').value; sessionStorage.setItem('q', st.text);
+    if (mode === 'meaning') return runMeaning(st.text);
     const d = await api('search', {text: st.text, term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value});
     const hl = s => esc(s).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mark>');
     $('#sres').innerHTML = `<p class="small">${num(d.count)} matching speeches${d.by_term.length ? ' (' + d.by_term.map(b => `${b.term}th: ${num(b.n)}`).join(', ') + ')' : ''}${d.count > d.rows.length ? `, showing the ${d.rows.length} best` : ''}.</p>` +
@@ -349,9 +355,195 @@ async function search() {
       det.querySelector('.full').innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? '\n\nSource: ' + esc(s.transcript) : '');
     }));
   };
+  const runMeaning = async text => {
+    $('#sres').innerHTML = '<p class="muted">Searching by meaning… (the first search loads the model, a few seconds)</p>';
+    let d;
+    try { d = await api('semantic', {text, term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value}); }
+    catch (e) { const r = await fetch('/api/semantic?text=x'); const j = await r.json().catch(() => ({})); $('#sres').innerHTML = `<p>${esc(j.detail || e.message)}</p>`; return; }
+    $('#sres').innerHTML = `<p class="small">${d.rows.length} closest passages, one per speech. The score is similarity of meaning (0–1): above ~0.6 is usually on point.</p>` +
+      d.rows.map(r => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(r.position)}</span>` : ''}<span data-tip="Similarity of meaning">${r.score.toFixed(2)}</span>${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
+        <div style="font-size:13px">${esc(r.agenda)}</div><p style="margin:4px 0">…${esc(r.before)}<mark class="sem">${esc(r.passage)}</mark>${esc(r.after)}…</p>
+        <details data-id="${esc(r.id)}"><summary>Full text (${r.words} words)</summary><div class="full">Loading…</div></details></div>`).join('');
+    wireFullText($('#sres'));
+  };
   $('#sf').onsubmit = e => { e.preventDefault(); run(); };
   if (st.text) run();
 }
+
+// ---------------------------------------------------------------- LLM round trip (shared)
+const STATUS = {kept: ['good', 'Kept'], partly_kept: ['warn', 'Partly kept'], in_progress: ['warn', 'In progress'], not_kept: ['bad', 'Not kept'],
+  broken: ['bad', 'Broken'], no_action: ['none', 'No action found'], unclear: ['none', 'Unclear']};
+const VERDICT = {supported: ['good', 'Supported'], disputed: ['warn', 'Disputed'], false: ['bad', 'False'], unverifiable: ['none', 'Unverifiable']};
+const stat = ([cls, label], t = '') => `<span class="status ${cls}" ${t ? `data-tip="${esc(t)}"` : ''}>${esc(label)}</span>`;
+const aiBadge = a => `<span class="badge ai" data-tip="Written by an AI model from an exported file, then imported and checked for format, ids and quotes – not for truth. Check the sources.">AI · ${esc(a.model)} · ${esc((a._imported || a.imported || '').slice(0, 10))}</span>`;
+// a citation: S1 → link, OFFICIAL:memo → label, SPEECH:id → the speaker
+function cite(refs, a, speeches = {}) {
+  const src = Object.fromEntries((a.sources || []).map(s => [s.id, s]));
+  return (refs || []).map(r => {
+    if (src[r]) return `<a class="cite" href="${esc(src[r].url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(`${src[r].publisher || ''} ${src[r].date || ''}<br>${src[r].title || ''}`)}">${esc(src[r].publisher || r)}</a>`;
+    if (r.startsWith('OFFICIAL:')) return `<span class="cite off">${esc({memo: 'memo', titania: 'Titania', likumi: 'likumi.lv', programme: 'programme'}[r.slice(9)] || r)}</span>`;
+    if (r.startsWith('SPEECH:')) return `<span class="cite">${esc(speeches[r.slice(7)] || 'speech')}</span>`;
+    if (r.startsWith('BILL:')) return `<a class="cite" href="#bills/${encodeURIComponent(r.slice(5))}">${esc(r.slice(5))}</a>`;
+    return '';
+  }).join('');
+}
+const exportLink = (href, label = 'Export for an LLM') => `<a class="chip" href="${esc(href)}" download data-tip="A Markdown file with instructions, the official context and the speeches. Give it to a chat LLM with web search (Claude, ChatGPT, Gemini), then import its JSON answer here.">⤓ ${label}</a>`;
+const importBtn = id => `<label class="chip" data-tip="Import the JSON answer an LLM gave for an exported file"><input type="file" id="${id}" accept=".json,.txt,.md" hidden>⤒ Import LLM answer</label>`;
+function wireImport(id, done) {
+  const el = $('#' + id);
+  if (!el) return;
+  el.onchange = async () => {
+    const f = el.files[0]; if (!f) return;
+    const r = await fetch('/api/import?filename=' + encodeURIComponent(f.name), {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'text/plain'}, body: await f.text()});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { alert('Import refused: ' + (d.detail || r.status)); return; }
+    alert(`Imported (${d.kind} ${d.bill || d.party || ''}).` + (d.warnings.length ? `\n\n${d.warnings.length} warnings:\n- ` + d.warnings.slice(0, 15).join('\n- ') : ''));
+    done();
+  };
+}
+
+// ---------------------------------------------------------------- bills
+async function bills(arg) {
+  if (arg) return billView(arg);
+  const st = {text: sessionStorage.getItem('bq') || ''};
+  view.innerHTML = `<div class="head"><h1>Bills and decisions</h1><p>Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context you can add by exporting it to an LLM.</p>
+   <div class="row"><input id="bq" type="search" placeholder="Filter by title or number, e.g. airBaltic, 22/Lp15" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Filter bills">
+   <select id="bk" aria-label="Kind"><option value="">All kinds</option><option value="bill">Bills</option><option value="draft decision">Draft decisions</option><option value="request">Requests</option><option value="question">Questions</option></select></div></div><div id="blist"><p class="muted">Loading…</p></div>`;
+  const run = async () => {
+    sessionStorage.setItem('bq', $('#bq').value);
+    const rows = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value});
+    $('#blist').innerHTML = rows.length ? `<p class="small">${rows.length} debated in the ${ord(term)} Saeima. Bars: debate speeches per party; outlined part argued against.</p>
+     <div class="card"><div class="scroll"><table><thead><tr><th>Number</th><th>Title</th><th>Last sitting</th><th>Latest result</th><th class="num">Speeches</th><th>Parties in the debate</th><th></th></tr></thead><tbody>
+     ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td>${esc(r.title)}<div class="small">${esc(r.kind || '')}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
+       <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${esc(r.last_result || '')}</td><td class="num">${r.speeches}</td>
+       <td>${sides(r.sides)}</td><td>${r.llm ? '<span class="badge ai" data-tip="AI-written context imported">AI</span>' : ''}</td></tr>`).join('')}</tbody></table></div></div>`
+      : '<p>No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data) if this list is empty.</p>';
+    $('#blist').querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
+  };
+  let t; $('#bq').oninput = () => { clearTimeout(t); t = setTimeout(run, 250); }; $('#bk').onchange = run;
+  run();
+}
+// one small bar per party: width = speeches, outlined part = speeches arguing against
+const sides = s => `<span class="sides">${Object.entries(s || {}).sort((a, b) => b[1].n - a[1].n).map(([f, v]) =>
+  `<span data-tip="<b>${esc(f)}</b>: ${v.n} speeches · ${v.support} for · ${v.oppose} against" style="width:${Math.min(60, 4 + v.n * 3)}px;background:${fc(f)}">${v.oppose ? `<i style="width:${Math.round(v.oppose / v.n * 100)}%"></i>` : ''}</span>`).join('')}</span>`;
+
+async function billView(bill) {
+  const bt = +(bill.match(/(\d+)$/) || [0, term])[1];  // 22/Lp15 → 15th Saeima, whatever term is selected
+  const d = await api('bill', {term: bt, bill});
+  const b = d.bill, a = d.llm;
+  const who = Object.fromEntries(d.speeches.map(s => [s.id, `${s.speaker} (${s.faction || '?'})`]));
+  const stance = Object.fromEntries((a?.speeches || []).map(s => [s.id, s]));
+  const parties = {};
+  d.speeches.filter(s => s.role === 'debate').forEach(s => { const p = parties[s.faction || '?'] ||= {n: 0, support: 0, oppose: 0}; p.n++; if (s.position === 'support') p.support++; if (s.position === 'oppose') p.oppose++; });
+  const maxN = Math.max(1, ...Object.values(parties).map(p => p.n));
+  view.innerHTML = `<p><a href="#bills">← All bills</a></p><div class="head"><h1>${esc(b.title)}</h1>
+   <p>${esc(b.bill)} · ${esc(b.kind || '')} · ${ord(b.term)} Saeima${b.submitter ? ' · submitted by ' + esc(b.submitter) : ''}${b.committee ? ' · ' + esc(b.committee) : ''}</p>
+   <div class="row">${exportLink(`/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}`)}${importBtn('bimp')}<span id="blinks" class="small"></span></div></div>
+  <div class="grid">
+   <div class="card"><h3>Official context</h3><div id="bctx"><p class="muted">Fetching the Titania page and the explanatory memo…</p></div></div>
+   <div class="card"><h3>AI context ${a ? aiBadge(a) : ''}</h3>${a ? llmBill(a, who) : `<p class="small">None yet. Export this bill for an LLM: the file asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Then import its JSON answer.</p>`}</div>
+  </div>
+  <div style="margin-top:16px">
+   <div class="card"><h3>Who argued what</h3><p class="small">Debate speeches per party; blue = called to vote for, red = against (automatic rules or hand labels).</p>
+    ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${sw(f)}${esc(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || '<p class="small">No debate speeches.</p>'}</div>
+   <div class="card" style="margin-top:16px"><h3>Votes</h3>${d.votes.length ? voteTable(d.votes)
+      : `<p class="small">${b.term === 15 ? 'No recorded vote is linked to these speeches.' : 'Per-deputy votes are loaded for the 15th Saeima only.'} Results per sitting: ${b.events.map(e => `${esc(e.date)} ${esc(e.result)}`).join('; ') || '–'}</p>`}</div>
+  </div>
+  <h2>Speeches (${d.speeches.length})</h2>
+  ${d.speeches.map(s => { const x = stance[s.id]; return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span><span>${esc(s.role || '')}</span>
+     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="How this deputy voted on the motion argued about">voted ${esc(s.vote_cast)}</span>` : ''}
+     ${x ? `<span class="tag ${x.stance === 'for' ? 'support' : x.stance === 'against' ? 'oppose' : 'mixed'}" data-tip="Stance according to the imported AI context">AI: ${esc(x.stance)}</span>` : ''}</div>
+     ${s.quote ? `<p class="ctx" style="margin:4px 0">${qmark(s.quote, s.quote_src)}</p>` : ''}
+     ${x?.claims?.length ? `<ul class="claims">${x.claims.map(c => `<li>${stat(VERDICT[c.verdict] || VERDICT.unverifiable)} ${esc(c.claim)} <span class="small">${esc(c.explanation)}</span> ${cite(c.sources, a, who)}</li>`).join('')}</ul>` : ''}
+     <details data-id="${esc(s.id)}"><summary>Full text (${s.words} words)</summary><div class="full">Loading…</div></details></div>`; }).join('')}`;
+  wireFullText(view);
+  wireImport('bimp', () => billView(bill));
+  const c = await api('bill_context', {term: b.term, bill: b.bill}).catch(e => ({error: e.message}));
+  if (!$('#bctx')) return;
+  if (c.error) { $('#bctx').innerHTML = `<p class="small">Not available: ${esc(c.error)}. The export will still work from the speeches and sitting results.</p>`; return; }
+  $('#blinks').innerHTML = `<a href="${esc(c.url)}" target="_blank" rel="noopener">Titania</a>${c.likumi_url ? ` · <a href="${esc(c.likumi_url)}" target="_blank" rel="noopener">law on likumi.lv</a>` : ''}`;
+  const m = c.memo || {};
+  $('#bctx').innerHTML = `${c.stages?.length ? `<div class="stages">${c.stages.map(s => `<div class="${s.date ? 'done' : ''}"><b>${esc(s.stage)}</b><span>${esc(s.date || '')}</span><span>${esc(s.result || '')}</span></div>`).join('')}</div>` : ''}
+    <p class="small">${[c.committee && 'Committee: ' + esc(c.committee), c.rapporteur && 'Rapporteur: ' + esc(c.rapporteur), c.submitters && 'Submitted by: ' + esc(c.submitters)].filter(Boolean).join(' · ')}</p>
+    ${m.text ? `<p class="small"><b>${m.kind === 'memo' ? 'Explanatory memo (anotācija)' : 'Bill text'}</b> – <a href="${esc(m.url)}" target="_blank" rel="noopener">source document</a>${m.kind === 'memo' ? '' : ' (no separate memo was found)'}</p>
+      <div class="full" style="max-height:220px">${esc(m.text.slice(0, 2500))}${m.text.length > 2500 ? '…' : ''}</div>
+      ${m.text.length > 2500 ? `<details><summary>Whole ${m.kind === 'memo' ? 'memo' : 'text'} (${num(m.text.length)} characters)</summary><div class="full">${esc(m.text)}</div></details>` : ''}`
+      : `<p class="small">No explanatory memo: ${esc(m.error || 'not found')}.</p>`}`;
+}
+// one row per vote, one column per party: how the party's majority voted, with the split on hover
+function voteTable(votes) {
+  const parties = [...new Set(votes.flatMap(v => v.by_faction.map(f => f.faction)))].filter(Boolean).sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
+  const cell = f => {
+    if (!f) return '<td></td>';
+    const opts = [['For', f.par, 'support'], ['Against', f.pret, 'oppose'], ['Abst.', f.atturas, 'mixed']].sort((a, b) => b[1] - a[1]);
+    const [label, n, cls] = opts[0];
+    return `<td class="num" data-tip="${esc(`${f.faction}: ${f.par} for, ${f.pret} against, ${f.atturas} abstained, ${f.other} did not vote`)}">${n ? `<span class="tag ${cls}">${label}</span>` : '–'}${opts[1][1] ? '<sup>*</sup>' : ''}</td>`;
+  };
+  return `<p class="small">How each party's majority voted; * = the party split. Hover for numbers.</p><div class="scroll"><table><thead><tr><th>Vote</th><th class="num">For–against–abst.</th>${parties.map(p => `<th class="num">${sw(p)}${esc(p)}</th>`).join('')}</tr></thead><tbody>
+    ${votes.map(v => `<tr><td style="min-width:260px"><span class="small">${esc(v.time.slice(0, 16).replace('T', ' '))}</span><br>${esc(v.motive.length > 110 ? v.motive.slice(0, 110) + '…' : v.motive)}</td><td class="num">${v.par}–${v.pret}–${v.atturas}</td>
+      ${parties.map(p => cell(v.by_faction.find(f => f.faction === p))).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function llmBill(a, who) {
+  const list = (h, xs) => xs?.length ? `<h4>${h}</h4><ul>${xs.map(x => `<li>${esc(x.text)} ${cite(x.sources, a, who)}</li>`).join('')}</ul>` : '';
+  const args = side => (a.arguments || []).filter(x => x.side === side);
+  return `${a.summary ? `<p>${esc(a.summary.text)} ${cite(a.summary.sources, a, who)}</p>` : ''}
+   ${list('What changes', a.what_changes)}${list('Who is affected', a.who_is_affected)}${list('Background', a.background)}
+   ${a.arguments?.length ? `<h4>Arguments</h4><div class="args">${['for', 'against', 'other'].map(side => args(side).length ? `<div><b>${side === 'for' ? 'For' : side === 'against' ? 'Against' : 'Other'}</b><ul>${args(side).map(x => `<li>${esc(x.text)} <span class="small">${x.parties.map(p => sw(p) + esc(p)).join(' ')}</span></li>`).join('')}</ul></div>` : '').join('')}</div>` : ''}
+   ${a.timeline?.length ? `<h4>Timeline</h4><ul>${a.timeline.map(t => `<li><b>${esc(t.date)}</b> ${esc(t.event)} ${cite(t.sources, a, who)}</li>`).join('')}</ul>` : ''}
+   ${a.outcome ? `<h4>Outcome</h4><p>${esc(a.outcome.text)} ${cite(a.outcome.sources, a, who)}</p>` : ''}
+   ${a.sources?.length ? `<details><summary>${a.sources.length} web sources</summary><ol class="small">${a.sources.map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a> – ${esc(s.publisher || '')} ${esc(s.date || '')} <span class="badge src">${esc(s.type)}</span></li>`).join('')}</ol></details>` : ''}
+   ${a._warnings?.length ? `<details><summary>${a._warnings.length} import warnings</summary><ul class="small">${a._warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
+}
+function wireFullText(root) {
+  root.querySelectorAll('details[data-id]').forEach(det => det.addEventListener('toggle', async () => {
+    if (!det.open || det.dataset.loaded) return; det.dataset.loaded = 1;
+    const s = await api('speech/' + encodeURIComponent(det.dataset.id));
+    det.querySelector('.full').innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? '\n\nSource: ' + esc(s.transcript) : '');
+  }));
+}
+
+// ---------------------------------------------------------------- promises
+async function promises(arg) {
+  const all = await api('promises', {term: 0});
+  const terms = Object.keys(all.terms).map(Number).sort((a, b) => b - a);
+  if (!terms.length) { view.innerHTML = '<div class="head"><h1>Promise tracker</h1><p>No election programmes loaded yet: run an update (Methods → Update the data).</p></div>'; return; }
+  const t = terms.includes(term) ? term : terms[0];
+  const parties = all.terms[t];
+  const party = parties.some(p => p.code === arg) ? arg : parties[0].code;
+  const d = await api('promises', {term: t, party});
+  const pinfo = parties.find(p => p.code === party);
+  const st = {topic: '', match: ''};
+  view.innerHTML = `<div class="head"><h1>Promise tracker</h1><p>Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: export a party for an LLM to research it with sources, then import the answer.</p>
+   ${t !== term ? `<p class="small">Showing the ${ord(t)} Saeima: programmes are loaded for the ${terms.map(ord).join(', ')} Saeima (the CVK archive has none for 2014).</p>` : ''}
+   <div class="chips">${parties.map(p => `<button class="chip" data-p="${esc(p.code)}" aria-pressed="${p.code === party}">${sw(p.code)}${esc(p.code)} <span class="small">${p.n}</span></button>`).join('')}</div>
+   <p class="small">${esc(pinfo.list)} · <a href="${esc(pinfo.source)}" target="_blank" rel="noopener">programme on cvk.lv</a></p>
+   <div class="row">${exportLink(`/api/export/promises?term=${t}&party=${encodeURIComponent(party)}`)}${importBtn('pimp')}
+   <select id="ptop" aria-label="Topic"><option value="">All topics</option>${[...new Set(d.promises.map(p => p.topic))].map(k => `<option value="${k}">${esc(T(k))}</option>`).join('')}</select>
+   <select id="pmat" aria-label="Debate match"><option value="">Any debate match</option><option value="strong">Close passage</option><option value="some">Related passage</option><option value="none">Not in debates</option></select></div></div>
+  <div class="kpis" id="pk"></div><div id="plist"></div>`;
+  view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => location.hash = 'promises/' + encodeURIComponent(b.dataset.p));
+  wireImport('pimp', () => promises(party));
+  const MATCH = {strong: 'A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.', some: 'Related passages in the same area (similarity 0.60–0.70)', none: 'Nothing close in this party\'s debate speeches'};
+  const render = () => {
+    const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match));
+    const c = k => d.promises.filter(p => p.match === k).length, v = k => d.promises.filter(p => p.verdict?.status === k).length;
+    $('#pk').innerHTML = `<div class="kpi"><b>${d.promises.length}</b><span>promises found in the programme</span></div>
+      <div class="kpi"><b>${c('strong')}</b><span>with a close passage in the party's speeches</span></div><div class="kpi"><b>${c('some')}</b><span>with related passages</span></div><div class="kpi"><b>${c('none')}</b><span>not raised in its speeches</span></div>
+      ${d.promises.some(p => p.verdict) ? `<div class="kpi"><b>${v('kept') + v('partly_kept')}</b><span>kept or partly kept (AI verdicts)</span></div><div class="kpi"><b>${v('not_kept') + v('broken')}</b><span>not kept or broken (AI verdicts)</span></div>` : ''}`;
+    $('#plist').innerHTML = rows.map(p => `<div class="card promise"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: 'close passage', some: 'related passage', none: 'not in debates'}[p.match]}</span>${p.verdict ? stat(STATUS[p.verdict.status] || STATUS.unclear) + aiBadge(p.verdict) : ''}<span class="small">${esc(p.id)}</span></div>
+      <p class="ptext">${esc(p.text)}</p>
+      ${p.verdict ? `<p class="small">${esc(p.verdict.explanation)} ${p.verdict.evidence.filter(e => e.startsWith('BILL:')).map(e => `<a class="cite" href="#bills/${encodeURIComponent(e.slice(5))}">${esc(e.slice(5))}</a>`).join('')}${(p.verdict.sources || []).map(s => `<a class="cite" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(s.title || '')}">${esc(s.publisher || s.id)}</a>`).join('')}</p>` : ''}
+      ${p.own.slice(0, 2).map(evid).join('')}
+      ${p.own.length > 2 || p.others.length || p.bills.length ? `<details><summary>More evidence${p.bills.length ? ` · ${p.bills.length} related bills` : ''}</summary>
+        ${p.own.slice(2).map(evid).join('')}
+        ${p.others.length ? `<p class="small" style="margin:8px 0 0"><b>Other parties on this</b></p>${p.others.map(evid).join('')}` : ''}
+        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>Bills those debates were about</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${esc(b.title || '')}${b.party_vote ? ` · ${esc(party)} voted <b>${esc(b.party_vote)}</b>` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') || '<p>No promises match.</p>';
+  };
+  $('#ptop').onchange = e => { st.topic = e.target.value; render(); };
+  $('#pmat').onchange = e => { st.match = e.target.value; render(); };
+  render();
+}
+const evid = h => `<div class="evid"><div class="meta"><span>${esc(h.date)}</span><b>${esc(h.speaker)}</b><span>${sw(h.faction)}${esc(h.faction || '')}</span><span data-tip="Similarity of meaning, 0–1 (local model)">${h.score.toFixed(2)}</span>${h.bill ? `<a href="#bills/${encodeURIComponent(h.bill)}">${esc(h.bill)}</a>` : `<span>${esc((h.agenda || '').slice(0, 70))}</span>`}</div><p>“${esc(h.passage)}”</p></div>`;
 
 // ---------------------------------------------------------------- sessions
 async function sessions() {
@@ -391,7 +583,58 @@ audio  → voice intensity (pinned sittings with audio)
 db     → data/saeima.db (SQLite + full-text index)</pre>
     <p class="small">Data: <a href="https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/">saeima.lv sittings</a>, transcripts, <a href="https://titania.saeima.lv/LIVS15/saeimalivs2_dk.nsf/DK?ReadForm&calendar=1">Titania votes</a>, deputy lists and profiles. Built ${esc(M.built)}.</p></div>
   </div>
+  <div class="card" style="margin-top:16px" id="upd"><h3>Update the data</h3><p class="muted">Loading…</p></div>
+  <div class="card" style="margin-top:16px" id="llmimp"><h3>AI context imported from LLM answers</h3><p class="muted">Loading…</p></div>
   <div class="grid3" style="margin-top:16px">${CAVEATS.map(([h, t]) => `<div class="card"><h3>${esc(h)}</h3><p style="margin:6px 0 0">${t}</p></div>`).join('')}</div>`;
+  updateCard();
+  llmImports();
+}
+async function llmImports() {
+  const rows = await api('enrichments').catch(() => []);
+  const el = $('#llmimp'); if (!el) return;
+  el.innerHTML = `<h3>AI context imported from LLM answers</h3>
+   <p class="small">Export a bill (Bills tab) or a party's promises (Promises tab) as a file, give it to a chat LLM with web search, and import its JSON answer there. Imports are checked for format, ids, verbatim quotes and sources before they are kept in <code>data/enrichments/</code>; they are shown as AI-written and never replace the Saeima's data or the hand labels. The newest import for a bill or party is shown.</p>
+   ${rows.length ? `<div class="scroll"><table><thead><tr><th>Imported</th><th>What</th><th>Model</th><th>File</th><th class="num">Warnings</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc((r.imported || '').slice(0, 16).replace('T', ' '))}</td>
+     <td>${r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">promises ${esc(r.party)}, ${ord(r.term)}</a>`}</td><td>${esc(r.model)}</td><td class="small">${esc(r.file)}</td><td class="num">${r.warnings}</td>
+     <td><button class="chip" data-del="${esc(r.path)}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small">Nothing imported yet.</p>'}`;
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Delete this imported AI context? This cannot be undone.')) return;
+    await fetch('/api/enrichments?path=' + encodeURIComponent(b.dataset.del), {method: 'DELETE', headers: {'X-SaeimaRead': '1'}});
+    llmImports();
+  });
+}
+// "Update the data" card: runs the pipeline for the current term on the server and shows its log
+let updTimer = null;
+async function updateCard() {
+  const el = $('#upd');
+  if (!el) { clearInterval(updTimer); updTimer = null; return; }  // left the Methods tab
+  let u;
+  try { u = await api('update'); } catch (err) { el.innerHTML = `<h3>Update the data</h3><p>Status unavailable: ${esc(err.message)}</p>`; return; }
+  const running = u.state === 'running';
+  const status = {
+    idle: `Last built ${esc(u.built || '–')}.`,
+    running: `Running since ${esc((u.started || '').replace('T', ' '))}…`,
+    done: `Finished ${esc((u.finished || '').replace('T', ' '))}. <button class="chip" onclick="location.reload()">Reload to see the new data</button>`,
+    failed: `Failed ${esc((u.finished || '').replace('T', ' '))}: ${esc(u.error || '')}`,
+  }[u.state] || esc(u.state);
+  const scrolled = el.querySelector('pre');
+  const atBottom = !scrolled || scrolled.scrollTop + scrolled.clientHeight >= scrolled.scrollHeight - 8;
+  el.innerHTML = `<h3>Update the data</h3>
+    <p class="small">Fetches new ${ord(15)} Saeima sittings (and edited versions of recent transcripts) from saeima.lv, the agendas, bill pages and explanatory memos from Titania, then re-parses, re-labels, rebuilds the database, adds new speeches to the meaning search and refreshes the promise tracker. Requests are spaced a second apart; a run takes 20–40 minutes (Titania is slow). The very first run after installing also downloads the language model (~220 MB) and embeds the whole archive, about an hour. The app keeps working meanwhile.</p>
+    <p><button class="chip" id="updGo" ${running || !u.writable ? 'disabled' : ''}>${running ? 'Updating…' : 'Fetch the newest sittings'}</button>
+       <span class="small" role="status">${status}</span></p>
+    ${u.writable ? '' : '<p class="small">The data folder is read-only for this server, so updates are off. Mount <code>./data</code> without <code>:ro</code>, or run <code>launch.cmd --update</code>.</p>'}
+    ${u.log.length ? `<pre class="log" style="max-height:260px;overflow:auto">${esc(u.log.join('\n'))}</pre>` : ''}`;
+  const pre = el.querySelector('pre');
+  if (pre && atBottom) pre.scrollTop = pre.scrollHeight;
+  $('#updGo').onclick = async () => {
+    $('#updGo').disabled = true;
+    const r = await fetch('/api/update?terms=15', {method: 'POST', headers: {'X-SaeimaRead': '1'}});
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert('Could not start the update: ' + (d.detail || r.status)); }
+    updateCard();
+  };
+  if (running && !updTimer) updTimer = setInterval(updateCard, 2000);
+  if (!running && updTimer) { clearInterval(updTimer); updTimer = null; }
 }
 const CAVEATS = [
   ['Who is "new"', 'A 15th-Saeima deputy is new when their Saeima profile lists no other term ("Darbība citos sasaukumos"). Substitute deputies who joined after 3 November 2026 count as new too.'],
@@ -403,6 +646,10 @@ const CAVEATS = [
   ['Terms covered', 'Transcripts of the 12th–15th Saeima (2014–) are loaded from saeima.lv. Earlier terms exist as transcripts too and can be added with <code>crawl --terms 11 10 …</code>.'],
   ['Ages', 'Birth years of 15th-Saeima deputies come from the Central Election Commission\'s 2026 candidate data (self-declared). For people who served only earlier, Wikidata is used, marked as such; some have none. Ages are "this year minus birth year", so may be one too high.'],
   ['Words per year in the Saeima', 'Debate words in the 12th–15th Saeima divided by the time the person served in those terms (exact dates from the Saeima profile; own latest term from mandate date or term start). Years in the Saeima counts all terms since 1993. Members of a few weeks extrapolate wildly; ranks only include people with six months or more.'],
+  ['Bills', 'Speeches are linked to bill numbers by matching each agenda item of a sitting to the Titania agenda of that day. The explanatory memo is taken from the bill\'s first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported.'],
+  ['Promise tracker', 'Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party\'s own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.'],
+  ['Search by meaning', 'Every debate speech is cut into ~60-word passages and embedded with <i>paraphrase-multilingual-MiniLM-L12-v2</i> (Apache-2.0), run on this computer with ONNX. It knows Latvian less well than English and misses rare terms; use word search for names and exact phrases.'],
+  ['AI context', 'Imported LLM answers are checked for format, known speech ids and bill numbers, quotes that appear word for word, and a source for every judged claim. They are not checked for truth: open the sources. Exports put the official memo first and ask the model to cite everything and use the same standard for every party.'],
   ['Audio', 'Voice intensity exists only for sittings pinned with audio (10 December). It is approximate: no per-speech timestamps.'],
 ];
 }

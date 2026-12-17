@@ -5,6 +5,7 @@ Usage:  python -m saeimaread.db
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 from collections import Counter, defaultdict
@@ -44,6 +45,8 @@ CREATE INDEX wc_sit ON word_counts(sitting_id);
 CREATE TABLE people(person TEXT PRIMARY KEY, name TEXT, birth_year INT, birth_src TEXT, birth_url TEXT,
   terms TEXT, periods TEXT, first_year INT, years_total REAL, years_loaded REAL, words_loaded INT, words_per_year REAL);
 CREATE TABLE seats(row INT, nr INT, x REAL, y REAL, angle REAL, person TEXT, name TEXT, label TEXT);
+CREATE TABLE bills(term INT, bill TEXT, title TEXT, kind TEXT, submitter TEXT, committee TEXT, events TEXT,
+  first_date TEXT, last_date TEXT, speeches INT, words INT, PRIMARY KEY(term, bill));
 CREATE TABLE voting_stats(person TEXT, term INT, faction TEXT, votes INT, cast INT, with_faction REAL, PRIMARY KEY(person, term));
 """
 
@@ -110,10 +113,66 @@ def build_people(con, deps: list[dict]) -> None:
             round(w / years_loaded, 1) if years_loaded >= 0.05 else None))
 
 
+BILL_KIND = {"Lp": "bill", "Lm": "draft decision", "P": "request", "J": "question", "I": "interpellation"}
+
+
+def build_bills(con) -> None:
+    """Link speeches to bill numbers (e.g. 22/Lp15) via each day's Titania agenda, and list the bills."""
+    from .context import match_bill
+
+    con.execute("ALTER TABLE speeches ADD COLUMN bill TEXT")
+    path = ROOT / "data" / "index" / "agendas.json"
+    items = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    by_day = defaultdict(list)
+    for it in items:
+        by_day[(it["term"], it["date"])].append(it)
+    days_of = defaultdict(list)
+    for term, day in by_day:
+        days_of[term].append(day)
+    pairs = con.execute("SELECT DISTINCT sitting_id, term, date, agenda, doc_nr FROM speeches WHERE kind='member'").fetchall()
+    for sid, term, day, agenda, doc_nr in pairs:
+        bill = doc_nr if doc_nr and re.match(r"^\d+/[A-Za-z]+\d+$", doc_nr) else match_bill(agenda or "", by_day.get((term, day), []))
+        if not bill and agenda:
+            # a continuation sitting works through an earlier day's agenda: try earlier days, newest first
+            for d in sorted((d for d in days_of[term] if d < day), reverse=True)[:6]:
+                bill = match_bill(agenda, [it for it in by_day[(term, d)] if not it.get("motion")])
+                if bill:
+                    break
+        if bill:
+            con.execute("UPDATE speeches SET bill=? WHERE sitting_id=? AND agenda IS ?", (bill, sid, agenda))
+    con.execute("CREATE INDEX sp_bill ON speeches(term, bill)")
+    bills: dict[tuple, dict] = {}
+    for it in sorted(items, key=lambda x: x["date"]):
+        if it.get("motion"):
+            continue  # only used to recognise the bill in a transcript
+        b = bills.setdefault((it["term"], it["bill"]), {"title": it["title"], "submitter": it["submitter"],
+                                                         "committee": it["committee"], "events": []})
+        b["title"] = it["title"] or b["title"]
+        ev = {"date": it["date"], "result": it["result"]}
+        if ev not in b["events"]:
+            b["events"].append(ev)
+    for term, bill, title in con.execute("SELECT DISTINCT term, bill, agenda FROM speeches WHERE bill IS NOT NULL").fetchall():
+        bills.setdefault((term, bill), {"title": title, "submitter": None, "committee": None, "events": []})
+    stats = {(r[0], r[1]): r[2:] for r in con.execute(
+        f"SELECT term, bill, MIN(date), MAX(date), COUNT(*), SUM(words) FROM speeches WHERE bill IS NOT NULL AND kind='member' GROUP BY term, bill")}
+    for (term, bill), b in bills.items():
+        first, last, n, w = stats.get((term, bill), (None, None, 0, 0))
+        dates = [e["date"] for e in b["events"]] + [d for d in (first, last) if d]
+        kind = re.match(r"\d+/([A-Za-z]+)\d+", bill)
+        con.execute("INSERT INTO bills VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
+            term, bill, b["title"], BILL_KIND.get(kind.group(1), kind.group(1)) if kind else None, b["submitter"],
+            b["committee"], json.dumps(b["events"], ensure_ascii=False), min(dates) if dates else None,
+            max(dates) if dates else None, n, w or 0))
+    linked = con.execute("SELECT COUNT(*), SUM(bill IS NOT NULL) FROM speeches WHERE kind='member' AND role='debate'").fetchone()
+    print(f"bills: {len(bills)}; {linked[1]}/{linked[0]} debate speeches linked to a bill number", flush=True)
+
+
 def build() -> None:
-    if DB.exists():
-        DB.unlink()
-    con = sqlite3.connect(DB)
+    # build next to the live file and swap it in at the end, so a running app never reads a half-built database
+    tmp = DB.with_name(DB.name + ".new")
+    if tmp.exists():
+        tmp.unlink()
+    con = sqlite3.connect(tmp)
     con.executescript(SCHEMA)
     idx = json.loads((ROOT / "data" / "index" / "sittings.json").read_text(encoding="utf-8"))
     deps = json.loads((ROOT / "data" / "index" / "deputies.json").read_text(encoding="utf-8"))
@@ -192,6 +251,7 @@ def build() -> None:
                     ("failed-" + s["transcript"].rstrip("/").split("/")[-1], s["term"], s.get("date"), s.get("kind"),
                      s.get("sitting_title"), s.get("source"), s["transcript"], s.get("error")))
 
+    build_bills(con)
     build_people(con, deps)
     seats_path = ROOT / "data" / "index" / "seats.json"
     if seats_path.exists():
@@ -238,9 +298,10 @@ def build() -> None:
         con.execute("INSERT INTO meta VALUES(?,?)", (k, json.dumps(v, ensure_ascii=False)))
     con.commit()
     n = con.execute("SELECT COUNT(*), SUM(words) FROM speeches WHERE kind='member'").fetchone()
-    print(f"wrote {DB} ({DB.stat().st_size // 1_000_000} MB): {n[0]} deputy speeches, {n[1]:,} words")
     con.execute("VACUUM")
     con.close()
+    os.replace(tmp, DB)
+    print(f"wrote data/{DB.name} ({DB.stat().st_size // 1_000_000} MB): {n[0]} deputy speeches, {n[1]:,} words")
 
 
 if __name__ == "__main__":
