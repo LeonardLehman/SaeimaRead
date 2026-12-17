@@ -53,9 +53,9 @@ def _cleanup(jid: str) -> None:
             f.unlink()
         except OSError:
             pass  # still open on the host: removed with the next run's sweep
-    for f in QUEUE.glob("*.*"):  # leftovers of runs older than a day
+    for f in QUEUE.glob("*.*"):  # leftovers of runs that ended over an hour ago (files the host still held open)
         try:
-            if f.name != "bridge.json" and f.is_file() and time.time() - f.stat().st_mtime > 86400:
+            if f.name != "bridge.json" and f.is_file() and time.time() - f.stat().st_mtime > 3600:
                 f.unlink()
         except OSError:
             pass
@@ -129,8 +129,13 @@ def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelle
 
 
 def model_of(result: dict) -> str:
-    """The model that wrote the answer (the main one, if a fallback or a helper model also ran)."""
+    """The model that wrote the answer. Claude Code also runs a small model (Haiku) to digest web pages, which
+    can write more tokens than the main one, so the requested model wins, then the fallback, then the busiest."""
     usage = result.get("modelUsage") or {}
+    for want in (MODEL, FALLBACK):
+        for m in usage:
+            if m == want or m.startswith(want + "["):
+                return m
     if not usage:
         return MODEL
     return max(usage, key=lambda m: (usage[m] or {}).get("outputTokens", 0))

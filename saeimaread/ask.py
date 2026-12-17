@@ -23,7 +23,8 @@ from .common import ROOT
 
 MODEL = "claude-opus-5-5"
 NAMES = {"claude-opus-5-5": "Claude Opus 5.5", "claude-opus-5": "Claude Opus 5", "claude-opus-4-8": "Claude Opus 4.8",
-         "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-fable-5-2": "Claude Fable 5.2"}
+         "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-sonnet-5": "Claude Sonnet 5", "claude-haiku-5-5": "Claude Haiku 5.5",
+         "claude-fable-5-2": "Claude Fable 5.2"}
 # list prices in $ per million tokens (Claude Opus 5.5), and per web search
 PRICE = {"input": 4.0, "output": 20.0, "cache_write": 5.0, "cache_read": 0.20, "search": 0.01}
 MAX_SEARCHES = 8
@@ -332,7 +333,8 @@ def _run_code(job: dict, text: str, check) -> None:
                  "cache_creation_input_tokens": u.get("cache_creation_input_tokens", 0),
                  "cache_read_input_tokens": u.get("cache_read_input_tokens", 0),
                  "web_search_requests": stu.get("web_search_requests", 0), "web_fetch_requests": stu.get("web_fetch_requests", 0),
-                 "cost": None, "plan": True, "api_value": res.get("total_cost_usd")}
+                 "web_lookups": job["searches"],  # counted from the stream; Claude Code's usage does not include them
+                 "models": sorted(res.get("modelUsage") or {}), "cost": None, "plan": True, "api_value": res.get("total_cost_usd")}
         _finish(job, [str(res.get("result") or "")], check, claude_code.model_of(res), "code", usage)
     except InterruptedError:
         job.update(status="cancelled", phase="stopped")

@@ -431,11 +431,13 @@ class ClaudeCodeBridge(unittest.TestCase):
         from saeimaread import claude_code
         search = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {}}]}}
         result = {"type": "result", "subtype": "success", "is_error": False, "result": "{}", "total_cost_usd": 1.2,
-                  "modelUsage": {"claude-haiku-5-5": {"outputTokens": 10}, "claude-opus-5-5": {"outputTokens": 900}}}
+                  "modelUsage": {"claude-haiku-5-5": {"outputTokens": 9000}, "claude-opus-5-5": {"outputTokens": 900}}}
         res, got, seen = self.run_bridge([{"type": "system", "subtype": "init"}, search, result])
         self.assertEqual(res["result"], "{}")
         self.assertEqual(sum(len(claude_code.web_calls(e)) for e in got), 1)
-        self.assertEqual(claude_code.model_of(res), "claude-opus-5-5")
+        self.assertEqual(claude_code.model_of(res), "claude-opus-5-5")   # not Haiku, which only digests web pages
+        self.assertEqual(claude_code.model_of({"modelUsage": {"claude-haiku-5-5": {"outputTokens": 9000},
+                                                              "claude-opus-5-5[1m]": {"outputTokens": 10}}}), "claude-opus-5-5[1m]")
         self.assertEqual(seen["prompt"], "the export")
         self.assertEqual(seen["req"]["model"], "claude-opus-5-5")
 
