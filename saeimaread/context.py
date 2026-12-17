@@ -291,7 +291,7 @@ def fetch_bill(term: int, bill: str, refresh: bool = False) -> dict:
     info["title"] = strip_tags(title.group(1)) if title else None
     info["stages"] = parse_stages(h)
     text = strip_tags(h)
-    labels = r"(?:Atbildīgā komisija|Referents|Iesniedzēji|Šobrīd spēkā|Saeimas sēdes dokumenti|Dok\. nr)"
+    labels = r"(?:Atbildīgā komisija|Referents|Iesniedzēji|Šobrīd spēkā|Saeimas sēdes dokumenti|Dokumenti|Stenogramma|Dok\. nr)"
     for key, label in (("committee", "Atbildīgā komisija"), ("rapporteur", "Referents"), ("submitters", "Iesniedzēji")):
         m = re.search(label + r":\s*(.+?)\s*(?=" + labels + r"|$)", text, re.S)
         info[key] = re.sub(r"\s+", " ", m.group(1)).strip() if m else None

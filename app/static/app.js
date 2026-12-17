@@ -390,17 +390,31 @@ const aiBadge = a => `<span class="badge ai" data-tip="Written by an AI model fr
 // a citation: S1 → link, OFFICIAL:memo → label, SPEECH:id → the speaker
 function cite(refs, a, speeches = {}) {
   const src = Object.fromEntries((a.sources || []).map(s => [s.id, s]));
-  refs = [...new Set(refs || [])];
-  // two speeches by one deputy would show the same name twice
-  const seen = new Set();
-  refs = refs.filter(r => { const k = r.startsWith('SPEECH:') ? speeches[r.slice(7)] || r : r; if (seen.has(k)) return false; seen.add(k); return true; });
-  return refs.slice(0, 4).map(r => {
-    if (src[r]) { const pub = src[r].publisher || r; return `<a class="cite" href="${esc(src[r].url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(`${src[r].publisher || ''} ${src[r].date || ''}<br>${src[r].title || ''}${src[r].redirect ? '<br><i>Link via a search tool\'s redirect: may stop working</i>' : ''}`)}">${esc(pub.length > 24 ? pub.slice(0, 22) + '…' : pub)}</a>`; }
-    if (r.startsWith('OFFICIAL:')) return `<span class="cite off">${esc({memo: 'memo', titania: 'Titania', likumi: 'likumi.lv', programme: 'programme'}[r.slice(9)] || r)}</span>`;
-    if (r.startsWith('SPEECH:')) return `<span class="cite">${esc(speeches[r.slice(7)] || 'speech')}</span>`;
-    if (r.startsWith('BILL:')) return `<a class="cite" href="#bills/${encodeURIComponent(r.slice(5))}">${esc(r.slice(5))}</a>`;
-    return '';
-  }).join('') + (refs.length > 4 ? `<span class="cite" data-tip="${esc(refs.slice(4).map(r => src[r]?.publisher || speeches[r.slice(7)] || r).join('<br>'))}">+${refs.length - 4}</span>` : '');
+  // one chip per publisher, speaker or document: two LSM articles are one "LSM" chip listing both
+  const items = [], byKey = new Map();
+  for (const r of new Set(refs || [])) {
+    let kind, label;
+    if (src[r]) { kind = 'src'; label = src[r].publisher || r; }
+    else if (r.startsWith('OFFICIAL:')) { kind = 'off'; label = {memo: 'memo', titania: 'Titania', likumi: 'likumi.lv', programme: 'programme'}[r.slice(9)] || r; }
+    else if (r.startsWith('SPEECH:')) { kind = 'speech'; label = speeches[r.slice(7)] || 'speech'; }
+    else if (r.startsWith('BILL:')) { kind = 'bill'; label = r.slice(5); }
+    else continue;
+    const k = kind + '|' + label;
+    if (byKey.has(k)) byKey.get(k).refs.push(r); else { const it = {kind, label, refs: [r]}; byKey.set(k, it); items.push(it); }
+  }
+  const chip = it => {
+    const short = it.label.length > 24 ? it.label.slice(0, 22) + '…' : it.label;
+    if (it.kind === 'src') {
+      const ss = it.refs.map(r => src[r]);
+      const tip = ss.map(x => `<b>${x.publisher || ''}</b> ${x.date || ''}<br>${x.title || ''}${x.redirect ? '<br><i>Link via a search tool\'s redirect: may stop working</i>' : ''}`).join('<br><br>');
+      return `<a class="cite" href="${esc(ss[0].url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(tip)}">${esc(short)}${ss.length > 1 ? ` ×${ss.length}` : ''}</a>`;
+    }
+    if (it.kind === 'off') return `<span class="cite off">${esc(short)}</span>`;
+    if (it.kind === 'bill') return `<a class="cite" href="#bills/${encodeURIComponent(it.label)}">${esc(short)}</a>`;
+    return `<span class="cite">${esc(short)}</span>`;
+  };
+  return items.slice(0, 4).map(chip).join('') +
+    (items.length > 4 ? `<span class="cite" data-tip="${esc(items.slice(4).map(it => it.label).join('<br>'))}">+${items.length - 4}</span>` : '');
 }
 const exportLink = (href, label = 'Export for an LLM') => `<a class="chip" href="${esc(href)}" download data-tip="A Markdown file with instructions, the official context and the speeches. Give it to a chat LLM with web search (Claude, ChatGPT, Gemini), then import its JSON answer here.">⤓ ${label}</a>`;
 const importBtn = id => `<label class="chip" data-tip="Import the JSON answer an LLM gave for an exported file"><input type="file" id="${id}" accept=".json,.txt,.md" hidden>⤒ Import LLM answer</label>`;
@@ -481,7 +495,7 @@ async function billView(bill) {
   const m = c.memo || {};
   $('#bctx').innerHTML = `${c.stages?.length ? `<div class="stages">${c.stages.map(s => `<div class="${s.date ? 'done' : ''}"><b>${esc(s.stage)}</b><span>${esc(s.date || '')}</span><span>${esc(s.result || '')}</span></div>`).join('')}</div>` : ''}
     <p class="small">${[c.committee && 'Committee: ' + esc(c.committee), c.rapporteur && 'Rapporteur: ' + esc(c.rapporteur), c.submitters && 'Submitted by: ' + esc(c.submitters)].filter(Boolean).join(' · ')}</p>
-    ${m.text ? `<p class="small"><b>${m.kind === 'memo' ? 'Explanatory memo (anotācija)' : 'Bill text'}</b> – <a href="${esc(m.url)}" target="_blank" rel="noopener">source document</a>${m.kind === 'memo' ? '' : ' (no separate memo was found)'}</p>
+    ${m.text ? `<p class="small"><b>${m.kind === 'memo' ? 'Explanatory memo (anotācija)' : b.kind === 'bill' ? 'Bill text' : 'Text of the proposal'}</b> – <a href="${esc(m.url)}" target="_blank" rel="noopener">source document</a>${m.kind === 'memo' ? '' : ' (no separate memo was found)'}</p>
       <div class="full" style="max-height:220px">${esc(m.text.slice(0, 2500))}${m.text.length > 2500 ? '…' : ''}</div>
       ${m.text.length > 2500 ? `<details><summary>Whole ${m.kind === 'memo' ? 'memo' : 'text'} (${num(m.text.length)} characters)</summary><div class="full">${esc(m.text)}</div></details>` : ''}`
       : `<p class="small">No explanatory memo: ${esc(m.error || 'not found')}.</p>`}`;
@@ -553,27 +567,31 @@ async function promises(arg) {
   const party = parties.some(p => p.code === arg) ? arg : parties[0].code;
   const d = await api('promises', {term: t, party});
   const pinfo = parties.find(p => p.code === party);
-  const st = {topic: '', match: ''};
+  const st = {topic: '', match: '', status: ''};
+  const ans = d.answers[party];
+  const who = {};
+  d.promises.forEach(p => [...p.own, ...p.others].forEach(h => who[h.speech] = `${h.speaker} (${h.faction || '?'})`));
   view.innerHTML = `<div class="head"><h1>Promise tracker</h1><p>Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: export a party for an LLM to research it with sources, then import the answer.</p>
    ${t !== term ? `<p class="small">Showing the ${ord(t)} Saeima: programmes are loaded for the ${terms.map(ord).join(', ')} Saeima (the CVK archive has none for 2014).</p>` : ''}
    <div class="chips">${parties.map(p => `<button class="chip" data-p="${esc(p.code)}" aria-pressed="${p.code === party}">${sw(p.code)}${esc(p.code)} <span class="small">${p.n}</span></button>`).join('')}</div>
    <p class="small">${esc(pinfo.list)} · <a href="${esc(pinfo.source)}" target="_blank" rel="noopener">programme on cvk.lv</a></p>
    <div class="row">${exportLink(`/api/export/promises?term=${t}&party=${encodeURIComponent(party)}`)}${importBtn('pimp')}
    <select id="ptop" aria-label="Topic"><option value="">All topics</option>${[...new Set(d.promises.map(p => p.topic))].map(k => `<option value="${k}">${esc(T(k))}</option>`).join('')}</select>
-   <select id="pmat" aria-label="Debate match"><option value="">Any debate match</option><option value="strong">Close passage</option><option value="some">Related passage</option><option value="none">Not in debates</option></select></div></div>
-  <div class="kpis" id="pk"></div><div id="plist"></div>`;
+   <select id="pmat" aria-label="Debate match"><option value="">Any debate match</option><option value="strong">Close passage</option><option value="some">Related passage</option><option value="none">Not in debates</option></select>
+   ${ans ? `<select id="pstat" aria-label="AI verdict"><option value="">Any AI verdict</option>${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>` : ''}</div></div>
+  <div class="kpis" id="pk"></div>${ans ? `<div class="card ai" style="margin-bottom:16px">${aiPromises(ans, d.promises)}</div>` : ''}<div id="plist"></div>`;
   view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => location.hash = 'promises/' + encodeURIComponent(b.dataset.p));
   wireImport('pimp', () => promises(party));
   const MATCH = {strong: 'A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.', some: 'Related passages in the same area (similarity 0.60–0.70)', none: 'Nothing close in this party\'s debate speeches'};
   const render = () => {
-    const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match));
-    const c = k => d.promises.filter(p => p.match === k).length, v = k => d.promises.filter(p => p.verdict?.status === k).length;
+    const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match) && (!st.status || p.verdict?.status === st.status));
+    const c = k => d.promises.filter(p => p.match === k).length;
     $('#pk').innerHTML = `<div class="kpi"><b>${d.promises.length}</b><span>promises found in the programme</span></div>
       <div class="kpi"><b>${c('strong')}</b><span>with a close passage in the party's speeches</span></div><div class="kpi"><b>${c('some')}</b><span>with related passages</span></div><div class="kpi"><b>${c('none')}</b><span>not raised in its speeches</span></div>
-      ${d.promises.some(p => p.verdict) ? `<div class="kpi"><b>${v('kept') + v('partly_kept')}</b><span>kept or partly kept (AI verdicts)</span></div><div class="kpi"><b>${v('not_kept') + v('broken')}</b><span>not kept or broken (AI verdicts)</span></div>` : ''}`;
-    $('#plist').innerHTML = rows.map(p => `<div class="card promise"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: 'close passage', some: 'related passage', none: 'not in debates'}[p.match]}</span>${p.verdict ? stat(STATUS[p.verdict.status] || STATUS.unclear) + aiBadge(p.verdict) : ''}<span class="small">${esc(p.id)}</span></div>
+`;
+    $('#plist').innerHTML = rows.map(p => `<div class="card promise"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: 'close passage', some: 'related passage', none: 'not in debates'}[p.match]}</span>${p.verdict ? stat(STATUS[p.verdict.status] || STATUS.unclear, 'AI verdict – see the reason below') : ''}<span class="small">${esc(p.id)}</span></div>
       <p class="ptext">${esc(p.text)}</p>
-      ${p.verdict ? `<p class="small">${esc(p.verdict.explanation)} ${p.verdict.evidence.filter(e => e.startsWith('BILL:')).map(e => `<a class="cite" href="#bills/${encodeURIComponent(e.slice(5))}">${esc(e.slice(5))}</a>`).join('')}${(p.verdict.sources || []).map(s => `<a class="cite" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(s.title || '')}">${esc(s.publisher || s.id)}</a>`).join('')}</p>` : ''}
+      ${p.verdict ? `<div class="verdict"><span class="vlabel">AI verdict</span> ${esc(p.verdict.explanation)} ${origin(p.verdict.evidence)}${cite(p.verdict.evidence, ans, who)}</div>` : ''}
       ${p.own.slice(0, 2).map(evid).join('')}
       ${p.own.length > 2 || p.others.length || p.bills.length ? `<details><summary>More evidence${p.bills.length ? ` · ${p.bills.length} related bills` : ''}</summary>
         ${p.own.slice(2).map(evid).join('')}
@@ -582,7 +600,22 @@ async function promises(arg) {
   };
   $('#ptop').onchange = e => { st.topic = e.target.value; render(); };
   $('#pmat').onchange = e => { st.match = e.target.value; render(); };
+  if ($('#pstat')) $('#pstat').onchange = e => { st.status = e.target.value; render(); };
   render();
+}
+// the party's imported AI answer at a glance: how many promises it judged, the verdicts, where they come from
+function aiPromises(ans, promises) {
+  const judged = promises.filter(p => p.verdict);
+  const order = ['kept', 'partly_kept', 'in_progress', 'not_kept', 'broken', 'no_action', 'unclear'];
+  const n = k => judged.filter(p => p.verdict.status === k).length;
+  const web = judged.filter(p => isWeb(p.verdict.evidence)).length;
+  const redirects = ans.sources.filter(x => x.redirect).length;
+  return `<h3>AI verdicts ${aiBadge(ans)}</h3>
+   <p class="small">${esc(ans.model)} judged ${judged.length} of ${promises.length} promises from the exported evidence and a web search. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.</p>
+   <div class="adds">${order.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>verdicts use web sources</span></div></div>
+   <div class="vbar" role="img" aria-label="${esc(order.filter(k => n(k)).map(k => `${n(k)} ${STATUS[k][1]}`).join(', '))}">${order.filter(k => n(k)).map(k => `<span class="${STATUS[k][0]}" style="flex:${n(k)}" data-tip="${n(k)} ${esc(STATUS[k][1])}"></span>`).join('')}</div>
+   ${ans.sources.length ? `<details><summary>${ans.sources.length} web sources${redirects ? ` – ${redirects} link through a search tool's redirect and may stop working` : ''}</summary><ol class="small srcs">${ans.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ' <span class="badge src" data-tip="The link goes through a search tool\'s redirect, not to the page itself; it may stop working">redirect</span>' : ''}</li>`).join('')}</ol></details>` : ''}
+   ${ans.warnings.length ? `<details><summary>${ans.warnings.length} import warnings</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
 }
 const evid = h => `<div class="evid"><div class="meta"><span>${esc(h.date)}</span><b>${esc(h.speaker)}</b><span>${sw(h.faction)}${esc(h.faction || '')}</span><span data-tip="Similarity of meaning, 0–1 (local model)">${h.score.toFixed(2)}</span>${h.bill ? `<a href="#bills/${encodeURIComponent(h.bill)}">${esc(h.bill)}</a>` : `<span>${esc((h.agenda || '').slice(0, 70))}</span>`}</div><p>“${esc(h.passage)}”</p></div>`;
 

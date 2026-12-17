@@ -451,18 +451,20 @@ def api_promises(term: int = 15, party: str = ""):
         parties.setdefault(p["term"], {}).setdefault(p["code"], {"code": p["code"], "list": p["list"], "year": p["year"], "n": 0, "source": p["source"]})
         parties[p["term"]][p["code"]]["n"] += 1
     mine = [p for p in allp if p["term"] == term and (not party or p["code"] == party)]
-    verdicts = {}
+    verdicts, answers = {}, {}
     for code in {p["code"] for p in mine}:
-        ans = llm.latest("promises", f"{term}-{re.sub(r'[^A-Za-z]', '', code).lower()}")
+        ans = llm.latest("promises", f"{term}-{re.sub(r'[^A-Za-z]', '', code).lower()}")  # cleaned on read
         if ans:
             sources = {s["id"]: s for s in ans.get("sources", [])}
             for v in ans["promises"]:
                 verdicts[v["id"]] = {**v, "model": ans["model"], "imported": ans["_imported"],
                                      "sources": [sources[e] for e in v["evidence"] if e in sources]}
+            answers[code] = {"model": ans["model"], "imported": ans["_imported"], "warnings": ans.get("_warnings", []),
+                             "sources": ans.get("sources", []), "judged": len(ans["promises"])}
     for p in mine:
         p["verdict"] = verdicts.get(p["id"])
     return {"terms": {t: sorted(v.values(), key=lambda x: -x["n"]) for t, v in sorted(parties.items(), reverse=True)},
-            "promises": mine}
+            "promises": mine, "answers": answers}
 
 
 @app.get("/api/export/promises")
@@ -637,6 +639,13 @@ def api_update(request: Request, terms: str = "15"):
 # ------------------------------------------------------------------ static
 STATIC = ROOT / "static"
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    from fastapi.responses import Response
+
+    return Response(status_code=204)  # no icon; answer instead of a 404 on every page
 
 
 @app.get("/")

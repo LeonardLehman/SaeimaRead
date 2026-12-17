@@ -99,6 +99,11 @@ python -m venv .venv
 `sittings.json` pins per-sitting settings. 10 December 2026 stays on the unedited transcript
 (timestamps for the audio) and uses the hand labels in `data/annotations/`.
 
+## Font
+
+The app uses Google Sans (SIL Open Font License 1.1, `app/static/fonts/OFL.txt`), served from the app
+itself, so pages make no requests to Google.
+
 ## Tests
 
 ```
