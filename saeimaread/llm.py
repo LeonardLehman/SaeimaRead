@@ -252,6 +252,8 @@ def _norm(s: str) -> str:
 def parse_answer(raw: str) -> dict:
     """The JSON object from an LLM answer: a bare object, or the first ```json block in a longer reply."""
     raw = raw.strip().lstrip("﻿")
+    if raw.startswith("# SaeimaRead export") or "\n## RETURN FORMAT\n" in raw:
+        raise ImportError_("this is the export itself, not an answer: give it to the AI, then import what the AI replies")
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", raw, re.S)
     try:
         return json.loads(m.group(1) if m else raw[raw.find("{"): raw.rfind("}") + 1])
@@ -298,6 +300,8 @@ def validate(data: dict, db: Path, promises: list[dict] | None = None) -> tuple[
 
 def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[str]]:
     warnings: list[str] = []
+    for k in [k for k in data if k.startswith("_")]:  # the app's own fields (cost, source, …) cannot be imported
+        data.pop(k)
     if data.get("format") != FORMAT:
         raise ImportError_(f'"format" must be "{FORMAT}" (is the file from a SaeimaRead export?)')
     kind = data.get("kind")
@@ -397,9 +401,18 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
         data["promises"] = items
         data["party"] = party
         key = f"{term}-{re.sub(r'[^A-Za-z]', '', party).lower()}"
-    data["model"] = str(data.get("model") or "unknown model")[:80]
+    if not _has_content(data):
+        raise ImportError_("the answer holds nothing usable (no verdict, summary or stance survived the checks)")
+    model = str(data.get("model") or "").strip()
+    data["model"] = (model if model and not model.lower().startswith("the ai model you are") else "unknown model")[:80]
     data["_key"] = key
     return data, warnings
+
+
+def _has_content(data: dict) -> bool:
+    if data["kind"] == "promises":
+        return bool(data["promises"])
+    return any(data.get(k) for k in ("summary", "outcome", "what_changes", "who_is_affected", "background", "timeline", "arguments", "speeches"))
 
 
 def store(data: dict, warnings: list[str], filename: str) -> Path:

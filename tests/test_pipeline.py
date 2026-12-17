@@ -206,6 +206,47 @@ class LLMImport(unittest.TestCase):
             self.assertEqual(llm.latest("bill", "15-22_Lp15")["_source"], "paste")
 
 
+    def test_pasted_export_and_empty_answers_are_refused(self):
+        import json
+
+        from saeimaread import llm
+        export = "# SaeimaRead export: x\n\n## RETURN FORMAT\n```json\n" + json.dumps(llm.PROMISES_TEMPLATE) + "\n```"
+        with self.assertRaises(llm.ImportError_):
+            llm.parse_answer(export)
+        promises = [{"id": "15-na-001", "term": 15, "code": "NA"}]
+        empty = {**llm.PROMISES_TEMPLATE, "term": 15, "party": "NA"}   # the template's placeholder id is unknown
+        with self.assertRaises(llm.ImportError_):
+            llm.validate(json.loads(json.dumps(empty)), self.db, promises)
+        ok = {**empty, "promises": [{"id": "15-na-001", "status": "no_action", "explanation": "x", "evidence": []}]}
+        data, _ = llm.validate(json.loads(json.dumps(ok)), self.db, promises)
+        self.assertEqual(data["model"], "unknown model")                 # placeholder model name not kept
+
+    def test_app_fields_cannot_be_imported(self):
+        data, _ = self.answer(_usage={"cost": 0}, _source="api", _model_id="x")
+        self.assertFalse([k for k in data if k.startswith("_") and k != "_key"])
+
+
+class Secrets(unittest.TestCase):
+    def test_key_file_and_env_are_git_ignored(self):
+        from saeimaread import ask
+        root = Path(__file__).resolve().parent.parent
+        rel = ask.KEY_FILE.relative_to(root).parent.as_posix() + "/"
+        for f in (".gitignore", ".dockerignore"):
+            lines = (root / f).read_text(encoding="utf-8").split()
+            self.assertIn(rel, lines, f)
+            self.assertIn(".env", lines, f)
+
+    def test_bad_key_is_refused_before_any_call(self):
+        from unittest import mock
+
+        from saeimaread import ask
+        with mock.patch.object(ask, "_client") as c:
+            for bad in ("", "short", "sk-ant with spaces and more text", "sk-ant-\nnewline-0123456789abcdef"):
+                with self.assertRaises(ValueError):
+                    ask.save_key(bad)
+            c.assert_not_called()
+
+
 class AskClaude(unittest.TestCase):
     """A Claude API run with a fake client: paused turns are continued, the answer is checked and stored."""
 

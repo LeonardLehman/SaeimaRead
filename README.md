@@ -56,13 +56,15 @@ Every bill (Bills tab) and every party's promises (Promises tab) has one row of 
 **Ask Claude** sends the export to Claude Opus 5.5 through the Anthropic API, with web search (up to 8
 searches). Before it starts, it shows the file's size in tokens and a rough cost. A run takes a few
 minutes; you can leave the page, and you can stop it. The answer goes through the same checks as an
-import, and its real cost (list prices) is stored with it. It needs an API key on the server:
+import, and its real cost (list prices) is stored with it. It needs an Anthropic API key: create one in
+the Claude Console (platform.claude.com → API keys); API use is paid per use there, separately from a
+claude.ai subscription. Then either:
 
-1. Create a key in the Claude Console (platform.claude.com → API keys). API use is paid per use there,
-   separately from a claude.ai subscription.
-2. Put `ANTHROPIC_API_KEY=...` in a file named `.env` next to `docker-compose.yml`. The file is
-   git-ignored and kept out of the Docker image; Compose passes the key to the container.
-3. Restart with `launch.cmd`. Methods → AI answers shows whether it is set up.
+- click **⚙** next to Ask Claude (or Methods → Claude settings) and paste the key. The server checks it
+  with the API (free) and keeps it in `data/secrets/`, which is git-ignored and left out of the Docker
+  image; only its last four characters are ever shown again, and it can be forgotten there; or
+- put `ANTHROPIC_API_KEY=...` in a file named `.env` next to `docker-compose.yml` (also git-ignored and
+  left out of the image) and restart with `launch.cmd`. A key saved in the app is used first.
 
 Running the app without Docker, `ant auth login` signs in without a key.
 

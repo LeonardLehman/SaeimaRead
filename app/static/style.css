@@ -166,12 +166,21 @@ a.tlink:hover{color:var(--carmine);border-bottom-color:var(--carmine)}
 
 /* AI answers: export/import split buttons, Ask Claude, which answer to show, two answers side by side */
 .aitools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 0}
+.aitools+.row{margin-top:12px}
+.aitools .job:empty{display:none}
 .split{display:inline-flex}
 .split>.chip{border-radius:0}
 .split>.chip:first-child{border-radius:var(--r-full) 0 0 var(--r-full);padding-left:16px}
 .split>.chip:last-child{border-radius:0 var(--r-full) var(--r-full) 0;margin-left:-1px;padding-right:16px}
-.chip.claude{background:light-dark(#ece8ff,#2b2350);color:light-dark(#4b35b8,#cfc6ff);border-color:transparent;border-radius:var(--r-full)}
-.chip.claude:hover{background:light-dark(#e0daff,#352b63)}
+.split.claude>.chip{background:light-dark(#ece8ff,#2b2350);color:light-dark(#4b35b8,#cfc6ff);border-color:transparent}
+.split.claude>.chip:hover{background:light-dark(#e0daff,#352b63)}
+.split.claude>.chip:last-child{margin-left:0;border-left:1px solid light-dark(#d4cbff,#463c7a);padding:0 12px 0 10px;font-size:17px}
+/* a button lit up for a moment after copying, importing or asking: green ✓ worked, red ✗ failed */
+.chip.ok,.split>.chip.ok{background:light-dark(#e3f4e8,#143222);color:var(--good);border-color:var(--good)}
+.chip.fail,.split>.chip.fail{background:light-dark(#fdecea,#3a1715);color:var(--bad);border-color:var(--bad)}
+.chip.warn,.split>.chip.warn{background:light-dark(#fff4e0,#3a2c12);color:var(--warn);border-color:var(--warn)}
+.split>.chip.ok,.split>.chip.fail,.split>.chip.warn{position:relative;z-index:1}
+.keyform label{font-weight:500;display:block;margin-bottom:6px}
 .job{display:inline-flex;align-items:center;gap:8px}.job.err{color:var(--bad)}
 .spin{width:14px;height:14px;border-radius:50%;border:2px solid light-dark(#d9d2ff,#3a3166);border-top-color:light-dark(#4b35b8,#b9adff);animation:spin 1s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}

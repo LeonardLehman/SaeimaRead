@@ -465,19 +465,29 @@ function dialog(html) {
 }
 const aiTools = t => `<div class="aitools">
   <span class="split"><a class="chip" href="${esc(t.href)}" download data-tip="Download a Markdown file with instructions, the official context and the evidence, for a chat LLM with web search (Claude, ChatGPT, Gemini)">⤓ Export file</a><button class="chip" data-act="copy" data-tip="Copy the same text to the clipboard, to paste into a chat LLM">⧉ Copy</button></span>
-  <span class="split"><label class="chip" data-tip="Import the JSON answer an LLM gave, from a file"><input type="file" data-act="file" accept=".json,.txt,.md" hidden>⤒ Import file</label><button class="chip" data-act="paste" data-tip="Import the answer you copied from the chat">⎘ Paste answer</button></span>
-  <button class="chip claude" data-act="ask" data-tip="Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import">✦ Ask Claude</button>
-  <span class="job small" id="aijob" aria-live="polite"></span></div>`;
+  <span class="split"><label class="chip" data-tip="Import the JSON answer an LLM gave, from a file"><input type="file" data-act="file" accept=".json,.txt,.md" hidden><span class="lbl">⤒ Import file</span></label><button class="chip" data-act="paste" data-tip="Import the answer you copied from the chat">⎘ Paste answer</button></span>
+  <span class="split claude"><button class="chip" data-act="ask" data-tip="Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import">✦ Ask Claude</button><button class="chip" data-act="cfg" aria-label="Claude settings" data-tip="Claude settings: API key">⚙</button></span>
+  <span class="job small" id="aijob" data-key="${esc(t.key)}" aria-live="polite"></span></div>`;
 function wireAITools(t, done) {
   const root = $('.aitools'); if (!root) return;
   root.querySelector('[data-act=copy]').onclick = e => copyExport(t.href, e.currentTarget);
   root.querySelector('[data-act=paste]').onclick = () => pasteAnswer(done);
   root.querySelector('[data-act=ask]').onclick = () => askClaude(t, done);
+  root.querySelector('[data-act=cfg]').onclick = () => claudeSettings();
   const f = root.querySelector('[data-act=file]');
-  f.onchange = async () => { const x = f.files[0]; if (x) sendAnswer(await x.text(), x.name, 'file', done); f.value = ''; };
-  fetch('/api/claude').then(r => r.json()).then(s => { const j = s.jobs.find(j => j.kind === t.kind && j.key === t.key && j.status === 'running'); if (j) watchJob(j.id, done); }).catch(() => {});
+  f.onchange = async () => { const x = f.files[0]; f.value = ''; if (x) sendAnswer(await x.text(), x.name, 'file', done); };
+  fetch('/api/claude').then(r => r.json()).then(s => { const j = s.jobs.find(j => j.kind === t.kind && j.key === t.key && j.status === 'running'); if (j) watchJob(j.id, t.key, done); }).catch(() => {});
 }
-function flash(el, text) { const old = el.innerHTML; el.textContent = text; setTimeout(() => el.innerHTML = old, 1800); }
+// a button lights up for a moment: ok = green with ✓, fail = red with ✗; a second flash does not lose the label
+function flash(el, text, kind = 'ok') {
+  if (!el) return;
+  const box = el.querySelector('.lbl') || el;  // the Import label keeps its file input
+  box.dataset.label ??= box.innerHTML;
+  clearTimeout(el._flash);
+  box.textContent = text; el.classList.remove('ok', 'fail', 'warn'); el.classList.add(kind);
+  el._flash = setTimeout(() => { box.innerHTML = box.dataset.label; el.classList.remove('ok', 'fail', 'warn'); delete box.dataset.label; }, 2200);
+}
+const toolBtn = act => $(`.aitools [data-act=${act}]`)?.closest('.chip');
 async function copyExport(href, btn) {
   const get = () => fetch(href).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
   try {
@@ -486,7 +496,7 @@ async function copyExport(href, btn) {
     else await navigator.clipboard.writeText(await get());
     flash(btn, '✓ Copied');
   } catch {
-    const text = await get().catch(e => `Could not make the export: ${e.message}`);
+    const text = await get().catch(e => { flash(btn, '✗ Failed', 'fail'); return `Could not make the export: ${e.message}`; });
     const d = dialog(`<h3>Copy the export</h3><p class="small">The browser did not allow copying. The text is selected below: press Ctrl+C (⌘C), then paste it into the chat.</p><textarea rows="12" readonly></textarea><div class="row end"><button class="chip" data-close>Close</button></div>`);
     const ta = d.querySelector('textarea'); ta.value = text; ta.select();
   }
@@ -501,20 +511,57 @@ async function pasteAnswer(done) {
   d.querySelector('[type=submit]').onclick = () => { d.close(); sendAnswer(ta.value, 'clipboard', 'paste', done); };
 }
 async function sendAnswer(text, name, source, done) {
-  const r = await fetch(`/api/import?filename=${encodeURIComponent(name)}&source=${source}`, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'text/plain'}, body: text});
+  const act = source === 'paste' ? 'paste' : 'file';
+  if (!text.trim()) { flash(toolBtn(act), '✗ Empty', 'fail'); return; }
+  const r = await fetch(`/api/import?filename=${encodeURIComponent(name)}&source=${source}`, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'text/plain'}, body: text})
+    .catch(e => ({ok: false, status: e.message, json: async () => ({})}));
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { dialog(`<h3>Import refused</h3><p>${esc(d.detail || String(r.status))}</p><div class="row end"><button class="chip" data-close>Close</button></div>`); return; }
-  if (d.warnings.length) dialog(`<h3>Imported, with ${d.warnings.length} warnings</h3><p class="small">The answer is shown; these parts were dropped or marked:</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
-  done(d.id);
+  if (!r.ok) {
+    const dl = dialog(`<h3>Import refused</h3><p>${esc(String(d.detail || r.status).replace(/^./, c => c.toUpperCase()))}.</p><p class="small">Nothing was stored. The answer must be the JSON object in the format the export asks for (a chat reply that contains it in a code block works too).</p><div class="row end"><button class="chip" data-close>Close</button></div>`);
+    dl.addEventListener('close', () => flash(toolBtn(act), '✗ Refused', 'fail'));  // the dialog covers the button until then
+    return;
+  }
+  await done(d.id);  // redraws the page with the new answer; then light up the button of the new page
+  if (!d.warnings.length) { flash(toolBtn(act), '✓ Imported'); return; }
+  dialog(`<h3>Imported, with ${d.warnings.length} warnings</h3><p class="small">The answer is shown; these parts were dropped or marked:</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`)
+    .addEventListener('close', () => flash(toolBtn(act), `✓ Imported, ${d.warnings.length} warnings`, 'warn'));
 }
-const CLAUDE_SETUP = `<p>Ask Claude needs an Anthropic API key on the server that runs this app. API use is paid per use in the Claude Console, separately from a claude.ai subscription.</p>
-  <ol class="small"><li>Create a key in the Claude Console (platform.claude.com → API keys).</li>
-  <li>Put the line <code>ANTHROPIC_API_KEY=…</code> in a file named <code>.env</code> next to <code>docker-compose.yml</code> (the file is git-ignored, so the key stays on this computer).</li>
-  <li>Restart the app with <code>launch.cmd</code>.</li></ol>
-  <p class="small">Running the app without Docker instead? <code>ant auth login</code> signs in without a key.</p>`;
+// Claude settings: the API key is typed here, checked by the server and kept in data/secrets/ (never sent back)
+async function claudeSettings(after) {
+  const d = dialog('<h3>Claude settings</h3><p class="muted">Loading…</p>');
+  const draw = (s, note = '') => {
+    d.innerHTML = `<h3>Claude settings</h3>
+     <p>${s.configured ? `<span class="status good">Ready</span> ${esc(s.via)}${s.hint ? ` (key ending ${esc(s.hint)})` : ''}` : '<span class="status none">Not set up</span> Ask Claude needs an Anthropic API key.'}</p>
+     <form class="keyform"><label for="ckey">${s.saved ? 'Replace the saved key' : 'API key'}</label>
+      <div class="row"><input id="ckey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" style="flex:1;min-width:220px" aria-describedby="ckeyhelp">
+      <button class="chip" type="submit">Check and save</button></div>
+      <p class="small" id="cnote" aria-live="polite">${note}</p></form>
+     <div class="small" id="ckeyhelp"><p>Create a key in the Claude Console (platform.claude.com → API keys). API use is paid per use there, separately from a claude.ai subscription.</p>
+      <p>The key is checked with the API (free), then kept on this computer in <code>data/secrets/</code>, which is git-ignored and left out of the Docker image. Only its last four characters are shown again. A key saved here is used before <code>ANTHROPIC_API_KEY</code>.</p>
+      <p>Runs use ${esc(s.model)} with up to 8 web searches. The cost is shown before each run and stored with its answer.</p></div>
+     <div class="row end">${s.saved ? '<button class="chip" data-forget>Forget the saved key</button>' : ''}<button class="chip" data-close>Close</button></div>`;
+    const f = d.querySelector('form'), inp = d.querySelector('#ckey');
+    inp.focus();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const btn = f.querySelector('[type=submit]');
+      if (!inp.value.trim()) { flash(btn, '✗ Empty', 'fail'); return; }
+      btn.disabled = true; d.querySelector('#cnote').textContent = 'Checking the key with the API…';
+      try { const r = await post('/api/claude/key', {key: inp.value}); draw({...s, ...r}, r.checked ? '✓ Saved; the API accepted it.' : 'Saved, but the API could not be reached to check it (offline?).'); flash(d.querySelector('[type=submit]'), '✓ Saved'); after?.(); }
+      catch (err) { btn.disabled = false; inp.value = ''; d.querySelector('#cnote').innerHTML = `<span class="errtext">✗ Not saved: ${esc(err.message)}</span>`; flash(btn, '✗ Refused', 'fail'); }
+    };
+    d.querySelector('[data-forget]')?.addEventListener('click', async () => {
+      if (!confirm('Forget the saved API key? It is deleted from this computer.')) return;
+      const r = await post('/api/claude/key', {key: null}); draw({...s, ...r}, 'The saved key was deleted.'); after?.();
+    });
+  };
+  const s = await fetch('/api/claude').then(r => r.json()).catch(() => null);
+  if (!s) { d.innerHTML = '<h3>Claude settings</h3><p>The app could not be reached.</p><div class="row end"><button class="chip" data-close>Close</button></div>'; return; }
+  draw(s);
+}
 async function askClaude(t, done) {
   const s = await fetch('/api/claude').then(r => r.json()).catch(() => ({configured: false}));
-  if (!s.configured) { dialog(`<h3>Set up Claude</h3>${CLAUDE_SETUP}<div class="row end"><button class="chip" data-close>Close</button></div>`); return; }
+  if (!s.configured) { claudeSettings(); return; }
   const d = dialog(`<h3>Ask ${esc(s.model)}</h3><p class="muted">Preparing the export and counting its tokens…</p>`);
   let e;
   try { e = await post('/api/claude/estimate', {kind: t.kind, term: t.term, bill: t.bill, party: t.party}); }
@@ -527,16 +574,18 @@ async function askClaude(t, done) {
    <div class="row end"><button class="chip" data-close>Cancel</button><button class="chip" type="submit">Ask Claude</button></div>`;
   d.querySelector('[type=submit]').onclick = async () => {
     d.close();
-    try { const j = await post('/api/claude/run', {kind: t.kind, term: t.term, bill: t.bill, party: t.party}); watchJob(j.id, done); }
-    catch (err) { const el = $('#aijob'); if (el) { el.className = 'job small err'; el.textContent = 'Claude: ' + err.message; } }
+    try { const j = await post('/api/claude/run', {kind: t.kind, term: t.term, bill: t.bill, party: t.party}); watchJob(j.id, t.key, done); }
+    catch (err) { const el = $('#aijob'); if (el) { el.className = 'job small err'; el.textContent = 'Claude: ' + err.message; } flash(toolBtn('ask'), '✗ Not started', 'fail'); }
   };
 }
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-function watchJob(id, done) {
+function watchJob(id, key, done) {
   const tick = async () => {
-    const el = $('#aijob'); if (!el) return;  // left the page: the run goes on on the server
+    const el = $('#aijob'); if (el?.dataset.key !== key) return;  // left the page (or opened another bill): the run goes on on the server
     const s = await fetch('/api/claude').then(r => r.json()).catch(() => null);
-    const j = s?.jobs.find(x => x.id === id); if (!j) return;
+    if (!s) { setTimeout(tick, 5000); return; }  // the app is restarting: try again
+    const j = s.jobs.find(x => x.id === id);
+    if (!j) { el.className = 'job small err'; el.textContent = 'The Claude run was lost: the app restarted while it ran.'; return; }
     if (j.status === 'running') {
       el.className = 'job small';
       el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(j.model)}: ${esc(j.phase)} · ${j.searches} searches · ${mmss(Date.now() / 1000 - j.started)} <button class="link" id="aistop">Stop</button>`;
@@ -544,11 +593,13 @@ function watchJob(id, done) {
       setTimeout(tick, 2500);
     } else if (j.status === 'done') {
       el.innerHTML = '';
+      await done(j.answer);
+      flash(toolBtn('ask'), '✓ Answered', 'ok');
       if (j.warnings.length) dialog(`<h3>Claude answered, with ${j.warnings.length} warnings</h3><ul class="small">${j.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
-      done(j.answer);
     } else {
       el.className = 'job small err';
       el.textContent = `Claude ${j.status === 'cancelled' ? 'stopped' : 'failed: ' + j.error}${j.cost ? ` · cost so far $${j.cost.toFixed(2)}` : ''}`;
+      flash(toolBtn('ask'), j.status === 'cancelled' ? 'Stopped' : '✗ Failed', 'fail');
     }
   };
   tick();
@@ -653,7 +704,7 @@ async function billView(bill) {
     wireFullText($('#splist'));
   };
   draw();
-  wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); billView(bill); });
+  wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); return billView(bill); });
   const c = await api('bill_context', {term: b.term, bill: b.bill}).catch(e => e instanceof Stale ? null : {error: e.message});
   if (!c || !$('#bctx')) return;
   if (c.error) { $('#bctx').innerHTML = `<p class="small">Not available: ${esc(c.error)}. The export will still work from the speeches and sitting results.</p>`; return; }
@@ -812,7 +863,7 @@ async function promises(arg) {
    <span id="pstatw"></span></div></div>
   <div class="kpis" id="pk"></div>${answers.length ? '<div class="card ai" style="margin-bottom:16px" id="aicard"></div>' : ''}<div id="plist"></div>`;
   view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => location.hash = 'promises/' + encodeURIComponent(b.dataset.p));
-  wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); promises(party); });
+  wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); return promises(party); });
   const MATCH = {strong: 'A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.', some: 'Related passages in the same area (similarity 0.60–0.70)', none: 'Nothing close in this party\'s debate speeches'};
   let A = null, B = null;
   const vbox = (v, a, mark) => v ? `<div class="verdict">${mark}${B ? stat(STATUS[v.status] || STATUS.unclear) : '<span class="vlabel">AI verdict</span>'} ${esc(v.explanation)} ${origin(v.evidence)}${cite(v.evidence, a, who)}</div>`
@@ -937,11 +988,12 @@ async function llmImports() {
   const el = $('#llmimp'); if (!el) return;
   el.innerHTML = `<h3>AI answers</h3>
    <p class="small">Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app sends the export to the Claude API and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.</p>
-   <p class="small"><b>Claude API:</b> ${cl?.configured ? `ready (${esc(cl.via)}), using ${esc(cl.model)}.` : 'not set up.'}</p>${cl && !cl.configured ? `<details><summary>How to set up Ask Claude</summary>${CLAUDE_SETUP}</details>` : ''}
+   <div class="row"><span class="small"><b>Claude API:</b> ${cl?.configured ? `ready (${esc(cl.via)}), using ${esc(cl.model)}.` : 'not set up: add an API key in the Claude settings.'}</span><button class="chip" id="mcfg">⚙ Claude settings</button></div>
    ${rows?.length ? `<div class="scroll"><table><thead><tr><th>Added</th><th>What</th><th>Model</th><th>How</th><th class="num">Cost</th><th class="num">Warnings</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc((r.imported || '').slice(0, 16).replace('T', ' '))}</td>
      <td>${r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">promises ${esc(r.party)}, ${ord(r.term)}</a>`}</td><td>${esc(r.model)}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
      <td class="num">${r.cost != null ? '$' + r.cost.toFixed(2) : '–'}</td><td class="num">${r.warnings}</td>
      <td><button class="chip" data-del="${esc(r.path)}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small">No AI answers yet.</p>'}`;
+  $('#mcfg').onclick = () => claudeSettings(() => llmImports().catch(() => {}));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm('Delete this AI answer? This cannot be undone.')) return;
     await fetch('/api/enrichments?path=' + encodeURIComponent(b.dataset.del), {method: 'DELETE', headers: {'X-SaeimaRead': '1'}});

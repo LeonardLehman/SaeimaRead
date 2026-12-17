@@ -554,6 +554,23 @@ def api_claude():
     return {**ask.configured(), "model": ask.NAMES[ask.MODEL], "jobs": ask.jobs()}
 
 
+@app.post("/api/claude/key")
+async def api_claude_key(request: Request):
+    """Save an API key typed into the Claude settings (checked first), or forget it with {"key": null}."""
+    from starlette.concurrency import run_in_threadpool
+
+    from saeimaread import ask
+
+    _check_header(request)
+    key = (await request.json()).get("key")
+    if not key:
+        return ask.forget_key()
+    try:
+        return await run_in_threadpool(ask.save_key, key)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
 @app.post("/api/claude/estimate")
 async def api_claude_estimate(request: Request):
     from starlette.concurrency import run_in_threadpool

@@ -1,19 +1,22 @@
 """Ask Claude directly: send the same export a chat LLM would get to the Claude API (with web search), check
 the answer exactly like an import, and store it next to the answers of other AIs.
 
-Credentials: ANTHROPIC_API_KEY (in Docker: put it in a .env file next to docker-compose.yml, which is
-git-ignored), or, when the app runs outside Docker, a sign-in with `ant auth login`.
+Credentials, first found wins: a key saved from the app's Claude settings (data/secrets/, git-ignored),
+ANTHROPIC_API_KEY (in Docker: a .env file next to docker-compose.yml, also git-ignored), or, when the app
+runs outside Docker, a sign-in with `ant auth login`.
 A run takes a few minutes and costs money (shown before it starts and stored with the answer).
 """
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 import uuid
 from pathlib import Path
 
 from . import llm
+from .common import ROOT
 
 MODEL = "claude-opus-5-5"
 NAMES = {"claude-opus-5-5": "Claude Opus 5.5", "claude-opus-5": "Claude Opus 5", "claude-opus-4-8": "Claude Opus 4.8",
@@ -30,19 +33,68 @@ for every statement, the same standard for every party. Search the web when the 
 Your final message must be the JSON object in the return format and nothing else."""
 
 
+KEY_FILE = ROOT / "data" / "secrets" / "anthropic-api-key"
+
+
+def saved_key() -> str | None:
+    try:
+        return KEY_FILE.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def configured() -> dict:
-    """Whether the server has credentials for the Claude API (without calling it)."""
-    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
-        return {"configured": True, "via": "API key"}
+    """Whether the server has credentials for the Claude API (without calling it), and where they come from.
+    Only the key's last four characters ever leave the server."""
+    key = saved_key()
+    if key:
+        return {"configured": True, "via": "key saved in the app", "hint": "…" + key[-4:], "saved": True}
+    env = os.environ.get("ANTHROPIC_API_KEY") or ""
+    if env or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        return {"configured": True, "via": "ANTHROPIC_API_KEY on the server", "hint": "…" + env[-4:] if env else None, "saved": False}
     if os.environ.get("ANTHROPIC_PROFILE") or (Path.home() / ".config" / "anthropic").is_dir():
-        return {"configured": True, "via": "ant sign-in"}
-    return {"configured": False, "via": None}
+        return {"configured": True, "via": "ant sign-in", "hint": None, "saved": False}
+    return {"configured": False, "via": None, "hint": None, "saved": False}
 
 
-def _client():
+def _client(key: str | None = None):
     import anthropic
 
-    return anthropic.Anthropic(timeout=900, max_retries=2)
+    key = key or saved_key()
+    return anthropic.Anthropic(timeout=900, max_retries=2, **({"api_key": key} if key else {}))
+
+
+KEY_RX = re.compile(r"^[A-Za-z0-9_\-]{20,300}$")
+
+
+def save_key(key: str) -> dict:
+    """Check a key against the API (listing models is free), then keep it in data/secrets/."""
+    key = (key or "").strip()
+    if not KEY_RX.match(key):
+        raise ValueError("that does not look like an API key (letters, digits, - and _ only)")
+    try:
+        _client(key).models.list(limit=1)
+        checked = True
+    except Exception as e:
+        import anthropic
+
+        if isinstance(e, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
+            raise ValueError(f"the API refused this key: {_explain(e)}") from None
+        checked = False  # offline: keep it, it is tried on the next run
+    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = KEY_FILE.with_suffix(".tmp")
+    tmp.write_text(key, encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, KEY_FILE)
+    return {**configured(), "checked": checked}
+
+
+def forget_key() -> dict:
+    KEY_FILE.unlink(missing_ok=True)
+    return configured()
 
 
 def _request(text: str) -> dict:
@@ -74,10 +126,10 @@ def _explain(e: Exception) -> str:
     import anthropic
 
     msg = getattr(e, "message", None) or str(e)
-    if "resolve authentication" in msg:
+    if "resolve authentication" in msg:  # no credentials at all
         return "no API key or sign-in is set up on the server"
     if isinstance(e, anthropic.AuthenticationError):
-        return "the API key or sign-in was refused (401): check ANTHROPIC_API_KEY"
+        return "the API key was refused (401): it is wrong, revoked or from another account"
     if isinstance(e, anthropic.PermissionDeniedError):
         return f"not allowed (403): {msg}"
     if isinstance(e, anthropic.RateLimitError):

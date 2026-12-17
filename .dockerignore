@@ -11,3 +11,4 @@ data/models/
 data/enrichments/
 .env
 .env.*
+data/secrets/
