@@ -470,5 +470,36 @@ class ClaudeCodeBridge(unittest.TestCase):
             self.assertEqual(ask.engine(), "api")
 
 
+class DataFixes(unittest.TestCase):
+    def test_attendance_checks_are_not_votes(self):
+        from saeimaread import db
+        self.assertTrue(db.is_registration(["Reģistrējies", "Nereģistrējies"]))
+        self.assertFalse(db.is_registration(["Par", "Pret", "Nebalsoja"]))
+
+    def test_renamed_deputy_is_one_person_but_namesakes_stay_apart(self):
+        from saeimaread import db
+        self.assertEqual(db.person_key("Regīna Ločmele-Luņova"), db.person_key("Regīna Ločmele"))
+        self.assertNotEqual(db.person_key("Janīna Kursīte-Pakule"), db.person_key("Janīna Kursīte"))
+
+
+class Server(unittest.TestCase):
+    def test_only_local_host_names_are_answered(self):
+        # a foreign domain pointed at 127.0.0.1 (DNS rebinding) must not reach the API
+        from app import server
+        opts = [m.kwargs for m in server.app.user_middleware if m.cls.__name__ == "TrustedHostMiddleware"]
+        self.assertTrue(opts and "*" not in opts[0]["allowed_hosts"] and "localhost" in opts[0]["allowed_hosts"])
+
+    def test_interrupted_update_is_reported(self):
+        import tempfile
+        from unittest import mock
+
+        from app import server
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "UPDATE_MARK", Path(d) / "update-running"), \
+                mock.patch.object(server, "meta", return_value=None):
+            self.assertEqual(server.update_status()["state"], "idle")
+            server.UPDATE_MARK.write_text("2026-12-17T15:38:21+00:00", encoding="utf-8")
+            self.assertEqual(server.update_status()["state"], "interrupted")
+
+
 if __name__ == "__main__":
     unittest.main()

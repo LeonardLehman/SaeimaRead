@@ -33,6 +33,8 @@ docker compose up --build          # serve it at http://localhost:8731 (Ctrl+C s
 ```
 
 Port 8731 is set in `docker-compose.yml` (`ports`) and the `PORT` variable in the `Dockerfile`.
+The app answers only to `localhost` and `127.0.0.1`, so other web pages cannot reach it through a domain
+of their own; add names with the `SAEIMA_HOSTS` variable (comma-separated) if you serve it elsewhere.
 
 ## Tabs
 

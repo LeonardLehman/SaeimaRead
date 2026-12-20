@@ -4,6 +4,7 @@ Usage:  python -m saeimaread.db
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -75,6 +76,22 @@ def _d(s: str) -> datetime:
     return datetime.strptime(s, "%d.%m.%Y") if "." in s else datetime.fromisoformat(s)
 
 
+# One person listed under two names in different terms. Evidence for Ločmele: her 15th-term profile lists the
+# 12th and 13th Saeima; the 12th's deputy list has only "Ločmele-Luņova" and the 13th's only "Ločmele". (Janīna
+# Kursīte and Janīna Kursīte-Pakule are two people: both sat in the 12th and 13th, with separate profiles.)
+PERSON_ALIAS = {"regina locmele-lunova": "regina locmele"}
+
+
+def person_key(name: str) -> str:
+    k = fold(name)
+    return PERSON_ALIAS.get(k, k)
+
+
+def is_registration(votes: list[str]) -> bool:
+    """An attendance check ("Deputātu klātbūtnes reģistrācija"), not a vote: nobody votes for or against."""
+    return any("eģistrējies" in v for v in votes)
+
+
 def build_people(con, deps: list[dict]) -> None:
     """Per person: birth year (with source), periods served in the Saeima, years served,
     and debate words per year served within the terms loaded here."""
@@ -86,7 +103,7 @@ def build_people(con, deps: list[dict]) -> None:
     words = {(r[0]): r[1] for r in con.execute("SELECT person, SUM(words) FROM speeches WHERE kind='member' AND role='debate' GROUP BY person")}
     people: dict[str, dict] = {}
     for d in deps:
-        k = fold(d["name"])
+        k = person_key(d["name"])
         p = people.setdefault(k, {"name": d["name"], "periods": {}, "terms": set(), "latest": 0})
         if d["term"] >= p["latest"]:
             p["name"], p["latest"] = d["name"], d["term"]
@@ -97,7 +114,7 @@ def build_people(con, deps: list[dict]) -> None:
     for k, p in people.items():
         for t in p["terms"]:
             if t not in p["periods"] and t in TERM_START:  # own (latest) term: mandate date or term start, to the term's end
-                dep = next((d for d in deps if fold(d["name"]) == k and d["term"] == t), {})
+                dep = next((d for d in deps if person_key(d["name"]) == k and d["term"] == t), {})
                 start = _d(dep["mandate_from"]) if dep.get("mandate_from") else _d(TERM_START[t])
                 end = _d(TERM_START[t + 1]) if t + 1 in TERM_START else today
                 p["periods"][t] = (start, min(end, today))
@@ -180,7 +197,7 @@ def build() -> None:
     deps = json.loads((ROOT / "data" / "index" / "deputies.json").read_text(encoding="utf-8"))
     for d in deps:
         con.execute("INSERT OR REPLACE INTO deputies VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-            fold(d["name"]), d["term"], d["id"], d["name"], d["first"], d["last"], d["faction_now"], d["faction_label"],
+            person_key(d["name"]), d["term"], d["id"], d["name"], d["first"], d["last"], d["faction_now"], d["faction_label"],
             d.get("status"), None, d.get("district"), d.get("url"), int(bool(d.get("new"))) if d["term"] == 15 else None,
             json.dumps(d.get("other_terms", [])), d.get("elected_from"), d.get("mandate_from")))
 
@@ -206,7 +223,7 @@ def build() -> None:
         words = Counter()
         for i, x in enumerate(sp):
             lab = labels.get(x["id"], {})
-            person = fold(x["speaker"]) if x["kind"] == "member" else None
+            person = person_key(x["speaker"]) if x["kind"] == "member" else None
             con.execute("INSERT INTO speeches VALUES(" + ",".join("?" * 37) + ")", (
                 x["id"], s["id"], s["term"], s["date"], i, x["kind"], x["speaker"], person, x.get("deputy_id"),
                 x.get("faction_on_day"), lab.get("role", "chair" if x["kind"] == "chair" else None), x["agenda_title"],
@@ -226,20 +243,23 @@ def build() -> None:
         doc_freq.update(words.keys())
         # a sitting and its continuation share one agenda (and its votes): keep each vote once, with the day it was cast
         day = [v for v in votes if v["time"] and datetime.fromisoformat(v["time"]).astimezone(RIGA).date().isoformat() == s["date"]]
+        stored = 0
         for v in day if day or not votes else votes:
             new = con.execute("INSERT OR IGNORE INTO votes VALUES(?,?,?,?,?,?,?,?,?,?)", (
                 v["id"], s["id"], s["term"], v["time"], v["motive"], v.get("doc_nr"),
                 v["totals"]["Par"], v["totals"]["Pret"], v["totals"]["Atturas"], v["totals"]["Nebalsoja"])).rowcount
             if new:
+                cast = [html.unescape(r["vote"]) for r in v["votes"]]  # Titania encodes some values twice
+                stored += not is_registration(cast)
                 con.executemany("INSERT INTO vote_casts VALUES(?,?,?,?,?)",
-                                [(v["id"], fold(r["name"]), r["name"], (r["faction"] or "").strip(), r["vote"]) for r in v["votes"]])
+                                [(v["id"], person_key(r["name"]), r["name"], (r["faction"] or "").strip(), c) for r, c in zip(v["votes"], cast)])
         members = [x for x in sp if x["kind"] == "member"]
         con.execute("INSERT INTO sittings VALUES(" + ",".join("?" * 22) + ")", (
             s["id"], s["term"], s["date"], s["kind"], s.get("title"), s["source"], s["transcript"], s.get("sitting_page"),
             s.get("agenda_nr"), json.dumps(s.get("alternatives", [])), s.get("updated"),
             "hand" if s.get("annotations") else "rules", int(bool(s.get("audio"))),
             len(sp), sum(x["kind"] == "chair" for x in sp), len(members), sum(x["words"] for x in members),
-            len({x["speaker"] for x in members}), len(day if day or not votes else votes), len(tvotes),
+            len({x["speaker"] for x in members}), stored, len(tvotes),
             sum(1 for l in labels.values() if l.get("vote_id")), None))
     # words said in almost every sitting carry no signal for trends
     n_sit = max(len(per_sitting_words), 1)
@@ -259,7 +279,7 @@ def build() -> None:
     if seats_path.exists():
         for st in json.loads(seats_path.read_text(encoding="utf-8"))["seats"]:
             con.execute("INSERT INTO seats VALUES(?,?,?,?,?,?,?,?)", (st["row"], st["nr"], st["x"], st["y"], st["angle"],
-                        fold(st["name"]) if st["name"] else None, st["name"], st["label"]))
+                        person_key(st["name"]) if st["name"] else None, st["name"], st["label"]))
 
     # voting statistics per deputy and term: participation and agreement with own faction's majority
     rows = con.execute("SELECT vote_id, person, faction, vote FROM vote_casts").fetchall()
@@ -268,6 +288,8 @@ def build() -> None:
         by_vote[r[0]].append(r)
     stats = defaultdict(lambda: {"votes": 0, "cast": 0, "with": 0, "n": 0, "faction": Counter()})
     for vid, rs in by_vote.items():
+        if is_registration([r[3] for r in rs]):
+            continue  # counted as votes, attendance checks made everyone look absent from one vote in seven
         maj = {}
         for f in {r[2] for r in rs}:
             c = Counter(r[3] for r in rs if r[2] == f and r[3] in ("Par", "Pret", "Atturas"))

@@ -11,7 +11,12 @@ addEventListener('unhandledrejection', e => { if (e.reason instanceof Stale) e.p
 const api = (p, o = {}) => {
   const seq = routeSeq;
   return fetch('/api/' + p + (Object.keys(o).length ? '?' + new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)) : ''))
-    .then(r => { if (seq !== routeSeq) throw new Stale(); if (!r.ok) throw new Error(r.status); return r.json(); });
+    .then(async r => {
+      const d = r.ok ? await r.json() : await r.json().catch(() => ({}));
+      if (seq !== routeSeq) throw new Stale();
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `the server answered ${r.status}`);
+      return d;
+    });
 };
 // colour slots: parties that never sat in the same Saeima may share one, so every term's factions stay distinct
 const SLOT = {'AS':1,'NA':2,'JV':3,'PRO':4,'LPV':5,'SV/AJ':6,'ZZS':7,'ST!':8,
@@ -34,6 +39,9 @@ function showTip(e, html) { tip.innerHTML = safeTip(html); tip.style.opacity = 1
 const hideTip = () => tip.style.opacity = 0;
 // any element with data-tip shows it on hover
 document.addEventListener('mousemove', e => { const t = e.target.closest('[data-tip]'); t ? showTip(e, t.dataset.tip) : hideTip(); });
+// and on keyboard focus
+document.addEventListener('focusin', e => { const t = e.target.closest?.('[data-tip]'); if (t && e.target.matches(':focus-visible')) { const b = t.getBoundingClientRect(); showTip({clientX: b.left, clientY: b.bottom - 8}, t.dataset.tip); } });
+document.addEventListener('focusout', hideTip);
 const T = k => (M.topics || {})[k] || k || '–';
 // the key quote, highlighted where it stands in the text
 const qmark = (q, src) => `<mark class="q" ${src === 'rules' ? 'data-tip="Picked automatically: the sentence with the call to vote, or the most on-topic one"' : 'data-tip="Picked by hand"'}>${esc(q)}</mark>`;
@@ -46,6 +54,22 @@ function markQuote(text, quote, src) {
 const badge = d => d.new ? '<span class="badge">new</span>' : d.new === 0 ? '<span class="badge ret">returning</span>' : '';
 const srcBadge = s => s && s !== 'hand' ? `<span class="badge src" data-tip="${esc(s === 'rules' ? 'Automatic keyword/phrase rules – see Methods for accuracy' : s)}">${esc(s)}</span>` : '';
 // a topic name that opens its analysis (for the selected term)
+// votes and sitting results as Titania writes them, in English (the original on hover)
+const VOTE = {Par: 'for', Pret: 'against', Atturas: 'abstained', Nebalsoja: 'did not vote'};
+const voteWord = v => VOTE[v] || v || '';
+const RESULT = {'Pieņemts': 'adopted', 'Likums': 'passed as law', 'Noraidīts': 'rejected', 'Paziņojums': 'adopted, published as a notice', 'Nod. kom.': 'sent to committee',
+  'Nodots komisijai': 'sent to committee', 'Nodots Pieprasījumu komisijai': 'sent to the Requests Committee', 'Iekļauts darba kārtības beigās': 'put at the end of the agenda',
+  'Izskatīts': 'dealt with', 'Izslēgts no DK': 'taken off the agenda', 'Izslēgts no DK līdz turpmākajam komisijas lēmumam': 'taken off the agenda until the committee decides',
+  'Atsaukts': 'withdrawn', 'Iekļauts nākamās sēdes darba kārtībā': 'moved to the next sitting', 'Iekļauts Saeimas sēdes darba kārtībā': 'put on the agenda',
+  'Nav izskatāms': 'not to be considered', 'Atdots kom': 'returned to committee', 'Atbildēts': 'answered'};
+function result(r) {
+  if (!r) return '';
+  const m = /^par (\d*), pret (\d*)(?:, atturas (\d*))?\s*(.*)$/.exec(r), word = (m ? m[4] : r).trim();
+  const en = !m && word === 'Paziņojums' ? 'notice' : RESULT[word] || word;
+  return `<span data-tip="${esc(r)}">${m ? `<span class="nb">${m[1] || 0}–${m[2] || 0}–${m[3] || 0}</span>${en ? ' ' : ''}` : ''}${esc(en)}</span>`;
+}
+const stageName = x => ({'Iesniegts': 'Submitted', 'Prezidijs': 'Presidium', 'Nodošana komis.': 'To committee', 'Izsludināts': 'Promulgated'})[x] || x.replace(/^(\d)\. lasījums$/, (_, n) => ({1: '1st', 2: '2nd', 3: '3rd'})[n] + ' reading');
+const when = iso => { const d = new Date(iso); return isNaN(d) ? String(iso || '–') : d.toLocaleString('en-GB', {day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'}); };
 const topicLink = t => `<a class="tlink" href="#topics/${encodeURIComponent(t)}">${esc(T(t))}</a>`;
 const hbars = (rows, max, fmt = num) => rows.map(r => `<div class="hbar" ${r.tip ? `data-tip="${esc(r.tip)}"` : ''}><span>${r.label}</span><span class="track"><i style="width:${Math.max(1, r.v / (max || 1) * 100)}%;background:${r.color || 'var(--seq)'}"></i>${r.b != null ? `<i class="b" style="width:${Math.max(0.5, r.b / (max || 1) * 100)}%"></i>` : ''}</span><em>${fmt(r.v)}</em></div>`).join('');
 
@@ -54,22 +78,60 @@ const view = $('#view');
 
 // ---------------------------------------------------------------- routing
 const ROUTES = {overview, trending, topics, members, seats, bills, promises, search, sessions, methods};
+// "#bills/19/Lp15" typed by hand works like the encoded link: everything after the first slash is the argument
+function place() {
+  const h = location.hash.slice(1) || 'overview', i = h.indexOf('/');
+  const name = i < 0 ? h : h.slice(0, i);
+  let arg = i < 0 ? '' : h.slice(i + 1);
+  try { arg = decodeURIComponent(arg); } catch { /* a stray % in a typed address */ }
+  return [Object.hasOwn(ROUTES, name) ? name : 'overview', arg];
+}
+// a page opens at its top; going back returns to where it was left (the position is kept per history entry)
+history.scrollRestoration = 'manual';
+let scrollTimer;
+addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(() => history.replaceState({...history.state, y: Math.round(scrollY)}, ''), 200); }, {passive: true});
 async function route() {
   const mine = ++routeSeq;
-  const [name, arg] = (location.hash.slice(1) || 'overview').split('/');
-  document.querySelectorAll('#tabs a').forEach(a => a.setAttribute('aria-current', a.hash === '#' + name ? 'page' : 'false'));
+  clearTimeout(scrollTimer);
+  const y = history.state?.y || 0;
+  const [name, arg] = place();
+  document.querySelectorAll('#tabs a').forEach(a => a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const tab = $('#tabs a[aria-current]'), bar = $('#tabs');
+  if (tab) bar.scrollTo({left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2});  // on a phone the tabs scroll sideways
+  hideTip();
   view.innerHTML = '<p class="muted">Loading…</p>';
-  try { await (ROUTES[name] || overview)(arg && decodeURIComponent(arg)); }
-  catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<p>Could not load: ${esc(err.message)}</p>`; }
+  scrollTo(0, 0);
+  document.title = `${tab?.textContent || 'Overview'} – SaeimaRead`;
+  try { await ROUTES[name](arg); }
+  catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<div class="head"><h1>Could not load this page</h1><p>${esc(err.message)}</p></div><button class="chip" onclick="location.reload()">Try again</button>`; }
+  if (mine !== routeSeq) return;
+  const h = view.querySelector('#prof h2') || (arg && view.querySelector('h1'));
+  if (h) document.title = `${h.firstChild.textContent.trim()} – SaeimaRead`;
+  if (y && (scrollY < 5 || name === 'members')) scrollTo(0, y);
 }
-addEventListener('hashchange', route);
-$('#term').addEventListener('change', e => { term = +e.target.value; route(); });
+// the selected term, kept for this browser tab; pages about one bill or person bring their own term along
+function setTerm(t) {
+  if (!M.terms.some(x => x.term === t)) return;
+  term = t; $('#term').value = t; sessionStorage.setItem('term', t);
+}
+$('#term').addEventListener('change', async e => {
+  setTerm(+e.target.value);
+  const [name, arg] = place();
+  // a bill belongs to one term, and a person may not have sat in the new one: show that term's list instead
+  if (arg && name === 'bills') { location.hash = 'bills'; return; }
+  if (arg && name === 'members' && !(await deputies().catch(() => [])).some(d => d.person === arg)) { location.hash = 'members'; return; }
+  route();
+});
 
 api('meta').then(m => {
   M = m;
   $('#term').innerHTML = m.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima (${t.first.slice(0, 4)}–${t.term === m.terms[0].term ? '' : t.last.slice(0, 4)})</option>`).join('');
   term = m.terms[0].term;
+  setTerm(+sessionStorage.getItem('term'));
+  addEventListener('hashchange', route);  // only now: a page drawn before the topics and terms are known would fail
   route();
+}).catch(err => {
+  view.innerHTML = `<div class="head"><h1>The app did not answer</h1><p>${esc(err.message)}. Is its launcher window still open? Start it with <code>launch.cmd</code>.</p></div><button class="chip" onclick="location.reload()">Try again</button>`;
 });
 
 // ---------------------------------------------------------------- overview
@@ -129,7 +191,7 @@ function spark(t, rows, sits, highlight = []) {
   const tot = {}; rows.forEach(r => tot[r.sitting_id] = (tot[r.sitting_id] || 0) + r.w);
   const v = sits.map(s => { const r = rows.find(x => x.sitting_id === s && x.topic === t); return {s, d: (rows.find(x => x.sitting_id === s) || {}).date, v: r ? r.w / tot[s] : 0}; });
   const mx = Math.max(.05, ...v.map(x => x.v)), W = 170, H = 46, bw = W / Math.max(v.length, 1);
-  return `<div class="card"><div class="small" style="color:var(--ink)">${topicLink(t)}</div><svg viewBox="0 0 ${W} ${H}" height="${H}">${v.map((x, i) => `<rect x="${i * bw + 1}" y="${H - x.v / mx * H}" width="${Math.max(1, bw - 2)}" height="${x.v / mx * H}" rx="1" fill="${highlight.includes(x.s) ? 'var(--s2)' : 'var(--seq)'}" data-tip="${esc(x.d)}: ${pct(x.v, 1)}"/>`).join('')}<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="var(--axis)"/></svg></div>`;
+  return `<div class="card"><div class="small" style="color:var(--ink)">${topicLink(t)}</div><svg class="fill" viewBox="0 0 ${W} ${H}" height="${H}" preserveAspectRatio="none">${v.map((x, i) => `<rect x="${i * bw + 1}" y="${H - x.v / mx * H}" width="${Math.max(1, bw - 2)}" height="${x.v / mx * H}" rx="1" fill="${highlight.includes(x.s) ? 'var(--s2)' : 'var(--seq)'}" data-tip="${esc(x.d)}: ${pct(x.v, 1)}"/>`).join('')}<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="var(--axis)"/></svg></div>`;
 }
 
 // ---------------------------------------------------------------- trending
@@ -149,13 +211,13 @@ async function trending() {
      <em>${t.delta > 0 ? '+' : ''}${(t.delta * 100).toFixed(1)}</em></div>`).join('')}</div>
    <div class="card"><h3>Words on the rise</h3><p class="small">Words used far more in the latest sittings than before (log-odds z-score). Click to search.</p>
     <div class="scroll"><table><thead><tr><th>Word</th><th class="num">Latest</th><th class="num">Before</th><th class="num">z</th></tr></thead><tbody>
-    ${d.words.slice(0, 20).map(w => `<tr class="click" data-q="${esc(w.form)}"><td>${esc(w.form)}</td><td class="num">${w.recent}</td><td class="num">${w.before}</td><td class="num">${w.z.toFixed(1)}</td></tr>`).join('')}
+    ${d.words.slice(0, 20).map(w => `<tr class="click" data-q="${esc(w.form)}"><td><button class="link">${esc(w.form)}</button></td><td class="num">${w.recent}</td><td class="num">${w.before}</td><td class="num">${w.z.toFixed(1)}</td></tr>`).join('')}
     </tbody></table></div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>Every topic over the term</h3><p class="small">Orange bars are the latest sittings.</p>
    <div class="smalls">${Object.keys(M.topics).filter(t => t !== 'other').map(t => spark(t, d.series, sits, d.recent.map(r => r.sitting_id))).join('')}</div></div>`;
   $('#latest').onchange = e => { sessionStorage.setItem('latest', e.target.value); trending(); };
-  view.querySelectorAll('tr[data-q]').forEach(tr => tr.onclick = () => { sessionStorage.setItem('q', tr.dataset.q); location.hash = 'search'; });
+  view.querySelectorAll('tr[data-q]').forEach(tr => tr.onclick = () => { sessionStorage.setItem('q', tr.dataset.q); sessionStorage.setItem('smode', 'words'); location.hash = 'search'; });
 }
 
 // ---------------------------------------------------------------- topics
@@ -166,10 +228,10 @@ async function topics(arg) {
   const d = await api('topic/' + t, {term});
   const facs = d.by_faction.filter(r => r.faction);
   const pos = {}; d.positions.forEach(r => { pos[r.faction] = pos[r.faction] || {}; pos[r.faction][r.position] = r.n; });
-  const mxT = Math.max(...d.over_time.map(r => r.share), .01);
+  const top = d.over_time.reduce((a, r) => r.share > a.share ? r : a, {share: 0}), mxT = Math.max(top.share, .01);
   view.innerHTML = `
   <div class="head"><h1>${esc(T(t))}</h1><p>Pick a topic to see which parties and members carry it, and which side they argue.</p>
-   <div class="chips">${list.map(x => `<a class="chip" href="#topics/${x}" aria-pressed="${x === t}">${esc(T(x))}</a>`).join('')}</div></div>
+   <div class="chips">${list.map(x => `<a class="chip" href="#topics/${x}" ${x === t ? 'aria-current="page"' : ''}>${esc(T(x))}</a>`).join('')}</div></div>
   <div class="grid">
    <div class="card"><h3>Words by party</h3>${hbars(facs.map(r => ({label: sw(r.faction) + esc(r.faction), v: r.w, color: fc(r.faction), tip: `${esc(r.faction)}: ${r.n} speeches`})), facs[0]?.w)}</div>
    <div class="card"><h3>Which side parties argued</h3><p class="small">Speeches with a clear call to vote for or against (hand labels or phrase rules). Grey: no clear call.</p>
@@ -178,19 +240,25 @@ async function topics(arg) {
       <i style="position:static;width:${s / n * 100}%;background:var(--pos);border-radius:3px"></i><i style="position:static;width:${o / n * 100}%;background:var(--neg);border-radius:3px"></i><i style="position:static;width:${u / n * 100}%;background:var(--line);border-radius:3px"></i></span><em>${s}/${o}</em></div>`; }).join('')}
     <div class="legend"><span><i class="sw" style="background:var(--pos)"></i>for</span><span><i class="sw" style="background:var(--neg)"></i>against</span><span><i class="sw" style="background:var(--line)"></i>unclear</span></div></div>
    <div class="card"><h3>Over time</h3><p class="small">Share of all debate words, by ${term === 15 ? 'sitting' : 'month'}.</p>
-    <svg viewBox="0 0 400 120" height="120">${d.over_time.map((r, i, a) => { const bw = 400 / a.length; return `<rect x="${i * bw + 1}" y="${110 - r.share / mxT * 100}" width="${Math.max(1, bw - 2)}" height="${r.share / mxT * 100}" rx="2" fill="var(--seq)" data-tip="${esc(r.period)}: ${pct(r.share, 1)}"/>`; }).join('')}<line x1="0" x2="400" y1="110" y2="110" stroke="var(--axis)"/></svg>
-    <div class="small">${esc(d.over_time[0]?.period || '')} → ${esc(d.over_time.at(-1)?.period || '')}</div></div>
+    <svg class="fill" viewBox="0 0 400 120" height="120" preserveAspectRatio="none">${d.over_time.map((r, i, a) => { const bw = 400 / a.length; return `<rect x="${i * bw + 1}" y="${110 - r.share / mxT * 100}" width="${Math.max(1, bw - 2)}" height="${r.share / mxT * 100}" rx="2" fill="var(--seq)" data-tip="${esc(r.period)}: ${pct(r.share, 1)}"/>`; }).join('')}<line x1="0" x2="400" y1="110" y2="110" stroke="var(--axis)"/></svg>
+    <div class="small">${esc(d.over_time[0]?.period || '')} → ${esc(d.over_time.at(-1)?.period || '')}${top.share ? ` · highest: ${pct(top.share)} (${esc(top.period)})` : ''}</div></div>
    <div class="card"><h3>Members who speak on it most</h3><div class="hbars wide">${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: `${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div></div>
   </div>
-  <div class="card" style="margin-top:16px"><h3>Agenda items that drove it</h3><table><thead><tr><th>Item</th><th>First debated</th><th class="num">Speeches</th><th class="num">Words</th></tr></thead><tbody>
-   ${d.items.map(i => `<tr><td>${esc(i.agenda)}</td><td>${esc(i.date)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td></tr>`).join('')}</tbody></table></div>`;
+  <div class="card" style="margin-top:16px"><h3>Agenda items that drove it</h3><div class="scroll"><table><thead><tr><th>Item</th><th>First debated</th><th class="num">Speeches</th><th class="num">Words</th></tr></thead><tbody>
+   ${d.items.map(i => `<tr><td>${esc(i.agenda)}</td><td>${esc(i.date)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
 // ---------------------------------------------------------------- members
 let depCache = {};
 async function deputies() { return depCache[term] ||= await api('deputies', {term}); }
 async function members(person) {
-  const deps = await deputies();
+  let deps = await deputies(), note = '';
+  if (person && !deps.some(d => d.person === person)) {
+    // e.g. a speaker found in an older debate: go to the last term this person sat in instead of an empty profile
+    const rec = (await api('deputy/' + encodeURIComponent(person), {term})).records[0], asked = term;
+    setTerm(rec.term); deps = await deputies();
+    note = `${rec.name} did not sit in the ${ord(asked)} Saeima, so this is the ${ord(rec.term)}.`;
+  }
   const st = JSON.parse(sessionStorage.getItem('mf') || '{"onlyNew":true,"f":"","q":"","sort":"words","dir":-1}');
   st.sort ||= 'words'; st.dir ||= -1;
   const facs = [...new Set(deps.map(d => d.faction).filter(Boolean))].sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
@@ -203,22 +271,25 @@ async function members(person) {
     ...(term === 15 ? [['participation', 'Votes cast', 'Share of the votes this member took part in'], ['with_faction', 'With party', 'How often they voted like their own party\'s majority']] : [])];
   const numeric = new Set(['age', 'speeches', 'words', 'years_total', 'words_per_year', 'heat', 'participation', 'with_faction']);
   view.innerHTML = `
-  <div class="head"><h1>Members</h1><p>${term === 15 ? `Newly elected members are shown first; switch the filter to see everyone. "New" means the Saeima's own profile lists no earlier term.` : `Deputies of the ${ord(term)} Saeima, including those who left during the term.`} Names can be typed without diacritics (<i>stepanenko</i> finds Stepaņenko). Click a column to sort.</p>
+  <div class="head"><h1>Members</h1><p>${term === 15 ? `"New" means the Saeima's own profile lists no earlier term; switch that filter off to see everyone.` : `Deputies of the ${ord(term)} Saeima, including those who left during the term.`} Names can be typed without diacritics (<i>stepanenko</i> finds Stepaņenko). Click a column to sort.</p>
    <div class="row" style="margin-top:10px"><input id="mq" type="search" placeholder="Find a member" value="${esc(st.q)}" aria-label="Find a member" style="width:min(100%,280px)">
    ${term === 15 ? `<button class="chip" id="onlyNew" aria-pressed="${st.onlyNew}">Newly elected only</button>` : ''}
-   <select id="mf" aria-label="Party"><option value="">All parties</option>${facs.map(f => `<option ${f === st.f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div></div>
+   <select id="mf" aria-label="Party"><option value="">All parties</option>${facs.map(f => `<option ${f === st.f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select><span class="small" id="mcount" role="status"></span></div></div>
   <div id="profile"></div>
-  <div class="card"><div class="scroll"><table><thead><tr>${cols.map(([k, l, t]) => `<th class="${numeric.has(k) ? 'num' : ''}" data-k="${k}" style="cursor:pointer" ${t ? `data-tip="${esc(t)}"` : ''}>${l}${st.sort === k ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody id="mt"></tbody></table></div></div>`;
+  <div class="card"><div class="scroll"><table class="sticky1"><thead><tr>${cols.map(([k, l, t]) => `<th class="${numeric.has(k) ? 'num' : ''}" data-k="${k}" style="cursor:pointer" ${t ? `data-tip="${esc(t)}"` : ''}>${l}${st.sort === k ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody id="mt"></tbody></table></div></div>`;
   const draw = () => {
     sessionStorage.setItem('mf', JSON.stringify(st));
     const qf = fold(st.q);
-    let rows = deps.filter(d => (!st.onlyNew || term !== 15 || d.new) && (!st.f || d.faction === st.f) && (!qf || fold(d.name + ' ' + d.faction).includes(qf)));
+    const found = deps.filter(d => (!st.f || d.faction === st.f) && (!qf || fold(d.name + ' ' + d.faction).includes(qf)));
+    const rows = found.filter(d => !st.onlyNew || term !== 15 || d.new), hidden = found.length - rows.length;
+    $('#mcount').textContent = `${rows.length} of ${deps.length}`;
     const key = st.sort === 'name' ? (d => fold(d.last + ' ' + d.first)) : st.sort === 'top_topic' ? (d => T(d.top_topic)) : (d => d[st.sort]);
     rows.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * st.dir; });
-    $('#mt').innerHTML = rows.map(d => `<tr class="click" data-p="${esc(d.person)}"><td><b>${esc(d.name)}</b> ${term === 15 ? badge(d) : ''}${term === 15 && d.status === 'previous' ? ' <span class="small">(left)</span>' : ''}</td><td style="white-space:nowrap">${sw(d.faction)}${esc(d.faction || '–')}</td>
+    $('#mt').innerHTML = rows.map(d => `<tr class="click" data-p="${esc(d.person)}"><td><a class="rowlink" href="#members/${encodeURIComponent(d.person)}"><b>${esc(d.name)}</b></a> ${term === 15 ? badge(d) : ''}${term === 15 && d.status === 'previous' ? ' <span class="small">(left)</span>' : ''}</td><td style="white-space:nowrap">${sw(d.faction)}${esc(d.faction || '–')}</td>
       <td class="num">${d.age ?? '–'}</td><td class="num">${d.speeches}</td><td class="num">${num(d.words)}</td><td>${esc(d.top_topic ? T(d.top_topic) : '–')}</td>
       <td class="num">${yrs(d.years_total)}</td><td class="num">${num(d.words_per_year)}</td><td class="num">${d.heat == null ? '–' : d.heat.toFixed(2)}</td>
-      ${term === 15 ? `<td class="num">${pct(d.participation)}</td><td class="num">${pct(d.with_faction)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">Nobody matches.</td></tr>`;
+      ${term === 15 ? `<td class="num">${pct(d.participation)}</td><td class="num">${pct(d.with_faction)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? `Nobody newly elected matches, but ${hidden} returning ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : 'Nobody matches.'}</td></tr>`;
+    if ($('#mall')) $('#mall').onclick = () => $('#onlyNew').click();
     view.querySelectorAll('#mt tr[data-p]').forEach(tr => tr.onclick = () => { location.hash = 'members/' + encodeURIComponent(tr.dataset.p); });
   };
   view.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
@@ -230,10 +301,10 @@ async function members(person) {
   $('#mf').onchange = e => { st.f = e.target.value; draw(); };
   if ($('#onlyNew')) $('#onlyNew').onclick = e => { st.onlyNew = !st.onlyNew; e.target.setAttribute('aria-pressed', st.onlyNew); draw(); };
   draw();
-  if (person) await profile(person);
+  if (person) await profile(person, note);
 }
 
-async function profile(person) {
+async function profile(person, note) {
   const d = await api('deputy/' + encodeURIComponent(person), {term});
   const rec = d.records.find(r => r.term === term) || d.records[0];
   const P = d.person;
@@ -248,6 +319,7 @@ async function profile(person) {
    <div class="row" style="justify-content:space-between"><div><h2>${esc(rec.name)} ${term === 15 ? badge(rec) : ''}</h2>
     <div class="small">${sw(rec.faction)}${esc(rec.faction_label || rec.faction || '')}${rec.district ? ' · ' + esc(rec.district) + ' district' : ''}${P?.terms?.filter(t => t !== term).length ? ' · also served in the ' + P.terms.filter(t => t !== term).map(ord).join(', ') + ' Saeima' : ''}${rec.url ? ` · <a href="${esc(rec.url)}">Saeima profile</a>` : ''}</div></div>
     <button class="chip" onclick="location.hash='members'">Close</button></div>
+   ${note ? `<p class="small">${esc(note)}</p>` : ''}
    <div class="kpis" style="margin-top:12px">
     <div class="kpi"><b>${cur.speeches || 0}</b><span>debate speeches in ${cur.sittings || 0} sittings</span></div>
     <div class="kpi"><b>${num(cur.words)}</b><span>words</span></div>
@@ -262,26 +334,22 @@ async function profile(person) {
     <div>
      <h3>Topics</h3>${hbars(tp.slice(0, 8).map(t => ({label: topicLink(t.topic), v: t.w, color: fc(rec.faction), tip: `${t.n} speeches`})), mx) || '<p class="small">No debate speeches yet.</p>'}
      <h3 style="margin-top:14px">Activity by sitting</h3>
-     <svg viewBox="0 0 300 60" height="60">${d.timeline.map((x, i, a) => { const bw = 300 / Math.max(a.length, 1); return `<rect x="${i * bw + 1}" y="${55 - x.w / mxW * 52}" width="${Math.max(1, bw - 2)}" height="${x.w / mxW * 52}" rx="2" fill="${fc(rec.faction)}" data-tip="${esc(x.date)}: ${x.n} speeches, ${num(x.w)} words"/>`; }).join('')}<line x1="0" x2="300" y1="55" y2="55" stroke="var(--axis)"/></svg>
+     <svg class="fill" viewBox="0 0 300 60" height="60" preserveAspectRatio="none">${d.timeline.map((x, i, a) => { const bw = 300 / Math.max(a.length, 1); return `<rect x="${i * bw + 1}" y="${55 - x.w / mxW * 52}" width="${Math.max(1, bw - 2)}" height="${x.w / mxW * 52}" rx="2" fill="${fc(rec.faction)}" data-tip="${esc(x.date)}: ${x.n} speeches, ${num(x.w)} words"/>`; }).join('')}<line x1="0" x2="300" y1="55" y2="55" stroke="var(--axis)"/></svg>
      <p class="small">Calls to vote: ${pos.support || 0} for · ${pos.oppose || 0} against · ${(pos.unclear || 0) + (pos.mixed || 0)} no clear call</p>
      ${d.closest_outside.length ? `<h3 style="margin-top:14px">Votes most like… (other parties)</h3>${hbars(d.closest_outside.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: `${esc(s.faction)} · same vote in ${pct(s.agree)} of ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
      ${d.furthest.length ? `<h3 style="margin-top:14px">Votes least like…</h3>${hbars(d.furthest.slice(0, 5).map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: `${esc(s.faction)} · ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
      ${d.words.length ? `<h3 style="margin-top:14px">Their distinctive words</h3><div class="words">${d.words.map(w => `<span data-tip="${w.n} times, ${w.ratio}× the Saeima average">${esc(w.form)}</span>`).join('')}</div>` : ''}
      ${prevT ? `<h3 style="margin-top:14px">In the ${prevT.term}th Saeima</h3><p class="small">${prevT.speeches} debate speeches, ${num(prevT.words)} words. Main topics: ${prevTopics.map(t => esc(T(t.topic))).join(', ') || '–'}.</p>` : ''}
     </div>
-    <div><h3>Speeches</h3><p class="small">Newest first. Labels marked <span class="badge src">rules</span> are automatic.</p>
-     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>` : ''}<span>${esc(T(s.topic))}</span>${srcBadge(s.topic_src)}<span>${esc(s.role)}</span>${s.vote_cast ? `<span>voted <b>${esc(s.vote_cast)}</b>${s.consistency ? ' (' + esc(s.consistency) + ')' : ''}</span>` : ''}${s.applause ? `<span>${s.applause} applause</span>` : ''}</div>
+    <div><h3>Speeches</h3><p class="small">${d.speeches_total > d.speeches.length ? `The newest ${d.speeches.length} of ${num(d.speeches_total)}.` : 'Newest first.'} Labels marked <span class="badge src">rules</span> are automatic.</p>
+     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>` : ''}<span>${esc(T(s.topic))}</span>${srcBadge(s.topic_src)}<span>${esc(s.role)}</span>${s.vote_cast ? `<span>voted <b>${esc(voteWord(s.vote_cast))}</b>${s.consistency ? ' (' + esc(s.consistency) + ')' : ''}</span>` : ''}${s.applause ? `<span>${s.applause} applause</span>` : ''}</div>
        <div style="font-size:13px;margin-top:2px">${esc(s.agenda)}</div>
        ${s.summary ? `<p style="margin:4px 0">${esc(s.summary)}</p>` : ''}
        <p class="ctx">${esc(s.pre)}${s.hit ? qmark(s.hit, s.quote_src) : ''}${esc(s.post)}</p>
        <details data-id="${esc(s.id)}"><summary>Full text (${s.words} words)</summary><div class="full">Loading…</div></details></div>`).join('') || '<p class="small">None in this term.</p>'}
     </div>
    </div></div>`;
-  $('#profile').querySelectorAll('details[data-id]').forEach(det => det.addEventListener('toggle', async () => {
-    if (!det.open || det.dataset.loaded) return; det.dataset.loaded = 1;
-    const s = await api('speech/' + encodeURIComponent(det.dataset.id));
-    det.querySelector('.full').innerHTML = markQuote(s.text, s.quote, s.quote_src);
-  }));
+  wireFullText($('#profile'));
   $('#prof').scrollIntoView({block: 'start'});
 }
 
@@ -316,7 +384,7 @@ async function seats() {
   $('#hlegend').innerHTML = {faction: facs.map(x => `<span>${sw(x.f)}${esc(x.f || '–')} · ${x.n}</span>`).join('') + (real ? '<span>bold outline = newly elected</span>' : ''),
     new: `<span><i class="sw" style="background:var(--s4)"></i>new (${people.filter(d => d.new).length})</span><span><i class="sw" style="background:var(--axis)"></i>returning (${people.filter(d => !d.new).length})</span>`,
     words: `<span>light → dark: debate words ${range('words')} (square-root scale)</span>`, wpy: `<span>light → dark: words per year in the Saeima ${range('words_per_year')}</span>`,
-    age: `<span>light → dark: age ${range('age')}</span>`, years: `<span>light → dark: years in the Saeima, ${yrs(ext('years_total')[0])} → ${yrs(ext('years_total')[1])}</span>`,
+    age: `<span>light → dark: age ${range('age')}${people.some(d => d.age == null) ? ` · palest grey = birth year unknown (${people.filter(d => d.age == null).length})` : ''}</span>`, years: `<span>light → dark: years in the Saeima, ${yrs(ext('years_total')[0])} → ${yrs(ext('years_total')[1])}</span>`,
     heat: '<span>light = calm · dark = heated words · grey = no speeches</span>', loyal: '<span>light = votes with own party ≤80% · dark = 100% · grey = no votes</span>'}[mode] + (real ? '<span>grey dots: government and President seats</span>' : '');
   const label = d => `${d.first ? d.first[0] + '.' : ''} ${d.last || d.name.split(' ').slice(-1)[0]}`;
   const S = 5;
@@ -371,48 +439,56 @@ function layoutSeats(deps) {
 
 // ---------------------------------------------------------------- search
 async function search() {
-  const st = {text: sessionStorage.getItem('q') || '', faction: '', topic: '', term: String(term)};
+  // the filters stay while the term in the header stays the same
+  const kept = JSON.parse(sessionStorage.getItem('sf') || '{}');
+  const st = {text: sessionStorage.getItem('q') || '', faction: kept.faction || '', topic: kept.topic || '', term: kept.header === term ? kept.term : String(term)};
   const mode = sessionStorage.getItem('smode') || 'words';
+  const EX = mode === 'words' ? ['airBaltic', 'valsts valoda', 'pensijas', 'Rail Baltica'] : ['pensiju palielināšana', 'skolotāju trūkums laukos', 'robežas aizsardzība pret droniem'];
   view.innerHTML = `<div class="head"><h1>Search speeches</h1>
    <div class="chips" role="group" aria-label="Search mode"><button class="chip" data-mode="words" aria-pressed="${mode === 'words'}">Words</button><button class="chip" data-mode="meaning" aria-pressed="${mode === 'meaning'}">Meaning</button></div>
-   <p>${mode === 'words' ? 'Full-text search over every deputy speech in all loaded terms; names and words match without diacritics. Latvian endings are matched by prefix (e.g. <i>budžet</i> finds budžets, budžetu…); diacritics are optional.'
+   <p>${mode === 'words' ? 'Full-text search over every deputy speech in all loaded terms. Latvian endings are matched by prefix (<i>budžet</i> finds budžets, budžetu…), and diacritics are optional.'
      : 'Finds passages that <i>mean</i> something close to your text, even in other words (“pensiju palielināšana” also finds “vecuma pabalstu celšana”). A small multilingual model runs on this computer; nothing is sent anywhere. Write a phrase or a sentence, in Latvian for best results.'}</p>
-   <form class="row" id="sf"><input id="sq" type="search" placeholder="e.g. airBaltic, valsts valoda, pensijas" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Search text">
+   <form class="row" id="sf"><input id="sq" type="search" placeholder="e.g. ${esc(EX[0])}" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Search text">
    <select id="st" aria-label="Term">${M.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima</option>`).join('')}<option value="">All terms</option></select>
    <select id="sfac" aria-label="Party"><option value="">All parties</option>${[...new Set(M.factions.map(f => f.faction))].map(f => `<option>${esc(f)}</option>`).join('')}</select>
    <select id="stop" aria-label="Topic"><option value="">All topics</option>${Object.entries(M.topics).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
-   <button class="chip" type="submit">Search</button></form></div><div id="sres"></div>`;
-  $('#st').value = st.term;
-  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('smode', b.dataset.mode); search(); });
-  const run = async () => {
-    st.text = $('#sq').value; sessionStorage.setItem('q', st.text);
-    if (mode === 'meaning') return runMeaning(st.text);
-    const d = await api('search', {text: st.text, term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value});
-    const hl = s => esc(s).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mark>');
-    $('#sres').innerHTML = `<p class="small">${num(d.count)} matching speeches${d.by_term.length ? ' (' + d.by_term.map(b => `${b.term}th: ${num(b.n)}`).join(', ') + ')' : ''}${d.count > d.rows.length ? `, showing the ${d.rows.length} best` : ''}.</p>` +
-      d.rows.map(r => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(r.position)}</span>` : ''}${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
-        <div style="font-size:13px">${esc(r.agenda)}</div><p style="margin:4px 0">${hl(r.snip)}</p>
-        ${r.quote ? `<p class="ctx" style="margin:4px 0">Key quote: ${qmark(r.quote, r.quote_src)}</p>` : ''}
-        <details data-id="${esc(r.id)}"><summary>Full text (${r.words} words)</summary><div class="full">Loading…</div></details></div>`).join('');
-    $('#sres').querySelectorAll('details[data-id]').forEach(det => det.addEventListener('toggle', async () => {
-      if (!det.open || det.dataset.loaded) return; det.dataset.loaded = 1;
-      const s = await api('speech/' + encodeURIComponent(det.dataset.id));
-      det.querySelector('.full').innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? '\n\nSource: ' + esc(s.transcript) : '');
-    }));
-  };
-  const runMeaning = async text => {
-    $('#sres').innerHTML = '<p class="muted">Searching by meaning… (the first search loads the model, a few seconds)</p>';
+   <button class="chip" type="submit">Search</button></form>
+   <p class="small">Try: ${EX.map(x => `<button class="link" data-ex="${esc(x)}">${esc(x)}</button>`).join(' · ')}</p></div><div id="sres" aria-live="polite"></div>`;
+  $('#st').value = st.term; $('#sfac').value = st.faction; $('#stop').value = st.topic;
+  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('q', $('#sq').value); sessionStorage.setItem('smode', b.dataset.mode); search(); });
+  view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { $('#sq').value = b.dataset.ex; run(); });
+  const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(r.position)}</span>` : ''}${extra}${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
+    <div style="font-size:13px">${esc(r.agenda)}</div>${body}
+    <details data-id="${esc(r.id)}"><summary>Full text (${r.words} words)</summary><div class="full">Loading…</div></details></div>`;
+  let runs = 0;  // typing or changing a filter starts a new search: only the last one may draw
+  const run = async (limit = 40) => {
+    const mine = ++runs, res = $('#sres'), text = $('#sq').value.trim();
+    const f = {term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value};
+    sessionStorage.setItem('q', text); sessionStorage.setItem('sf', JSON.stringify({...f, header: term}));
+    if (mode === 'meaning' && !text) { res.innerHTML = ''; return; }
+    res.innerHTML = `<p class="muted">${mode === 'meaning' ? 'Searching by meaning… (the first search loads the model, a few seconds)' : 'Searching…'}</p>`;
     let d;
-    try { d = await api('semantic', {text, term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value}); }
-    catch (e) { const r = await fetch('/api/semantic?text=x'); const j = await r.json().catch(() => ({})); $('#sres').innerHTML = `<p>${esc(j.detail || e.message)}</p>`; return; }
-    $('#sres').innerHTML = `<p class="small">${d.rows.length} closest passages, one per speech. The score is similarity of meaning (0–1): above ~0.6 is usually on point.</p>` +
-      d.rows.map(r => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(r.position)}</span>` : ''}<span data-tip="Similarity of meaning">${r.score.toFixed(2)}</span>${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
-        <div style="font-size:13px">${esc(r.agenda)}</div><p style="margin:4px 0">…${esc(r.before)}<mark class="sem">${esc(r.passage)}</mark>${esc(r.after)}…</p>
-        <details data-id="${esc(r.id)}"><summary>Full text (${r.words} words)</summary><div class="full">Loading…</div></details></div>`).join('');
-    wireFullText($('#sres'));
+    try { d = await api(mode === 'meaning' ? 'semantic' : 'search', {text, ...f, limit}); }
+    catch (e) { if (e instanceof Stale) throw e; if (mine === runs) res.innerHTML = `<p>Search failed: ${esc(e.message)}</p>`; return; }
+    if (mine !== runs) return;
+    if (mode === 'meaning') {
+      res.innerHTML = (d.rows.length ? `<p class="small">${d.rows.length} closest passages, one per speech. The score is similarity of meaning (0–1): above ~0.6 is usually on point.</p>` : '<p>Nothing close in meaning with these filters.</p>') +
+        d.rows.map(r => card(r, `<span data-tip="Similarity of meaning">${r.score.toFixed(2)}</span>`, `<p style="margin:4px 0">…${esc(r.before)}<mark class="sem">${esc(r.passage)}</mark>${esc(r.after)}…</p>`)).join('');
+    } else {
+      const hl = x => esc(x).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mark>');
+      const others = d.by_term.filter(b => String(b.term) !== f.term);
+      res.innerHTML = `<p class="small">${text ? `${num(d.count)} matching speech${d.count === 1 ? '' : 'es'}${d.count > d.rows.length ? `, the ${d.rows.length} best shown` : ''}.` : `${num(d.count)} debate speeches with these filters, the newest ${d.rows.length} shown.`}
+        ${others.length && f.term ? `In other terms: ${others.map(b => `<button class="link" data-t="${b.term}">${ord(b.term)} (${num(b.n)})</button>`).join(', ')}.` : ''}</p>` +
+        d.rows.map(r => card(r, '', `<p style="margin:4px 0">${hl(r.snip)}${text ? '' : '…'}</p>${r.quote ? `<p class="ctx" style="margin:4px 0">Key quote: ${qmark(r.quote, r.quote_src)}</p>` : ''}`)).join('') +
+        (d.count > d.rows.length && limit < 200 ? `<p><button class="chip" id="smore">Show up to 200</button></p>` : '');
+      res.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { $('#st').value = b.dataset.t; run(); });
+      if ($('#smore')) $('#smore').onclick = () => run(200);
+    }
+    wireFullText(res);
   };
   $('#sf').onsubmit = e => { e.preventDefault(); run(); };
-  if (st.text) run();
+  ['#st', '#sfac', '#stop'].forEach(x => $(x).onchange = () => run());
+  run();
 }
 
 // ---------------------------------------------------------------- LLM round trip (shared)
@@ -476,7 +552,24 @@ function wireAITools(t, done) {
   root.querySelector('[data-act=cfg]').onclick = () => claudeSettings();
   const f = root.querySelector('[data-act=file]');
   f.onchange = async () => { const x = f.files[0]; f.value = ''; if (x) sendAnswer(await x.text(), x.name, 'file', done); };
-  fetch('/api/claude').then(r => r.json()).then(s => { const j = s.jobs.find(j => j.kind === t.kind && j.key === t.key && j.status === 'running'); if (j) watchJob(j.id, t.key, done); }).catch(() => {});
+  fetch('/api/claude').then(r => r.json()).then(s => {
+    const j = s.jobs.find(j => j.kind === t.kind && j.key === t.key), el = $('#aijob');  // the newest run for this page
+    if (!j || el?.dataset.key !== t.key) return;
+    if (j.status === 'running') { watchJob(j.id, t.key, done); return; }
+    // a run that ended while the user was on another page: say how, until dismissed
+    if (jobsSeen().includes(j.id)) return;
+    if (j.status === 'done') el.innerHTML = `<span class="okline">✓ Claude answered ${esc(when(j.finished * 1000))}</span> <button class="link" data-show>Show it</button>`;
+    else jobEnded(el, j);
+    const show = el.querySelector('[data-show]');
+    if (show) show.onclick = () => { seeJob(j.id); done(j.answer); };
+  }).catch(() => {});
+}
+const jobsSeen = () => JSON.parse(localStorage.getItem('jobsSeen') || '[]');
+const seeJob = id => localStorage.setItem('jobsSeen', JSON.stringify([id, ...jobsSeen().filter(x => x !== id)].slice(0, 50)));
+function jobEnded(el, j) {
+  el.className = 'job small err';
+  el.innerHTML = `${esc(`Claude ${j.status === 'cancelled' ? 'was stopped' : 'failed: ' + j.error}${j.cost ? ` · cost so far $${j.cost.toFixed(2)}` : ''}`)} <button class="link">Dismiss</button>`;
+  el.querySelector('button').onclick = () => { seeJob(j.id); el.innerHTML = ''; };
 }
 // a button lights up for a moment: ok = green with ✓, fail = red with ✗; a second flash does not lose the label
 function flash(el, text, kind = 'ok') {
@@ -622,12 +715,12 @@ function watchJob(id, key, done) {
       setTimeout(tick, 2500);
     } else if (j.status === 'done') {
       el.innerHTML = '';
+      seeJob(j.id);
       await done(j.answer);
       flash(toolBtn('ask'), '✓ Answered', 'ok');
       if (j.warnings.length) dialog(`<h3>Claude answered, with ${j.warnings.length} warnings</h3><ul class="small">${j.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
     } else {
-      el.className = 'job small err';
-      el.textContent = `Claude ${j.status === 'cancelled' ? 'stopped' : 'failed: ' + j.error}${j.cost ? ` · cost so far $${j.cost.toFixed(2)}` : ''}`;
+      jobEnded(el, j);
       flash(toolBtn('ask'), j.status === 'cancelled' ? 'Stopped' : '✗ Failed', 'fail');
     }
   };
@@ -681,28 +774,33 @@ async function bills(arg) {
   view.innerHTML = `<div class="head"><h1>Bills and decisions</h1><p>Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context: ask Claude from here, or export it to any chat LLM and import the answer.</p>
    <div class="row"><input id="bq" type="search" placeholder="Filter by title or number, e.g. airBaltic, 22/Lp15" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Filter bills">
    <select id="bk" aria-label="Kind"><option value="">All kinds</option><option value="bill">Bills</option><option value="draft decision">Draft decisions</option><option value="request">Requests</option><option value="question">Questions</option></select></div></div><div id="blist"><p class="muted">Loading…</p></div>`;
+  let runs = 0;
   const run = async (all = false) => {
-    sessionStorage.setItem('bq', $('#bq').value);
+    const mine = ++runs;
+    sessionStorage.setItem('bq', $('#bq').value); sessionStorage.setItem('bk', $('#bk').value);
     const d = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value, limit: all ? 5000 : 200});
+    if (mine !== runs) return;  // a slower answer to an earlier filter
     const rows = d.rows;
-    $('#blist').innerHTML = rows.length ? `<p class="small">${num(d.total)} debated in the ${ord(term)} Saeima${d.total > rows.length ? `, newest ${rows.length} shown – filter above or <button class="link" id="ball">show all</button>` : ''}. Bars: debate speeches per party; outlined part argued against.</p>
-     <div class="card"><div class="scroll"><table><thead><tr><th>Number</th><th>Title</th><th>Last sitting</th><th>Latest result</th><th class="num">Speeches</th><th>Parties in the debate</th><th></th></tr></thead><tbody>
-     ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td>${esc(r.title)}<div class="small">${esc(r.kind || '')}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
-       <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${esc(r.last_result || '')}</td><td class="num">${r.speeches}</td>
+    $('#blist').innerHTML = rows.length ? `<p class="small">${num(d.total)} debated in the ${ord(term)} Saeima${d.total > rows.length ? `, newest ${rows.length} shown – filter above or <button class="link" id="ball">show all</button>` : ''}. Results: votes for–against–abstained. Bars: debate speeches per party; striped part argued against.</p>
+     <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Number</th><th>Title</th><th>Last sitting</th><th>Latest result</th><th class="num">Speeches</th><th>Parties in the debate</th><th></th></tr></thead><tbody>
+     ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td><a class="rowlink clamp" href="#bills/${encodeURIComponent(r.bill)}">${esc(r.title)}</a><div class="small">${esc(r.kind || '')}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
+       <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${result(r.last_result)}</td><td class="num"><span class="only-phone">speeches: </span>${r.speeches}</td>
        <td>${sides(r.sides)}</td><td>${r.llm ? `<span class="badge ai" data-tip="${r.llm} AI answer${r.llm > 1 ? 's – open the bill to compare them' : ''}">AI${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
-      : '<p>No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data) if this list is empty.</p>';
+      : ($('#bq').value || $('#bk').value) ? `<p>No bill of the ${ord(term)} Saeima matches.</p>` : '<p>No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data).</p>';
     $('#blist').querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
     if ($('#ball')) $('#ball').onclick = () => run(true);
   };
   let t; $('#bq').oninput = () => { clearTimeout(t); t = setTimeout(() => run(), 250); }; $('#bk').onchange = () => run();
-  run();
+  $('#bk').value = sessionStorage.getItem('bk') || '';
+  await run();
 }
 // one small bar per party: width = speeches, outlined part = speeches arguing against
 const sides = s => `<span class="sides">${Object.entries(s || {}).sort((a, b) => b[1].n - a[1].n).map(([f, v]) =>
   `<span data-tip="<b>${esc(f)}</b>: ${v.n} speeches · ${v.support} for · ${v.oppose} against" style="width:${Math.min(60, 4 + v.n * 3)}px;background:${fc(f)}">${v.oppose ? `<i style="width:${Math.round(v.oppose / v.n * 100)}%"></i>` : ''}</span>`).join('')}</span>`;
 
 async function billView(bill) {
-  const bt = +(bill.match(/(\d+)$/) || [0, term])[1];  // 22/Lp15 → 15th Saeima, whatever term is selected
+  const bt = +(bill.match(/(\d+)$/) || [0, term])[1];  // 22/Lp15 → 15th Saeima, whatever term was selected
+  setTerm(bt);
   const d = await api('bill', {term: bt, bill});
   const b = d.bill, answers = d.llm || [];
   const byId = Object.fromEntries(answers.map(a => [a._id, a]));
@@ -713,7 +811,7 @@ async function billView(bill) {
   d.speeches.filter(s => s.role === 'debate').forEach(s => { const p = parties[s.faction || '?'] ||= {n: 0, support: 0, oppose: 0}; p.n++; if (s.position === 'support') p.support++; if (s.position === 'oppose') p.oppose++; });
   const maxN = Math.max(1, ...Object.values(parties).map(p => p.n));
   view.innerHTML = `<p><a href="#bills">← All bills</a></p><div class="head"><h1>${esc(b.title)}</h1>
-   <p>${esc(b.bill)} · ${esc(b.kind || '')} · ${ord(b.term)} Saeima${b.submitter ? ' · submitted by ' + esc(b.submitter) : ''}${b.committee ? ' · ' + esc(b.committee) : ''} <span id="blinks"></span></p>
+   <p>${esc(b.bill)} · ${esc(b.kind || '')} · ${ord(b.term)} Saeima${b.submitter ? ' · submitted by ' + esc(b.submitter) : ''}${b.committee && b.committee !== b.submitter ? ' · ' + esc(b.committee) : ''} <span id="blinks"></span></p>
    ${aiTools(target)}</div>
   <div class="grid">
    <div class="card"><h3>Official context</h3><div id="bctx"><p class="muted">Fetching the Titania page and the explanatory memo…</p></div></div>
@@ -722,7 +820,7 @@ async function billView(bill) {
   </div>
   <div class="card ai" style="margin-top:16px" id="aicard"></div>
   <div class="card" style="margin-top:16px"><h3>Votes</h3>${d.votes.length ? voteTable(d.votes)
-      : `<p class="small">${b.term === 15 ? 'No recorded vote is linked to these speeches.' : 'Per-deputy votes are loaded for the 15th Saeima only.'} Results per sitting: ${b.events.map(e => `${esc(e.date)} ${esc(e.result)}`).join('; ') || '–'}</p>`}</div>
+      : `<p class="small">${b.term === 15 ? 'No recorded vote is linked to these speeches.' : 'Per-deputy votes are loaded for the 15th Saeima only.'} Results per sitting (for–against–abstained): ${b.events.map(e => `${esc(e.date)} ${result(e.result) || '–'}`).join('; ') || '–'}</p>`}</div>
   <h2>Speeches (${d.speeches.length})</h2><div id="splist"></div>`;
   const draw = () => {
     const sel = aiSel(sk, answers), A = byId[sel.a], B = sel.mode === 'compare' ? byId[sel.b] : null;
@@ -739,7 +837,7 @@ async function billView(bill) {
   if (c.error) { $('#bctx').innerHTML = `<p class="small">Not available: ${esc(c.error)}. The export will still work from the speeches and sitting results.</p>`; return; }
   $('#blinks').innerHTML = ` · <a href="${esc(c.url)}" target="_blank" rel="noopener">Titania</a>${c.likumi_url ? ` · <a href="${esc(c.likumi_url)}" target="_blank" rel="noopener">law on likumi.lv</a>` : ''}`;
   const m = c.memo || {};
-  $('#bctx').innerHTML = `${c.stages?.length ? `<div class="stages">${c.stages.map(s => `<div class="${s.date ? 'done' : ''}"><b>${esc(s.stage)}</b><span>${esc(s.date || '')}</span><span>${esc(s.result || '')}</span></div>`).join('')}</div>` : ''}
+  $('#bctx').innerHTML = `${c.stages?.length ? `<div class="stages">${c.stages.map(s => `<div class="${s.date ? 'done' : ''}"><b data-tip="${esc(s.stage)}">${esc(stageName(s.stage))}</b><span>${esc(s.date || '')}</span><span>${result(s.result)}</span></div>`).join('')}</div>` : ''}
     <p class="small">${[c.committee && 'Committee: ' + esc(c.committee), c.rapporteur && 'Rapporteur: ' + esc(c.rapporteur), c.submitters && 'Submitted by: ' + esc(c.submitters)].filter(Boolean).join(' · ')}</p>
     ${m.text ? `<p class="small"><b>${m.kind === 'memo' ? 'Explanatory memo (anotācija)' : b.kind === 'bill' ? 'Bill text' : 'Text of the proposal'}</b> – <a href="${esc(m.url)}" target="_blank" rel="noopener">source document</a>${m.kind === 'memo' ? '' : ' (no separate memo was found)'}</p>
       <div class="full" style="max-height:220px">${esc(m.text.slice(0, 2500))}${m.text.length > 2500 ? '…' : ''}</div>
@@ -804,7 +902,7 @@ function speechCard(s, A, B, who) {
   const claims = (v, a, mark) => (v?.claims || []).map(c => `<li>${mark}${stat(VERDICT[c.verdict] || VERDICT.unverifiable)} ${esc(c.claim)} <span class="small">${esc(c.explanation)}</span> ${cite(c.sources, a, who)}</li>`).join('');
   const cl = B ? claims(x, A, AB('a') + ' ') + claims(y, B, AB('b') + ' ') : claims(x, A, '');
   return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span><span>${esc(s.role || '')}</span>
-     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="How this deputy voted on the motion argued about">voted ${esc(s.vote_cast)}</span>` : ''}
+     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="How this deputy voted on the motion argued about">voted ${esc(voteWord(s.vote_cast))}</span>` : ''}
      ${B ? tag(x, AB('a'), `Stance according to ${A.model}${differ ? ' – the two AIs disagree' : ''}`) + tag(y, AB('b'), `Stance according to ${B.model}${differ ? ' – the two AIs disagree' : ''}`)
          : tag(x, 'AI:', `Stance according to ${A?.model || 'the AI answer'}`)}</div>
      ${s.quote ? `<p class="ctx" style="margin:4px 0">${qmark(s.quote, s.quote_src)}</p>` : ''}
@@ -845,7 +943,7 @@ function compareBill(A, B, who, speeches) {
    <p>${both.length ? `Both judged ${both.length} speeches and give the same stance for <b>${both.length - differ.length}</b> (${Math.round((both.length - differ.length) / both.length * 100)}%).` : 'No speech was judged by both.'}
     ${onlyA || onlyB ? `<span class="small">Judged by one only: ${onlyA} by ${AB('a')}, ${onlyB} by ${AB('b')}.</span>` : ''}</p>
    ${differ.length ? `<div class="scroll"><table class="cmpt"><thead><tr><th>Where they disagree</th><th>${AB('a')}</th><th>${AB('b')}</th><th>Rules</th><th>Voted</th></tr></thead><tbody>
-     ${differ.map(s => `<tr><td>${esc(who[s.id])}<div class="small">${esc(s.date)}</div></td><td>${tag(sa[s.id])}</td><td>${tag(sb[s.id])}</td><td>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>` : '–'}</td><td>${esc(s.vote_cast || '–')}</td></tr>`).join('')}</tbody></table></div>
+     ${differ.map(s => `<tr><td>${esc(who[s.id])}<div class="small">${esc(s.date)}</div></td><td>${tag(sa[s.id])}</td><td>${tag(sb[s.id])}</td><td>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>` : '–'}</td><td>${esc(voteWord(s.vote_cast) || '–')}</td></tr>`).join('')}</tbody></table></div>
      <p class="small">"Rules" is the app's own reading of the speaker's call to vote; "voted" is the recorded vote, where there is one.</p>` : ''}
    <h4>In short</h4>${two(a => para(a.summary))}
    <h4>Outcome so far</h4>${two(a => para(a.outcome))}
@@ -859,9 +957,16 @@ function compareBill(A, B, who, speeches) {
 }
 function wireFullText(root) {
   root.querySelectorAll('details[data-id]').forEach(det => det.addEventListener('toggle', async () => {
-    if (!det.open || det.dataset.loaded) return; det.dataset.loaded = 1;
-    const s = await api('speech/' + encodeURIComponent(det.dataset.id));
-    det.querySelector('.full').innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? '\n\nSource: ' + esc(s.transcript) : '');
+    if (!det.open || det.dataset.loaded) return;
+    det.dataset.loaded = 1;
+    const box = det.querySelector('.full');
+    try {
+      const s = await api('speech/' + encodeURIComponent(det.dataset.id));
+      box.innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? `\n\nSource: <a href="${esc(s.transcript)}" target="_blank" rel="noopener">${esc(s.transcript)}</a>` : '');
+    } catch (e) {
+      delete det.dataset.loaded;  // opening it again tries again
+      if (!(e instanceof Stale)) box.textContent = `Could not load the text: ${e.message}. Close and open to try again.`;
+    }
   }));
 }
 
@@ -894,7 +999,7 @@ async function promises(arg) {
   view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => location.hash = 'promises/' + encodeURIComponent(b.dataset.p));
   wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); return promises(party); });
   const MATCH = {strong: 'A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.', some: 'Related passages in the same area (similarity 0.60–0.70)', none: 'Nothing close in this party\'s debate speeches'};
-  let A = null, B = null;
+  let A = null, B = null, shown = 25;
   const vbox = (v, a, mark) => v ? `<div class="verdict">${mark}${B ? stat(STATUS[v.status] || STATUS.unclear) : '<span class="vlabel">AI verdict</span>'} ${esc(v.explanation)} ${origin(v.evidence)}${cite(v.evidence, a, who)}</div>`
     : B ? `<div class="verdict none">${mark}<span class="small">No verdict in this answer.</span></div>` : '';
   const render = () => {
@@ -905,7 +1010,7 @@ async function promises(arg) {
     const c = k => d.promises.filter(p => p.match === k).length;
     $('#pk').innerHTML = `<div class="kpi"><b>${d.promises.length}</b><span>promises found in the programme</span></div>
       <div class="kpi"><b>${c('strong')}</b><span>with a close passage in the party's speeches</span></div><div class="kpi"><b>${c('some')}</b><span>with related passages</span></div><div class="kpi"><b>${c('none')}</b><span>not raised in its speeches</span></div>`;
-    $('#plist').innerHTML = rows.map(p => `<div class="card promise${differ(p) ? ' differ' : ''}"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: 'close passage', some: 'related passage', none: 'not in debates'}[p.match]}</span>
+    $('#plist').innerHTML = `<p class="small">${rows.length === d.promises.length ? `All ${rows.length} promises` : `${rows.length} of ${d.promises.length} promises`}${rows.length > shown ? `, the first ${shown} shown` : ''}.</p>` + rows.slice(0, shown).map(p => `<div class="card promise${differ(p) ? ' differ' : ''}"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: 'close passage', some: 'related passage', none: 'not in debates'}[p.match]}</span>
         ${B ? [[va(p), 'a', A], [vb(p), 'b', B]].map(([v, x, a]) => v ? `<span class="pair">${AB(x)}${stat(STATUS[v.status] || STATUS.unclear, 'Verdict of ' + a.model)}</span>` : '').join('') + (differ(p) ? '<span class="small">the AIs disagree</span>' : '')
           : va(p) ? stat(STATUS[va(p).status] || STATUS.unclear, 'AI verdict – see the reason below') : ''}<span class="small">${esc(p.id)}</span></div>
       <p class="ptext">${esc(p.text)}</p>
@@ -914,7 +1019,8 @@ async function promises(arg) {
       ${p.own.length > 2 || p.others.length || p.bills.length ? `<details><summary>More evidence${p.bills.length ? ` · ${p.bills.length} related bills` : ''}</summary>
         ${p.own.slice(2).map(evid).join('')}
         ${p.others.length ? `<p class="small" style="margin:8px 0 0"><b>Other parties on this</b></p>${p.others.map(evid).join('')}` : ''}
-        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>Bills those debates were about</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${esc(b.title || '')}${b.party_vote ? ` · ${esc(party)} voted <b>${esc(b.party_vote)}</b>` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') || '<p>No promises match.</p>';
+        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>Bills those debates were about</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${esc(b.title || '')}${b.party_vote ? ` · ${esc(party)} voted <b>${esc(voteWord(b.party_vote))}</b>` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') + (rows.length > shown ? `<p><button class="chip" id="pmore">Show ${Math.min(25, rows.length - shown)} more</button> <button class="chip" id="pall">Show all ${rows.length}</button></p>` : '');
+    if ($('#pmore')) { $('#pmore').onclick = () => { shown += 25; render(); }; $('#pall').onclick = () => { shown = rows.length; render(); }; }
   };
   const draw = () => {
     if (answers.length) {
@@ -926,12 +1032,12 @@ async function promises(arg) {
       $('#pstatw').innerHTML = `<select id="pstat" aria-label="AI verdict"><option value="">Any AI verdict</option>${B ? `<option value="differ">Where the AIs disagree</option><option value="same">Where they agree</option>` : ''}
         ${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}">${B ? 'A: ' : ''}${esc(l)}</option>`).join('')}</select>`;
       $('#pstat').value = st.status;
-      $('#pstat').onchange = e => { st.status = e.target.value; render(); };
+      $('#pstat').onchange = e => { st.status = e.target.value; shown = 25; render(); };
     }
     render();
   };
-  $('#ptop').onchange = e => { st.topic = e.target.value; render(); };
-  $('#pmat').onchange = e => { st.match = e.target.value; render(); };
+  $('#ptop').onchange = e => { st.topic = e.target.value; shown = 25; render(); };
+  $('#pmat').onchange = e => { st.match = e.target.value; shown = 25; render(); };
   draw();
 }
 const ORDER = ['kept', 'partly_kept', 'in_progress', 'not_kept', 'broken', 'no_action', 'unclear'];
@@ -973,11 +1079,12 @@ async function sessions() {
   const rows = await api('sessions');
   const ok = rows.filter(r => !r.error), bad = rows.filter(r => r.error);
   const by = t => ok.filter(r => r.term === t);
-  view.innerHTML = `<div class="head"><h1>Downloaded sessions</h1><p>Every sitting the crawler found and what was extracted from it. Edited transcripts are preferred; the unedited live transcript is used until the edited one is published, or where it is pinned (timestamps for audio).</p></div>
+  view.innerHTML = `<div class="head"><h1>Downloaded sessions</h1><p>Every sitting the crawler found and what was extracted from it. Edited transcripts are preferred; the unedited live transcript is used until the edited one is published, or where it is pinned (timestamps for audio). The table lists the term chosen at the top.</p></div>
   <div class="kpis">${[...new Set(ok.map(r => r.term))].sort((a, b) => b - a).map(t => `<div class="kpi"><b>${by(t).length}</b><span>${ord(t)} Saeima sittings · ${num(by(t).reduce((a, r) => a + r.speeches, 0))} deputy speeches · ${num(by(t).reduce((a, r) => a + (r.votes || 0), 0))} vote records</span></div>`).join('')}
    <div class="kpi"><b>${bad.length}</b><span>failed to download or parse</span></div></div>
-  <div class="card"><div class="scroll"><table><thead><tr><th>Date</th><th>Term</th><th>Kind</th><th>Transcript</th><th class="num">Turns</th><th class="num">Chair</th><th class="num">Deputy speeches</th><th class="num">Words</th><th class="num">Speakers</th><th class="num" data-tip="Vote results read out in the text / per-deputy records from Titania / speeches linked to the vote they argued about">Votes text/records/linked</th><th>Labels</th><th>Audio</th></tr></thead><tbody>
-  ${ok.map(r => `<tr><td style="white-space:nowrap">${esc(r.date)}</td><td>${r.term}</td><td>${esc(r.kind)}</td><td><a href="${esc(r.transcript)}">${esc(r.source)}</a>${JSON.parse(r.alternatives || '[]').length ? ' <span class="small" data-tip="An alternative transcript exists for this day">+alt</span>' : ''}</td>
+  <h2>${ord(term)} Saeima: ${by(term).length} sittings</h2>
+  <div class="card"><div class="scroll"><table><thead><tr><th>Date</th><th>Kind</th><th>Transcript</th><th class="num">Turns</th><th class="num">Chair</th><th class="num">Deputy speeches</th><th class="num">Words</th><th class="num">Speakers</th><th class="num" data-tip="Vote results read out in the text / per-deputy records from Titania / speeches linked to the vote they argued about">Votes text/records/linked</th><th>Labels</th><th>Audio</th></tr></thead><tbody>
+  ${by(term).map(r => `<tr><td style="white-space:nowrap">${esc(r.date)}</td><td>${esc(r.kind)}</td><td><a href="${esc(r.transcript)}">${esc(r.source)}</a>${JSON.parse(r.alternatives || '[]').length ? ' <span class="small" data-tip="An alternative transcript exists for this day">+alt</span>' : ''}</td>
     <td class="num">${r.turns}</td><td class="num">${r.chair_turns}</td><td class="num">${r.speeches}</td><td class="num">${num(r.words)}</td><td class="num">${r.speakers}</td><td class="num">${r.text_votes}/${r.votes || 0}/${r.linked || 0}</td><td>${esc(r.labels)}</td><td>${r.audio ? '✓' : ''}</td></tr>`).join('')}
   </tbody></table></div></div>
   ${bad.length ? `<div class="card" style="margin-top:16px"><h3>Problems</h3><table><tbody>${bad.map(r => `<tr><td>${esc(r.date || '')}</td><td><a href="${esc(r.transcript)}">${esc(r.title || r.id)}</a></td><td class="small">${esc(r.error)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
@@ -1000,11 +1107,14 @@ async function methods() {
     <p class="small">A position is the speaker's last call to vote. Calls inside an "if" clause ("ja mēs šo atbalstīsim, tad…") and fallbacks ("ja mēs šo neatbalstīsim, tad aicinu noraidīt visu likumprojektu") are hypotheticals, not the speaker's own side, and are skipped.</p>
     <p class="small">Most topic disagreements are between two defensible topics: ${(e.topic_confusions || []).slice(0, 4).map(c => `${esc(T(c.hand))} vs ${esc(T(c.rules))} (${c.n})`).join(', ')}. Sentiment from rules is too weak to show, so the app uses heat (sharpness of language) instead. Run <code>python -m saeimaread.analyze --sitting ID</code> with an Anthropic API key to label sittings with Claude.</p></div>
    <div class="card"><h3>Pipeline</h3><pre>crawl  → sitting pages, transcripts, Titania votes, deputies
+context → programmes, agendas, bill pages, memos
 parse  → speaker turns, agenda items, vote results in text
 label  → topic / position / heat, link speech → vote
 audio  → voice intensity (pinned sittings with audio)
-db     → data/saeima.db (SQLite + full-text index)</pre>
-    <p class="small">Data: <a href="https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/">saeima.lv sittings</a>, transcripts, <a href="https://titania.saeima.lv/LIVS15/saeimalivs2_dk.nsf/DK?ReadForm&calendar=1">Titania votes</a>, deputy lists and profiles. Built ${esc(M.built)}.</p></div>
+db     → data/saeima.db (SQLite + full-text index)
+embed  → passages for the meaning search
+promises → programme promises matched to speeches</pre>
+    <p class="small">Data: <a href="https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/">saeima.lv sittings</a>, transcripts, <a href="https://titania.saeima.lv/LIVS15/saeimalivs2_dk.nsf/DK?ReadForm&calendar=1">Titania votes</a>, deputy lists and profiles. Built ${esc(when(M.built))}.</p></div>
   </div>
   <div class="card" style="margin-top:16px" id="upd"><h3>Update the data</h3><p class="muted">Loading…</p></div>
   <div class="card" style="margin-top:16px" id="llmimp"><h3>AI answers</h3><p class="muted">Loading…</p></div>
@@ -1018,7 +1128,7 @@ async function llmImports() {
   el.innerHTML = `<h3>AI answers</h3>
    <p class="small">Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.</p>
    <div class="row"><span class="small"><b>Ask Claude:</b> ${cl?.configured ? `ready – ${esc(cl.via)}, using ${esc(cl.model)}.` : cl?.engine === 'code' ? 'Claude Code on this computer is not ready: see the Claude settings.' : 'no API key: add one in the Claude settings.'}</span><button class="chip" id="mcfg">⚙ Claude settings</button></div>
-   ${rows?.length ? `<div class="scroll"><table><thead><tr><th>Added</th><th>What</th><th>Model</th><th>How</th><th class="num">Cost</th><th class="num">Warnings</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc((r.imported || '').slice(0, 16).replace('T', ' '))}</td>
+   ${rows?.length ? `<div class="scroll"><table><thead><tr><th>Added</th><th>What</th><th>Model</th><th>How</th><th class="num">Cost</th><th class="num">Warnings</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(when(r.imported))}</td>
      <td>${r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">promises ${esc(r.party)}, ${ord(r.term)}</a>`}</td><td>${esc(r.model)}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
      <td class="num">${r.cost != null ? '$' + r.cost.toFixed(2) : '–'}</td><td class="num">${r.warnings}</td>
      <td><button class="chip" data-del="${esc(r.path)}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small">No AI answers yet.</p>'}`;
@@ -1038,10 +1148,11 @@ async function updateCard() {
   try { u = await api('update'); } catch (err) { el.innerHTML = `<h3>Update the data</h3><p>Status unavailable: ${esc(err.message)}</p>`; return; }
   const running = u.state === 'running';
   const status = {
-    idle: `Last built ${esc(u.built || '–')}.`,
-    running: `Running since ${esc((u.started || '').replace('T', ' '))}…`,
-    done: `Finished ${esc((u.finished || '').replace('T', ' '))}. <button class="chip" onclick="location.reload()">Reload to see the new data</button>`,
-    failed: `Failed ${esc((u.finished || '').replace('T', ' '))}: ${esc(u.error || '')}`,
+    idle: `Last built ${esc(when(u.built))}.`,
+    interrupted: `<span class="errtext">The update started ${esc(when(u.started))} did not finish: the app was stopped meanwhile.</span> Start it again; what was already downloaded is kept. Data built ${esc(when(u.built))}.`,
+    running: `Running since ${esc(when(u.started))}. Keep the launcher window open until it ends.`,
+    done: `Finished ${esc(when(u.finished))}. <button class="chip" onclick="location.reload()">Reload to see the new data</button>`,
+    failed: `Failed ${esc(when(u.finished))}: ${esc(u.error || '')}`,
   }[u.state] || esc(u.state);
   const scrolled = el.querySelector('pre');
   const atBottom = !scrolled || scrolled.scrollTop + scrolled.clientHeight >= scrolled.scrollHeight - 8;
@@ -1067,10 +1178,10 @@ const CAVEATS = [
   ['Party on the day', 'Each speech carries the faction printed next to the speaker in the transcript, or in the day\'s vote records. Deputy lists only show today\'s faction.'],
   ['Chair and procedure', 'The chair\'s turns, deadline settings and announcements are left out of every topic, position and heat figure.'],
   ['Edited vs unedited', 'The Saeima corrects transcripts for a few days. The newest sittings may still use the unedited text; rerun the crawler to pick up edited versions.'],
-  ['Votes', 'Per-deputy votes are loaded for the 15th Saeima only (a whole term is ~10 000 pages; <code>crawl --votes-14</code> adds them). Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.'],
-  ['Seat map', 'Seats come from the Saeima\'s own seating chart for the current chamber; older terms have no published seating, so the map always shows the 15th Saeima.'],
+  ['Votes', '“Votes cast” counts real votes only; attendance checks are left out. Per-deputy votes are loaded for the 15th Saeima only (a whole term is ~10 000 pages; <code>crawl --votes-14</code> adds them). Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.'],
+  ['Seat map', 'Seats come from the Saeima\'s own seating chart for the current chamber; older terms have no published seating, so their members are drawn in the same shape grouped by party, not where they sat.'],
   ['Terms covered', 'Transcripts of the 12th–15th Saeima (2014–) are loaded from saeima.lv. Earlier terms exist as transcripts too and can be added with <code>crawl --terms 11 10 …</code>.'],
-  ['Ages', 'Birth years of 15th-Saeima deputies come from the Central Election Commission\'s 2026 candidate data (self-declared). For people who served only earlier, Wikidata is used, marked as such; some have none. Ages are "this year minus birth year", so may be one too high.'],
+  ['Ages', 'Birth years of 15th-Saeima deputies come from the Central Election Commission\'s 2026 candidate data (self-declared). For people who served only earlier, Wikidata is used, marked as such; some have none (about half of those who sat only in the 14th Saeima). Ages are "this year minus birth year", so may be one too high.'],
   ['Words per year in the Saeima', 'Debate words in the 12th–15th Saeima divided by the time the person served in those terms (exact dates from the Saeima profile; own latest term from mandate date or term start). Years in the Saeima counts all terms since 1993. Members of a few weeks extrapolate wildly; ranks only include people with six months or more.'],
   ['Bills', 'Speeches are linked to bill numbers by matching each agenda item of a sitting to the Titania agenda of that day. The explanatory memo is taken from the bill\'s first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported.'],
   ['Promise tracker', 'Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party\'s own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.'],

@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -26,6 +27,10 @@ def find_db() -> Path:
 DB = find_db()
 
 app = FastAPI(title="SaeimaRead", docs_url="/api/docs")
+# answer only to this computer's own names: otherwise a web page could point its domain at 127.0.0.1 (DNS
+# rebinding) and then read the app, start Claude runs or crawls as if it were the app itself
+HOSTS = ["localhost", "127.0.0.1", *filter(None, os.environ.get("SAEIMA_HOSTS", "").split(","))]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 
 
 @app.middleware("http")
@@ -79,7 +84,7 @@ def api_sessions():
 def api_overview(term: int = 15):
     k = q(f"""SELECT COUNT(DISTINCT sitting_id) sittings, COUNT(*) speeches, SUM(words) words, COUNT(DISTINCT person) speakers
               FROM speeches WHERE {DEBATE} AND term=?""", term)[0]
-    k["votes"] = q("SELECT COUNT(*) n FROM votes WHERE term=?", term)[0]["n"]
+    k["votes"] = q("SELECT COUNT(*) n FROM votes WHERE term=? AND par+pret+atturas>0", term)[0]["n"]  # not attendance checks
     k["deputies"] = q("SELECT COUNT(*) n FROM deputies WHERE term=?", term)[0]["n"]
     new = q(f"""SELECT d.new, COUNT(DISTINCT s.person) speakers, SUM(s.words) words, COUNT(*) speeches
                FROM speeches s JOIN deputies d ON d.person=s.person AND d.term=s.term
@@ -146,10 +151,10 @@ def api_topic(topic: str, term: int = 15):
     by_faction = q(f"SELECT faction, SUM(words) w, COUNT(*) n FROM speeches WHERE {DEBATE} AND term=? AND topic=? GROUP BY faction ORDER BY w DESC", term, topic)
     positions = q(f"SELECT faction, position, COUNT(*) n FROM speeches WHERE {DEBATE} AND term=? AND topic=? GROUP BY faction, position", term, topic)
     period = "date" if term == 15 else "substr(date,1,7)"
-    over_time = q(f"SELECT {period} period, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? AND topic=? GROUP BY period ORDER BY period", term, topic)
-    totals = {r["period"]: r["w"] for r in q(f"SELECT {period} period, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? GROUP BY period", term)}
-    for r in over_time:
-        r["share"] = r["w"] / (totals.get(r["period"]) or 1)
+    said = {r["period"]: r["w"] for r in q(f"SELECT {period} period, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? AND topic=? GROUP BY period", term, topic)}
+    # every period with a debate, also those in which the topic never came up
+    over_time = [{"period": r["period"], "w": said.get(r["period"], 0), "share": said.get(r["period"], 0) / (r["w"] or 1)}
+                 for r in q(f"SELECT {period} period, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? GROUP BY period ORDER BY period", term)]
     speakers = q(f"""SELECT s.person, s.speaker, s.faction, SUM(s.words) w, COUNT(*) n, d.new FROM speeches s
                     LEFT JOIN deputies d ON d.person=s.person AND d.term=s.term
                     WHERE s.kind='member' AND s.role='debate' AND s.term=? AND s.topic=? GROUP BY s.person ORDER BY w DESC LIMIT 15""", term, topic)
@@ -202,6 +207,7 @@ def api_deputy(person: str, term: int = 15):
                     sentiment_src, tone, summary, quote, quote_src, quote_ok, vote_cast, vote_motive, consistency, voice, faction, applause,
                     text FROM speeches WHERE kind='member' AND person=? AND term=? AND role IN ('debate','rapporteur')
                     ORDER BY date DESC, seq DESC LIMIT 60""", person, term)
+    speeches_total = q("SELECT COUNT(*) n FROM speeches WHERE kind='member' AND person=? AND term=? AND role IN ('debate','rapporteur')", person, term)[0]["n"]
     for sp in speeches:
         sp.update(quote_context(sp.pop("text"), sp["quote"]))
     vstats = q("SELECT * FROM voting_stats WHERE person=? AND term=?", person, term)
@@ -221,7 +227,7 @@ def api_deputy(person: str, term: int = 15):
         rank = q("SELECT COUNT(*)+1 r, (SELECT COUNT(*) FROM people WHERE words_per_year IS NOT NULL AND years_loaded>=0.5) n FROM people WHERE years_loaded>=0.5 AND words_per_year>?", pp["words_per_year"] or 0)
         pp["wpy_rank"], pp["wpy_of"] = rank[0]["r"], rank[0]["n"]
     return {"person": pp, "records": rec, "terms": terms, "topics": topics, "timeline": timeline, "positions": positions,
-            "consistency": consistency, "speeches": speeches, "voting": vstats[0] if vstats else None,
+            "consistency": consistency, "speeches": speeches, "speeches_total": speeches_total, "voting": vstats[0] if vstats else None,
             "closest_outside": outside[:6], "furthest": similar[-6:][::-1] if similar else [],
             "words": distinctive_words(person, term, [w["text"] for w in words])}
 
@@ -287,17 +293,18 @@ def api_terms_topics():
 # ------------------------------------------------------------------ search
 @app.get("/api/search")
 def api_search(text: str = "", term: str | None = None, faction: str | None = None, topic: str | None = None,
-               person: str | None = None, limit: int = Query(40, le=200)):
+               person: str | None = None, limit: int = Query(40, ge=1, le=200)):
     term = int(term) if term and term.strip().isdigit() else None  # "" or "all" = every term
     where, args = ["s.kind='member'"], []
-    if term:
-        where.append("s.term=?"); args.append(term)
     if faction:
         where.append("s.faction=?"); args.append(faction)
     if topic:
         where.append("s.topic=?"); args.append(topic)
     if person:
         where.append("s.person=?"); args.append(person)
+    any_term, any_args = " AND ".join(where), list(args)  # the per-term counts use every filter but the term
+    if term:
+        where.append("s.term=?"); args.append(term)
     import re
 
     tokens = re.findall(r"\w+", text)  # FTS5 syntax characters (quotes, colons, brackets) never reach the query
@@ -311,9 +318,9 @@ def api_search(text: str = "", term: str | None = None, faction: str | None = No
     else:
         rows = q(f"""SELECT s.id, s.date, s.term, s.speaker, s.person, s.faction, s.topic, s.position, s.agenda, s.words, s.sitting_id,
                        s.quote, s.quote_src, s.bill, substr(s.text,1,300) snip FROM speeches s WHERE {' AND '.join(where)} AND s.role='debate' ORDER BY s.date DESC, s.seq LIMIT ?""", *args, limit)
-        count = len(rows)
+        count = q(f"SELECT COUNT(*) n FROM speeches s WHERE {' AND '.join(where)} AND s.role='debate'", *args)[0]["n"]
     by_term = q(f"""SELECT s.term, COUNT(*) n FROM speeches_fts JOIN speeches s ON s.rowid=speeches_fts.rowid
-                   WHERE speeches_fts MATCH ? AND s.kind='member' GROUP BY s.term""", terms) if tokens else []
+                   WHERE speeches_fts MATCH ? AND {any_term} GROUP BY s.term ORDER BY s.term DESC""", terms, *any_args) if tokens else []
     return {"count": count, "rows": rows, "by_term": by_term}
 
 
@@ -360,12 +367,14 @@ def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = Tr
     for r in q("""SELECT bill, faction, SUM(position='support') sup, SUM(position='oppose') opp, COUNT(*) n FROM speeches
                   WHERE term=? AND bill IS NOT NULL AND kind='member' AND role='debate' GROUP BY bill, faction""", term):
         sides[r["bill"]][r["faction"] or "?"] = {"support": r["sup"], "oppose": r["opp"], "n": r["n"]}
+    store = llm.STORE / "bill"
+    answered = {p.name for p in store.iterdir()} if store.is_dir() else set()
     for r in rows:
         ev = json.loads(r.pop("events") or "[]")
         r["last_result"] = next((e["result"] for e in reversed(ev) if e["result"]), None)
         r["sides"] = sides.get(r["bill"], {})
-        d = llm.STORE / "bill" / _bill_key(term, r["bill"])
-        r["llm"] = len(llm.answers("bill", _bill_key(term, r["bill"]))) if d.is_dir() else 0
+        key = _bill_key(term, r["bill"])
+        r["llm"] = len(llm.answers("bill", key)) if key in answered else 0
     return {"total": total, "rows": rows}
 
 
@@ -654,7 +663,7 @@ def semantic_index():
 
 @app.get("/api/semantic")
 def api_semantic(text: str, term: str | None = None, faction: str | None = None, topic: str | None = None,
-                 person: str | None = None, limit: int = Query(40, le=200)):
+                 person: str | None = None, limit: int = Query(40, ge=1, le=200)):
     from saeimaread import embed
 
     if not text.strip():
@@ -687,6 +696,7 @@ def api_semantic(text: str, term: str | None = None, faction: str | None = None,
 DATA = ROOT.parent / "data"
 UPDATE = {"state": "idle", "started": None, "finished": None, "log": None, "error": None}
 _update_lock = __import__("threading").Lock()
+UPDATE_MARK = DATA / "settings" / "update-running"  # exists while an update runs: left behind if the app stops meanwhile
 
 
 def _run_update(terms: list[str]) -> None:
@@ -697,8 +707,10 @@ def _run_update(terms: list[str]) -> None:
     from datetime import datetime
 
     log: deque[str] = deque(maxlen=300)
-    UPDATE.update(state="running", started=datetime.now().isoformat(timespec="seconds"), finished=None, log=log, error=None)
+    UPDATE.update(state="running", started=datetime.now().astimezone().isoformat(timespec="seconds"), finished=None, log=log, error=None)
     try:
+        UPDATE_MARK.parent.mkdir(parents=True, exist_ok=True)
+        UPDATE_MARK.write_text(UPDATE["started"], encoding="utf-8")
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
         proc = subprocess.Popen([sys.executable, "-m", "saeimaread.update", "--terms", *terms], cwd=ROOT.parent, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
@@ -716,13 +728,17 @@ def _run_update(terms: list[str]) -> None:
     except Exception as e:
         UPDATE.update(state="failed", error=f"{type(e).__name__}: {e}")
     finally:
-        UPDATE["finished"] = datetime.now().isoformat(timespec="seconds")
+        UPDATE["finished"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        UPDATE_MARK.unlink(missing_ok=True)  # it ended, well or badly, and the card says how
         _update_lock.release()
 
 
 def update_status() -> dict:
     writable = DATA.is_dir() and os.access(DATA, os.W_OK)
-    return {**{k: v for k, v in UPDATE.items() if k != "log"}, "log": list(UPDATE["log"] or [])[-80:], "writable": writable,
+    state = {k: v for k, v in UPDATE.items() if k != "log"}
+    if state["state"] == "idle" and UPDATE_MARK.exists():  # the app was stopped in the middle of an update
+        state.update(state="interrupted", started=UPDATE_MARK.read_text(encoding="utf-8"))
+    return {**state, "log": list(UPDATE["log"] or [])[-80:], "writable": writable,
             "built": meta("built") if DB.exists() else None}
 
 
