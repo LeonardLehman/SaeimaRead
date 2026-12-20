@@ -57,6 +57,20 @@ def _fence(obj: dict) -> str:
 
 
 # ------------------------------------------------------------------ export: bill
+def same_title(term: int, bill: str, db: Path) -> list[dict]:
+    """Other bills of the term with the same title, the debated ones first."""
+    from .bills import norm
+
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rows = con.execute("SELECT bill, title, speeches, last_date, submitter FROM bills WHERE term=?", (term,)).fetchall()
+    con.close()
+    want = next((norm(r[1]) for r in rows if r[0] == bill), "")
+    same = [r for r in rows if r[0] != bill and want and norm(r[1]) == want]
+    same.sort(key=lambda r: r[3] or "", reverse=True)
+    same.sort(key=lambda r: not r[2])
+    return [{"bill": r[0], "speeches": r[2], "last_date": r[3], "submitter": r[4]} for r in same]
+
+
 BILL_TEMPLATE = {
     "format": FORMAT, "kind": "bill", "term": 15, "bill": "22/Lp15",
     "model": "the AI model you are, e.g. Claude Opus 5.5", "created": "YYYY-MM-DD",
@@ -99,6 +113,9 @@ def export_bill(term: int, bill: str, db: Path, context: dict | None, max_words:
            "hold up, and what became of the bill. Then return ONE JSON object in the format at the end, and nothing else.", "",
            SOURCE_RULES.format(memo=", above all the explanatory memo (anotācija) written by whoever proposed the bill"
                                if memo.get("kind") == "memo" else ""),
+           *([f"Note: {', '.join(twins[:8])} {'have' if len(twins) > 1 else 'has'} the same title as {bill}. Keep them apart, above all in web",
+              "sources that give only the title; if a speech below is about one of those instead, say so and mark its stance unclear.", ""]
+             if (twins := [x["bill"] for x in same_title(term, bill, db)]) else []),
            "## OFFICIAL CONTEXT", "### Titania (the Saeima's legislative database) – OFFICIAL:titania"]
     if context:
         out.append(f"Page: {context.get('url')}")

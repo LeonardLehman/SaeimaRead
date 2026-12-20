@@ -135,30 +135,28 @@ BILL_KIND = {"Lp": "bill", "Lm": "draft decision", "P": "request", "J": "questio
 
 def build_bills(con) -> None:
     """Link speeches to bill numbers (e.g. 22/Lp15) via each day's Titania agenda, and list the bills."""
-    from .context import match_bill
+    from .bills import item_title, link_sitting, norm
 
     con.execute("ALTER TABLE speeches ADD COLUMN bill TEXT")
     path = ROOT / "data" / "index" / "agendas.json"
     items = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-    by_day = defaultdict(list)
+    by_nr, by_day = defaultdict(list), defaultdict(list)
+    titles: dict[int, dict[str, set]] = defaultdict(lambda: defaultdict(set))
     for it in items:
+        by_nr[it.get("agenda_nr")].append(it)
         by_day[(it["term"], it["date"])].append(it)
-    days_of = defaultdict(list)
-    for term, day in by_day:
-        days_of[term].append(day)
-    pairs = con.execute("SELECT DISTINCT sitting_id, term, date, agenda, doc_nr FROM speeches WHERE kind='member'").fetchall()
-    for sid, term, day, agenda, doc_nr in pairs:
-        # the day's agenda first: a number typed into the transcript is occasionally wrong
-        bill = match_bill(agenda or "", by_day.get((term, day), [])) or (
-            doc_nr if doc_nr and re.match(r"^\d+/[A-Za-z]+\d+$", doc_nr) else None)
-        if not bill and agenda:
-            # a continuation sitting works through an earlier day's agenda: try earlier days, newest first
-            for d in sorted((d for d in days_of[term] if d < day), reverse=True)[:6]:
-                bill = match_bill(agenda, [it for it in by_day[(term, d)] if not it.get("motion")])
-                if bill:
-                    break
-        if bill:
-            con.execute("UPDATE speeches SET bill=? WHERE sitting_id=? AND agenda IS ?", (bill, sid, agenda))
+        titles[it["term"]][it["bill"]].add(norm(item_title(it)))
+    settled: Counter = Counter()
+    for sid, term, day, kind, nr in con.execute("SELECT id, term, date, kind, agenda_nr FROM sittings WHERE error IS NULL").fetchall():
+        before = sorted((d for t, d in by_day if t == term and d < (day or "")), reverse=True)[:6]
+        earlier = [[it for it in by_day[(term, d)] if not it.get("motion")] for d in before]
+        # a continued sitting works through the agenda of the day it began, not that of its own date
+        own = by_nr.get(nr) if nr else by_day[(term, before[0])] if kind == "continuation" and before else None
+        turns = [dict(zip(("id", "kind", "agenda", "doc_nr", "text"), r)) for r in con.execute(
+            "SELECT id, kind, agenda, doc_nr, text FROM speeches WHERE sitting_id=? ORDER BY seq", (sid,))]
+        linked = link_sitting(turns, [own or [], by_day.get((term, day), []), *earlier], titles[term])
+        con.executemany("UPDATE speeches SET bill=? WHERE id=?", [(b, t["id"]) for t, (b, _) in zip(turns, linked) if b])
+        settled.update(how for t, (_, how) in zip(turns, linked) if t["kind"] == "member" and how)
     con.execute("CREATE INDEX sp_bill ON speeches(term, bill)")
     bills: dict[tuple, dict] = {}
     for it in sorted(items, key=lambda x: x["date"]):
@@ -184,6 +182,7 @@ def build_bills(con) -> None:
             max(dates) if dates else None, n, w or 0))
     linked = con.execute("SELECT COUNT(*), SUM(bill IS NOT NULL) FROM speeches WHERE kind='member' AND role='debate'").fetchone()
     print(f"bills: {len(bills)}; {linked[1]}/{linked[0]} debate speeches linked to a bill number", flush=True)
+    print("  settled by: " + ", ".join(f"{how} {n}" for how, n in settled.most_common()), flush=True)
 
 
 def build() -> None:

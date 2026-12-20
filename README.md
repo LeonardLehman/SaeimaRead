@@ -120,7 +120,7 @@ python -m venv .venv
 | Module | Does |
 |---|---|
 | `crawl` | 15th Saeima sitting pages (edited or unedited transcript, Titania agenda + per-deputy votes); 12th–14th Saeima transcript lists; deputy lists and profiles (terms served with dates → new/returning, years in the Saeima); seating chart; birth years (CVK 2026 candidate data, Wikidata for earlier members) |
-| `context` | CVK election programmes (2018, 2022, 2026); every sitting's Titania agenda (bill numbers); the 15th Saeima's bill pages and explanatory memos (older terms: fetched when a bill is opened) |
+| `context` | CVK election programmes (2018, 2022, 2026); every sitting's Titania agenda (bill numbers; `bills.py` uses them to tell bills with the same title apart); the 15th Saeima's bill pages and explanatory memos (older terms: fetched when a bill is opened) |
 | `parse` | speaker turns from both transcript formats, chair separated, agenda items, vote results in the text, faction on the day |
 | `label` | topic / role / position / heat / key quote by keyword and phrase rules, or hand/Claude labels where present; links each speech to the vote it argued about |
 | `analyze` | optional: label a sitting with Claude (`--sitting ID`, needs `ant auth login` or `ANTHROPIC_API_KEY`) |

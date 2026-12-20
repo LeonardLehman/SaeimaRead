@@ -804,7 +804,8 @@ async function billView(bill) {
   const d = await api('bill', {term: bt, bill});
   const b = d.bill, answers = d.llm || [];
   const byId = Object.fromEntries(answers.map(a => [a._id, a]));
-  const who = Object.fromEntries(d.speeches.map(s => [s.id, `${s.speaker} (${s.faction || '?'})`]));
+  const who = Object.fromEntries([...answers.flatMap(a => a._moved || []), ...d.speeches].map(s => [s.id, `${s.speaker} (${s.faction || '?'})`]));
+  const same = d.same_title || [], twin = x => `<a href="#bills/${encodeURIComponent(x.bill)}" data-tip="${esc(x.submitter || '')}">${esc(x.bill)}</a> (${x.speeches ? `${x.speeches} speech${x.speeches > 1 ? 'es' : ''}` : 'not debated'}${x.last_date ? ', ' + esc(x.last_date) : ''})`;
   const target = {kind: 'bill', term: b.term, bill: b.bill, key: billKey(b.term, b.bill), href: `/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}`};
   const sk = 'bill:' + target.key;
   const parties = {};
@@ -812,6 +813,7 @@ async function billView(bill) {
   const maxN = Math.max(1, ...Object.values(parties).map(p => p.n));
   view.innerHTML = `<p><a href="#bills">← All bills</a></p><div class="head"><h1>${esc(b.title)}</h1>
    <p>${esc(b.bill)} · ${esc(b.kind || '')} · ${ord(b.term)} Saeima${b.submitter ? ' · submitted by ' + esc(b.submitter) : ''}${b.committee && b.committee !== b.submitter ? ' · ' + esc(b.committee) : ''} <span id="blinks"></span></p>
+   ${same.length ? `<p class="small">Other bills with this title: ${same.slice(0, 5).map(twin).join(' · ')}${same.length > 5 ? ` · ${same.length - 5} more` : ''}</p>` : ''}
    ${aiTools(target)}</div>
   <div class="grid">
    <div class="card"><h3>Official context</h3><div id="bctx"><p class="muted">Fetching the Titania page and the explanatory memo…</p></div></div>
@@ -824,7 +826,7 @@ async function billView(bill) {
   <h2>Speeches (${d.speeches.length})</h2><div id="splist"></div>`;
   const draw = () => {
     const sel = aiSel(sk, answers), A = byId[sel.a], B = sel.mode === 'compare' ? byId[sel.b] : null;
-    $('#aicard').innerHTML = `<h3>AI context</h3>${answers.length ? aiPicker(answers, sel) + (B ? compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length))
+    $('#aicard').innerHTML = `<h3>AI context</h3>${answers.length ? aiPicker(answers, sel) + (B ? movedNote(A) + movedNote(B) + compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length))
       : `<p class="small">None yet. <b>Ask Claude</b> above, or export this bill to any chat LLM with web search and import its answer. The request asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Answers from several AIs are kept side by side, so you can compare them.</p>`}`;
     wireAiPicker($('#aicard'), sk, answers, draw);
     $('#splist').innerHTML = d.speeches.map(s => speechCard(s, A, B, who)).join('');
@@ -862,6 +864,11 @@ const isWeb = refs => (refs || []).some(r => /^S\d+$/.test(r));
 const origin = refs => isWeb(refs) ? '<span class="orig web" data-tip="Uses web sources: new information from outside the Saeima\'s records">web</span>'
   : (refs || []).length ? '<span class="orig rec" data-tip="Only from the Saeima\'s own records: the memo, Titania, the speeches">records</span>'
   : '<span class="orig none" data-tip="The answer gives no source for this">no source</span>';
+// the answer was written when the app still had some of its speeches under this bill; they belong to another one
+function movedNote(a) {
+  const m = a._moved || [], to = [...new Set(m.map(s => s.bill).filter(Boolean))];
+  return m.length ? `<p class="moved"><b>This answer is out of date.</b> ${m.length} of the ${a.speeches.length} speeches it read are about ${to.length ? to.map(x => `<a href="#bills/${encodeURIComponent(x)}">${esc(x)}</a>`).join(', ') + ', not this bill' : 'something else'}; the app had filed them here by mistake. Ask again for an answer about the right speeches.</p>` : '';
+}
 function llmBill(a, who, nSpeeches) {
   const point = x => `<li>${esc(x.text)} ${origin(x.sources)}${cite(x.sources, a, who)}</li>`;
   const points = [a.summary, ...(a.what_changes || []), ...(a.who_is_affected || []), ...(a.background || []), ...(a.timeline || []), a.outcome].filter(Boolean);
@@ -872,7 +879,7 @@ function llmBill(a, who, nSpeeches) {
   const args = side => (a.arguments || []).filter(x => x.side === side);
   const timeline = a.timeline || [];
   const tl = t => `<li><b>${esc(t.date)}</b> ${esc(t.event)} ${origin(t.sources)}${cite(t.sources, a, who)}</li>`;
-  return `<p class="small">${esc(a.model)} read the exported file (the explanatory memo, the Titania page and ${nSpeeches} speeches) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.</p>
+  return `${movedNote(a)}<p class="small">${esc(a.model)} read the exported file (the explanatory memo, the Titania page and ${a._moved?.length ? 'the' : nSpeeches} speech${!a._moved?.length && nSpeeches === 1 ? '' : 'es'}) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.</p>
    <div class="adds">
     <div><b>${web}</b><span>of ${points.length} points use web sources</span></div>
     <div><b>${claims.length}</b><span>claims from the debate checked${claims.length ? `: ${[['supported', vc('supported')], ['disputed', vc('disputed')], ['false', vc('false')], ['unverifiable', vc('unverifiable')]].filter(x => x[1]).map(x => `${x[1]} ${x[0]}`).join(', ')}` : ''}</span></div>
@@ -1183,7 +1190,7 @@ const CAVEATS = [
   ['Terms covered', 'Transcripts of the 12th–15th Saeima (2014–) are loaded from saeima.lv. Earlier terms exist as transcripts too and can be added with <code>crawl --terms 11 10 …</code>.'],
   ['Ages', 'Birth years of 15th-Saeima deputies come from the Central Election Commission\'s 2026 candidate data (self-declared). For people who served only earlier, Wikidata is used, marked as such; some have none (about half of those who sat only in the 14th Saeima). Ages are "this year minus birth year", so may be one too high.'],
   ['Words per year in the Saeima', 'Debate words in the 12th–15th Saeima divided by the time the person served in those terms (exact dates from the Saeima profile; own latest term from mandate date or term start). Years in the Saeima counts all terms since 1993. Members of a few weeks extrapolate wildly; ranks only include people with six months or more.'],
-  ['Bills', 'Speeches are linked to bill numbers by matching each agenda item of a sitting to the Titania agenda of that day. The explanatory memo is taken from the bill\'s first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported.'],
+  ['Bills', 'Speeches are linked to bill numbers by matching the title the chair reads out to the sitting\'s Titania agenda. Several bills often share a title; they are told apart by the number, if the chair read it, then by the vote result, the reading and who submitted the bill. Tested on 1,270 speeches where the number was read but hidden from the method, this found the right bill for 96%. When a bill is debated together with a committee\'s alternative to it, the speeches are listed under the alternative. The explanatory memo is taken from the bill\'s first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported.'],
   ['Promise tracker', 'Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party\'s own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.'],
   ['Search by meaning', 'Every debate speech is cut into ~60-word passages and embedded with <i>paraphrase-multilingual-MiniLM-L12-v2</i> (Apache-2.0), run on this computer with ONNX. It knows Latvian less well than English and misses rare terms; use word search for names and exact phrases.'],
   ['AI context', 'Imported LLM answers are checked for format, known speech ids and bill numbers, quotes that appear word for word, and a source for every judged claim. They are not checked for truth: open the sources. Exports put the official memo first and ask the model to cite everything and use the same standard for every party. When several AIs answered, compare them: agreement is no proof, but disagreement shows where to look closer.'],

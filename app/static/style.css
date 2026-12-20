@@ -256,3 +256,4 @@ tr.click:hover{background:color-mix(in oklab,var(--card),var(--carmine) 8%)}
  .stack td:first-child{font-weight:500;color:var(--ink)}
  .stack td:nth-child(2){order:-1;flex:0 0 100%;font-size:15px;color:var(--ink)}
 }
+.moved{border-left:3px solid var(--warn);padding:8px 12px;background:light-dark(#fff4e0,#3a2c12);border-radius:0 8px 8px 0}

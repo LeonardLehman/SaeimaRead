@@ -20,7 +20,6 @@ import re
 import urllib.parse
 import zipfile
 from datetime import date, timedelta
-from difflib import SequenceMatcher
 from pathlib import Path
 
 from .common import RAW, ROOT, TITANIA, _session, fetch, throttle
@@ -143,33 +142,35 @@ def agenda_ids(term: int) -> dict[str, list[str]]:
 
 
 ITEM = re.compile(r'drawDKP_Pr\("[^"]*","[^"]*","(?P<title>.*?)","(?P<bill>\d+/[A-Za-z]+\d+)","[^"]*","(?P<unid>[0-9A-F]{32})",'
-                  r'"(?P<submitter>[^"]*)","(?P<committee>[^"]*)","(?P<result>[^"]*)"')
+                  r'"(?P<submitter>[^"]*)","(?P<committee>[^"]*)","(?P<result>[^"]*)"(?:,"(?P<stage>\d*)")?')
 
 
-UT_ITEM = re.compile(r'drawDKP_UT\("[^"]*","[^"]*","([^"]*)"')
+UT_ITEM = re.compile(r'drawDKP_UT\("[^"]*","[^"]*","([^"]*)"(?:(?:,"[^"]*"){5},"([^"]*)")?')
 
 
 def parse_agenda(h: str) -> list[dict]:
     """Agenda items; motions to change the agenda ("…iekļaušanu darba kārtībā") come along marked as motions,
-    since they name bills (with their numbers) that a sitting then debated."""
+    since they name bills (with their numbers) that a sitting then debated. Stage: 1 = referral to committee,
+    2, 3, 4 = first, second, third reading."""
     items, seen = [], set()
     for m in UT_ITEM.finditer(h):
         text = htmllib.unescape(urllib.parse.unquote(m.group(1)))
         nr = re.search(r"\((\d+/[A-Za-z]+\d+)\)", text)
         if nr and (nr.group(1), text) not in seen:
             seen.add((nr.group(1), text))
-            items.append({"title": text, "bill": nr.group(1), "submitter": "", "committee": "", "result": "", "motion": True})
+            items.append({"title": text, "bill": nr.group(1), "submitter": "", "committee": "",
+                          "result": strip_tags(htmllib.unescape(urllib.parse.unquote(m.group(2) or ""))), "motion": True})
     dec = lambda v: htmllib.unescape(urllib.parse.unquote(v) if re.search(r"%[0-9A-F]{2}", v) else v).strip()
     for m in ITEM.finditer(h):
         title = dec(m.group("title"))
         result = strip_tags(dec(m.group("result")))
-        key = (m.group("bill"), result)
+        key = (m.group("bill"), result, m.group("stage"))
         if key in seen:
             continue
         seen.add(key)
         items.append({"title": title, "bill": m.group("bill"), "submitter": dec(m.group("submitter")),
                       "committee": dec(m.group("committee")).replace("(atbildīgā)", "").replace("¤", "; ").strip(),
-                      "result": result})
+                      "result": result, "stage": m.group("stage") or None})
     return items
 
 
@@ -194,26 +195,6 @@ def fetch_agendas(terms: list[int], sittings: list[dict]) -> list[dict]:
                     continue
                 out += [{"term": term, "date": day, "agenda_nr": nr, **it} for it in parse_agenda(h)]
     return out
-
-
-def _norm(t: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", fold(t)).strip()
-
-
-def match_bill(title: str, items: list[dict]) -> str | None:
-    """The bill number of a transcript agenda title among the same day's Titania agenda items."""
-    n = _norm(title)
-    if not n:
-        return None
-    best, score = None, 0.0
-    for it in items:
-        m = _norm(it["title"])
-        if m == n:
-            return it["bill"]
-        s = 0.95 if len(m) > 15 and (m in n or n in m) else SequenceMatcher(None, n, m).ratio()
-        if s > score:
-            best, score = it["bill"], s
-    return best if score >= 0.88 else None
 
 
 # ------------------------------------------------------------------ bills

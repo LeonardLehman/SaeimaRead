@@ -98,12 +98,57 @@ class Fold(unittest.TestCase):
 
 class Bills(unittest.TestCase):
     def test_agenda_title_matches_bill(self):
-        from saeimaread.context import match_bill
+        from saeimaread.bills import match_bill
         items = [{"title": "Grozījumi “Air Baltic Corporation AS” finanšu stabilizācijas pasākumu likumā", "bill": "22/Lp15"},
                  {"title": "Grozījumi likumā “Par policiju”", "bill": "6/Lp15"}]
         self.assertEqual(match_bill('Grozījumi "Air Baltic Corporation AS" finanšu stabilizācijas pasākumu likumā', items), "22/Lp15")
         self.assertEqual(match_bill("Par likumprojekta “Grozījumi likumā “Par policiju”” nodošanu komisijām", items), "6/Lp15")
         self.assertIsNone(match_bill("Deputātu jautājumi", items))
+
+    TAX = "Grozījumi likumā “Par iedzīvotāju ienākuma nodokli”"
+
+    def _link(self, *turns, items=None):
+        from saeimaread.bills import link_sitting, norm
+        items = items or [
+            {"title": f"Par likumprojekta {self.TAX} (78/Lp15), nodošana komisijām iekļaušanu Saeimas sēdes darba kārtībā",
+             "bill": "78/Lp15", "result": "par 15, pret 2, atturas 58", "motion": True},
+            {"title": self.TAX, "bill": "28/Lp15", "result": "par 73, pret 15, atturas 0 Likums", "stage": "3"},
+            {"title": self.TAX, "bill": "115/Lp15", "result": "", "stage": "1"},
+            {"title": "Grozījumi Ostu likumā", "bill": "92/Lp15", "result": "", "stage": "2"}]
+        titles = {"120/Lp15": {norm(self.TAX)}}
+        turns = [{"kind": k, "agenda": a, "doc_nr": nr, "text": t} for k, a, nr, t in turns]
+        return [b for b, _ in link_sitting(turns, [items], titles)]
+
+    def test_same_title_number_read_out(self):
+        T = self.TAX
+        got = self._link(("chair", T, "28/Lp15", f"Darba kārtībā – likumprojekts “{T}” (Nr. 28/Lp15)."), ("member", T, "28/Lp15", "Kolēģi!"),
+                         ("chair", T, "115/Lp15", f"Nākamais – likumprojekts “{T}” (Nr. 115/Lp15)."), ("member", T, "115/Lp15", "Labdien!"),
+                         ("chair", T, "120/Lp15", f"Nākamais – likumprojekts “{T}” (Nr. 120/Lp15)."), ("member", T, "120/Lp15", "Paldies!"))
+        self.assertEqual(got, ["28/Lp15"] * 2 + ["115/Lp15"] * 2 + ["120/Lp15"] * 2)
+
+    def test_same_title_without_a_number(self):
+        T, P = self.TAX, "Grozījumi Ostu likumā"
+        got = self._link(
+            ("chair", T, None, f"Deputāti lūdz grozīt sēdes darba kārtību un iekļaut tajā likumprojektu “{T}”."), ("member", T, None, "Par!"),
+            ("chair", P, None, f"Par – 15, pret – 2, atturas – 58. Nākamais – likumprojekts “{P}”."), ("member", P, None, "Ostas."),
+            ("chair", T, None, f"Nākamais – likumprojekts “{T}”, otrais lasījums."), ("member", T, None, "Nodokļi."),
+            ("chair", P, None, f"Nākamais – likumprojekts “{P}”."),
+            ("chair", T, None, f"Komisija rosina nodot likumprojektu “{T}” Budžeta komisijai."), ("member", T, None, "Pret!"))
+        self.assertEqual(got, ["78/Lp15"] * 2 + ["92/Lp15"] * 2 + ["28/Lp15"] * 2 + ["92/Lp15"] + ["115/Lp15"] * 2)
+
+    def test_same_title_only_one_number_read(self):
+        T, P = self.TAX, "Grozījumi Ostu likumā"
+        got = self._link(("chair", P, None, f"Komisija lūdz iekļaut likumprojektu “{T}” (Nr. 115/Lp15). Strādājam ar “{P}”."),
+                         ("chair", T, None, f"Nākamais – likumprojekts “{T}”. Strādājam pirmajā lasījumā."), ("member", T, None, "Ģimenes."))
+        self.assertEqual(got, ["92/Lp15", "115/Lp15", "115/Lp15"])
+
+    def test_alternative_bill_debated_together(self):
+        T = "Grozījumi Krimināllikumā"
+        items = [{"title": T, "bill": "1289/Lp13", "result": "par 9, pret 50, atturas 8 Noraidīts", "stage": "2"},
+                 {"title": T, "bill": "1498/Lp13", "result": "par 76, pret 0, atturas 0 Pieņemts", "stage": "2"}]
+        got = self._link(("chair", T, None, f"Darba kārtībā – likumprojekts “{T}” un alternatīvais likumprojekts “{T}”."), ("member", T, None, "!"),
+                         ("chair", T, None, "Par – 9, pret – 50, atturas – 8. Par – 76, pret un atturas – nav."), items=items)
+        self.assertEqual(got, ["1498/Lp13"] * 3)
 
     def test_agenda_items_with_quotes_inside(self):
         from saeimaread.context import parse_agenda

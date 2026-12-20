@@ -396,7 +396,12 @@ def api_bill(term: int, bill: str):
     for v in votes:
         v["by_faction"] = q("""SELECT faction, SUM(vote='Par') par, SUM(vote='Pret') pret, SUM(vote='Atturas') atturas,
                                SUM(vote NOT IN ('Par','Pret','Atturas')) other FROM vote_casts WHERE vote_id=? GROUP BY faction ORDER BY faction""", v["id"])
-    return {"bill": b, "speeches": speeches, "votes": votes, "llm": llm.answers("bill", _bill_key(term, bill))}
+    answers = llm.answers("bill", _bill_key(term, bill))
+    here = {s["id"] for s in speeches}
+    for a in answers:  # an answer can be older than a correction of which bill a speech is about
+        gone = [s["id"] for s in a.get("speeches") or [] if s.get("id") not in here]
+        a["_moved"] = q(f"SELECT id, bill, speaker, faction FROM speeches WHERE id IN ({','.join('?' * len(gone))})", *gone) if gone else []
+    return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "same_title": llm.same_title(term, bill, DB)}
 
 
 _ctx_locks: dict[str, "threading.Lock"] = {}
