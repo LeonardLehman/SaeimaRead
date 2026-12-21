@@ -14,7 +14,7 @@ const api = (p, o = {}) => {
     .then(async r => {
       const d = r.ok ? await r.json() : await r.json().catch(() => ({}));
       if (seq !== routeSeq) throw new Stale();
-      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `the server answered ${r.status}`);
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : L`the server answered ${r.status}`);
       return d;
     });
 };
@@ -23,13 +23,13 @@ const SLOT = {'AS':1,'NA':2,'JV':3,'PRO':4,'LPV':5,'SV/AJ':6,'ZZS':7,'ST!':8,
   'SASKAŅA':8,'KPV LV':6,'Neatkarīgie':6,'JKP':5,'JK':5,'Konservatīvie':5,'AP!':4,'V':3,'VIENOTĪBA':3,'VL–TB/LNNK':2,'LRA':1,'NSL':6};
 // "Stepanenko" finds Stepaņenko: compare without Latvian diacritics
 const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const ord = t => t + 'th';
-const yrs = y => y == null ? '–' : y < 1 ? Math.round(y * 12) + ' mo' : y.toFixed(1) + ' y';
+const ord = t => LANG === 'lv' ? t + '.' : t + 'th';
+const yrs = y => y == null ? '–' : y < 1 ? Math.round(y * 12) + (LANG === 'lv' ? ' mēn.' : ' mo') : dec(y.toFixed(1)) + (LANG === 'lv' ? ' g.' : ' y');
 const fc = f => SLOT[f] ? `var(--s${SLOT[f]})` : 'var(--axis)';
 const sw = f => `<i class="sw" style="background:${fc(f)}"></i>`;
-const FNAME = {IND: 'Independent', 'ST!': 'Stabilitātei!', AS: 'Apvienotais saraksts', NA: 'Nacionālā apvienība', JV: 'Jaunā Vienotība', PRO: 'Progresīvie', LPV: 'Latvija pirmajā vietā', 'SV/AJ': 'Suverēnā vara / Apvienība Jaunlatvieši', ZZS: 'Zaļo un Zemnieku savienība'};
-const pct = (x, d = 0) => x == null ? '–' : (x * 100).toFixed(d) + '%';
-const num = x => x == null ? '–' : Math.round(x).toLocaleString('en');
+const FNAME = {IND: L`Independent`, 'ST!': 'Stabilitātei!', AS: 'Apvienotais saraksts', NA: 'Nacionālā apvienība', JV: 'Jaunā Vienotība', PRO: 'Progresīvie', LPV: 'Latvija pirmajā vietā', 'SV/AJ': 'Suverēnā vara / Apvienība Jaunlatvieši', ZZS: 'Zaļo un Zemnieku savienība'};
+const pct = (x, d = 0) => x == null ? '–' : dec((x * 100).toFixed(d)) + '%';
+const num = x => x == null ? '–' : Math.round(x).toLocaleString(LANG === 'lv' ? 'lv' : 'en');
 const seq = v => `color-mix(in oklab, var(--seq) ${Math.round(Math.min(1, Math.max(0, v)) * 100)}%, var(--mid))`;
 const div = v => `color-mix(in oklab, ${v < 0 ? 'var(--neg)' : 'var(--pos)'} ${Math.round(Math.min(1, Math.abs(v)) * 100)}%, var(--mid))`;
 const tip = $('#tip');
@@ -42,20 +42,20 @@ document.addEventListener('mousemove', e => { const t = e.target.closest('[data-
 // and on keyboard focus
 document.addEventListener('focusin', e => { const t = e.target.closest?.('[data-tip]'); if (t && e.target.matches(':focus-visible')) { const b = t.getBoundingClientRect(); showTip({clientX: b.left, clientY: b.bottom - 8}, t.dataset.tip); } });
 document.addEventListener('focusout', hideTip);
-const T = k => (M.topics || {})[k] || k || '–';
+const T = k => tr((M.topics || {})[k] || k || '–');
 // the key quote, highlighted where it stands in the text
-const qmark = (q, src) => `<mark class="q" ${src === 'rules' ? 'data-tip="Picked automatically: the sentence with the call to vote, or the most on-topic one"' : 'data-tip="Picked by hand"'}>${esc(q)}</mark>`;
+const qmark = (q, src) => `<mark class="q" ${src === 'rules' ? `data-tip="${L`Picked automatically: the sentence with the call to vote, or the most on-topic one`}"` : `data-tip="${L`Picked by hand`}"`}>${esc(q)}</mark>`;
 function markQuote(text, quote, src) {
   if (!quote) return esc(text);
   const words = quote.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const m = new RegExp(words.join('\\s+')).exec(text);
   return m ? esc(text.slice(0, m.index)) + qmark(m[0], src) + esc(text.slice(m.index + m[0].length)) : esc(text);
 }
-const badge = d => d.new ? '<span class="badge">new</span>' : d.new === 0 ? '<span class="badge ret">returning</span>' : '';
-const srcBadge = s => s && s !== 'hand' ? `<span class="badge src" data-tip="${esc(s === 'rules' ? 'Automatic keyword/phrase rules – see Methods for accuracy' : s)}">${esc(s)}</span>` : '';
+const badge = d => d.new ? `<span class="badge">${L`new`}</span>` : d.new === 0 ? `<span class="badge ret">${L`returning`}</span>` : '';
+const srcBadge = s => s && s !== 'hand' ? `<span class="badge src" data-tip="${esc(s === 'rules' ? L`Automatic keyword/phrase rules – see Methods for accuracy` : s)}">${esc(tr(s))}</span>` : '';
 // a topic name that opens its analysis (for the selected term)
 // votes and sitting results as Titania writes them, in English (the original on hover)
-const VOTE = {Par: 'for', Pret: 'against', Atturas: 'abstained', Nebalsoja: 'did not vote'};
+const VOTE = LANG === 'lv' ? {Par: 'par', Pret: 'pret', Atturas: 'atturas', Nebalsoja: 'nebalsoja'} : {Par: 'for', Pret: 'against', Atturas: 'abstained', Nebalsoja: 'did not vote'};
 const voteWord = v => VOTE[v] || v || '';
 const RESULT = {'Pieņemts': 'adopted', 'Likums': 'passed as law', 'Noraidīts': 'rejected', 'Paziņojums': 'adopted, published as a notice', 'Nod. kom.': 'sent to committee',
   'Nodots komisijai': 'sent to committee', 'Nodots Pieprasījumu komisijai': 'sent to the Requests Committee', 'Iekļauts darba kārtības beigās': 'put at the end of the agenda',
@@ -65,11 +65,13 @@ const RESULT = {'Pieņemts': 'adopted', 'Likums': 'passed as law', 'Noraidīts':
 function result(r) {
   if (!r) return '';
   const m = /^par (\d*), pret (\d*)(?:, atturas (\d*))?\s*(.*)$/.exec(r), word = (m ? m[4] : r).trim();
-  const en = !m && word === 'Paziņojums' ? 'notice' : RESULT[word] || word;
+  const en = LANG === 'lv' ? word : !m && word === 'Paziņojums' ? 'notice' : RESULT[word] || word;
   return `<span data-tip="${esc(r)}">${m ? `<span class="nb">${m[1] || 0}–${m[2] || 0}–${m[3] || 0}</span>${en ? ' ' : ''}` : ''}${esc(en)}</span>`;
 }
-const stageName = x => ({'Iesniegts': 'Submitted', 'Prezidijs': 'Presidium', 'Nodošana komis.': 'To committee', 'Izsludināts': 'Promulgated'})[x] || x.replace(/^(\d)\. lasījums$/, (_, n) => ({1: '1st', 2: '2nd', 3: '3rd'})[n] + ' reading');
-const when = iso => { const d = new Date(iso); return isNaN(d) ? String(iso || '–') : d.toLocaleString('en-GB', {day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'}); };
+const stageName = x => LANG === 'lv' ? x : ({'Iesniegts': 'Submitted', 'Prezidijs': 'Presidium', 'Nodošana komis.': 'To committee', 'Izsludināts': 'Promulgated'})[x] || x.replace(/^(\d)\. lasījums$/, (_, n) => ({1: '1st', 2: '2nd', 3: '3rd'})[n] + ' reading');
+const when = iso => { const d = new Date(iso); return isNaN(d) ? String(iso || '–') : d.toLocaleString(LANG === 'lv' ? 'lv' : 'en-GB', {day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'}); };
+// the individual votes of earlier terms are a long download: say when only part of a term is in
+const partly = t => { const c = (M.vote_coverage || {})[t]; return c && c.have < c.total ? ` <span class="small">${L`(${Math.floor(c.have / c.total * 100)}% of the term's votes are downloaded so far)`}</span>` : ''; };
 const topicLink = t => `<a class="tlink" href="#topics/${encodeURIComponent(t)}">${esc(T(t))}</a>`;
 const hbars = (rows, max, fmt = num) => rows.map(r => `<div class="hbar" ${r.tip ? `data-tip="${esc(r.tip)}"` : ''}><span>${r.label}</span><span class="track"><i style="width:${Math.max(1, r.v / (max || 1) * 100)}%;background:${r.color || 'var(--seq)'}"></i>${r.b != null ? `<i class="b" style="width:${Math.max(0.5, r.b / (max || 1) * 100)}%"></i>` : ''}</span><em>${fmt(r.v)}</em></div>`).join('');
 
@@ -77,7 +79,7 @@ let M = {}, term = 15;
 const view = $('#view');
 
 // ---------------------------------------------------------------- routing
-const ROUTES = {overview, trending, topics, members, seats, bills, promises, search, sessions, methods};
+const ROUTES = {overview, trending, topics, members, seats, bills, votes, promises, ask, search, sessions, methods};
 // "#bills/19/Lp15" typed by hand works like the encoded link: everything after the first slash is the argument
 function place() {
   const h = location.hash.slice(1) || 'overview', i = h.indexOf('/');
@@ -99,11 +101,11 @@ async function route() {
   const tab = $('#tabs a[aria-current]'), bar = $('#tabs');
   if (tab) bar.scrollTo({left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2});  // on a phone the tabs scroll sideways
   hideTip();
-  view.innerHTML = '<p class="muted">Loading…</p>';
+  view.innerHTML = `<p class="muted">${L`Loading…`}</p>`;
   scrollTo(0, 0);
-  document.title = `${tab?.textContent || 'Overview'} – SaeimaRead`;
+  document.title = `${tab?.textContent || L`Overview`} – SaeimaRead`;
   try { await ROUTES[name](arg); }
-  catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<div class="head"><h1>Could not load this page</h1><p>${esc(err.message)}</p></div><button class="chip" onclick="location.reload()">Try again</button>`; }
+  catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<div class="head"><h1>${L`Could not load this page`}</h1><p>${esc(trMsg(err.message))}</p></div><button class="chip" onclick="location.reload()">${L`Try again`}</button>`; }
   if (mine !== routeSeq) return;
   const h = view.querySelector('#prof h2') || (arg && view.querySelector('h1'));
   if (h) document.title = `${h.firstChild.textContent.trim()} – SaeimaRead`;
@@ -123,6 +125,12 @@ $('#term').addEventListener('change', async e => {
   route();
 });
 
+// static texts of the page, and the language button (the page reloads in the other language, on the same view)
+document.querySelectorAll('[data-l]').forEach(el => { el.textContent = tr(el.textContent); });
+$('#lang').textContent = LANG === 'lv' ? 'English' : 'Latviski';
+$('#lang').lang = LANG === 'lv' ? 'en' : 'lv';
+$('#lang').onclick = () => { localStorage.setItem('lang', LANG === 'lv' ? 'en' : 'lv'); location.reload(); };
+
 api('meta').then(m => {
   M = m;
   $('#term').innerHTML = m.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima (${t.first.slice(0, 4)}–${t.term === m.terms[0].term ? '' : t.last.slice(0, 4)})</option>`).join('');
@@ -131,7 +139,7 @@ api('meta').then(m => {
   addEventListener('hashchange', route);  // only now: a page drawn before the topics and terms are known would fail
   route();
 }).catch(err => {
-  view.innerHTML = `<div class="head"><h1>The app did not answer</h1><p>${esc(err.message)}. Is its launcher window still open? Start it with <code>launch.cmd</code>.</p></div><button class="chip" onclick="location.reload()">Try again</button>`;
+  view.innerHTML = `<div class="head"><h1>${L`The app did not answer`}</h1><p>${L`${esc(trMsg(err.message))}. Is its launcher window still open? Start it with <code>launch.cmd</code>.`}</p></div><button class="chip" onclick="location.reload()">${L`Try again`}</button>`;
 });
 
 // ---------------------------------------------------------------- overview
@@ -149,33 +157,33 @@ async function overview() {
   const maxShare = Math.max(...Object.values(ft));
   const sitIds = [...new Set(d.by_sitting.map(r => r.sitting_id))];
   view.innerHTML = `
-  <div class="head"><h1>${term}th Saeima: what is being discussed</h1>
-   <p>Debate speeches by deputies only (no chair, rapporteur reports or procedure). Topics come from hand labels where available and automatic rules elsewhere (see Methods).</p></div>
+  <div class="head"><h1>${L`${term}th Saeima: what is being discussed`}</h1>
+   <p>${L`Debate speeches by deputies only (no chair, rapporteur reports or procedure). Topics come from hand labels where available and automatic rules elsewhere (see Methods).`}</p></div>
   <div class="kpis">
-   <div class="kpi"><b>${k.sittings}</b><span>sittings analysed</span></div>
-   <div class="kpi"><b>${num(k.speeches)}</b><span>debate speeches</span></div>
-   <div class="kpi"><b>${num(k.words)}</b><span>words spoken</span></div>
-   <div class="kpi"><b>${k.speakers}</b><span>deputies took part in debates</span></div>
-   ${term === 15 ? `<div class="kpi"><b>${newSeats} of ${seats}</b><span>deputies newly elected (first term)</span></div>
-   <div class="kpi"><b>${pct((newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1))}</b><span>of debate words came from new members</span></div>` : (k.votes ? `<div class="kpi"><b>${num(k.votes)}</b><span>per-deputy vote records</span></div>` : `<div class="kpi" data-tip="A whole term of per-deputy votes is ~10 000 pages; add them with crawl --votes-14"><b>–</b><span>per-deputy votes not loaded for this term</span></div>`)}
+   <div class="kpi"><b>${k.sittings}</b><span>${L`sittings analysed`}</span></div>
+   <div class="kpi"><b>${num(k.speeches)}</b><span>${L`debate speeches`}</span></div>
+   <div class="kpi"><b>${num(k.words)}</b><span>${L`words spoken`}</span></div>
+   <div class="kpi"><b>${k.speakers}</b><span>${L`deputies took part in debates`}</span></div>
+   ${term === 15 ? `<div class="kpi"><b>${L`${newSeats} of ${seats}`}</b><span>${L`deputies newly elected (first term)`}</span></div>
+   <div class="kpi"><b>${pct((newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1))}</b><span>${L`of debate words came from new members`}</span></div>` : (k.votes ? `<div class="kpi"><b>${num(k.votes)}</b><span>${L`votes with every deputy's choice`}${partly(term)}</span></div>` : `<div class="kpi"><b>–</b><span>${L`individual votes not loaded for this term yet`}</span></div>`)}
   </div>
   <div class="grid">
-   <div class="card"><h3>Topics by share of debate words</h3><p class="small">Bar: ${term}th Saeima · thin grey line: ${prev}th Saeima, for comparison. Click a topic for its analysis.</p>
-    <div class="legend"><span>${sw('AS').replace('var(--s1)', 'var(--seq)')}${term}th</span><span><i class="sw" style="background:var(--axis)"></i>${prev}th</span></div>
-    ${hbars(topics.map(t => ({label: topicLink(t), v: d.topics[t] / tw, b: (d.topics_other[t] || 0) / ow, tip: `${esc(T(t))}<br>${term}th: ${pct(d.topics[t] / tw, 1)}<br>${prev}th: ${pct((d.topics_other[t] || 0) / ow, 1)}`})), Math.max(...topics.map(t => Math.max(d.topics[t] / tw, (d.topics_other[t] || 0) / ow))), v => pct(v, 1))}</div>
-   <div class="card"><h3>Who talks most</h3><p class="small">Debate words, ${term}th Saeima. Click a name for the member's profile.</p>
-    <div class="hbars wide">${hbars(d.top_speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.words, color: fc(s.faction), tip: `${esc(s.speaker)} (${esc(s.faction)})<br>${s.speeches} speeches, ${num(s.words)} words`})), d.top_speakers[0]?.words)}</div>
+   <div class="card"><h3>${L`Topics by share of debate words`}</h3><p class="small">${L`Bar: ${term}th Saeima · thin grey line: ${prev}th Saeima, for comparison. Click a topic for its analysis.`}</p>
+    <div class="legend"><span>${sw('AS').replace('var(--s1)', 'var(--seq)')}${L`${term}th`}</span><span><i class="sw" style="background:var(--axis)"></i>${L`${prev}th`}</span></div>
+    ${hbars(topics.map(t => ({label: topicLink(t), v: d.topics[t] / tw, b: (d.topics_other[t] || 0) / ow, tip: `${esc(T(t))}<br>${L`${term}th: ${pct(d.topics[t] / tw, 1)}`}<br>${L`${prev}th: ${pct((d.topics_other[t] || 0) / ow, 1)}`}`})), Math.max(...topics.map(t => Math.max(d.topics[t] / tw, (d.topics_other[t] || 0) / ow))), v => pct(v, 1))}</div>
+   <div class="card"><h3>${L`Who talks most`}</h3><p class="small">${L`Debate words, ${term}th Saeima. Click a name for the member's profile.`}</p>
+    <div class="hbars wide">${hbars(d.top_speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.words, color: fc(s.faction), tip: `${esc(s.speaker)} (${esc(s.faction)})<br>${L`${s.speeches} speeches, ${num(s.words)} words`}`})), d.top_speakers[0]?.words)}</div>
     <div class="legend">${facs.map(f => `<span>${sw(f)}${esc(f)}</span>`).join('')}</div></div>
   </div>
-  <div class="card" style="margin-top:16px"><h3>Each party's agenda</h3><p class="small">Share of each faction's debate words that went to each topic. Darker = bigger share of that party's speaking time.</p>
-   <div class="scroll"><table class="heat"><thead><tr><th>Topic</th>${facs.map(f => `<th>${sw(f)}${esc(f)}</th>`).join('')}</tr></thead><tbody>
-   ${topics.map(t => `<tr><td>${topicLink(t)}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${v / maxShare > .55 ? '#fff' : 'inherit'}" data-tip="${esc(f)} · ${esc(T(t))}: ${pct(v, 1)} of the party's words">${v ? pct(v) : ''}</td>`; }).join('')}</tr>`).join('')}
+  <div class="card" style="margin-top:16px"><h3>${L`Each party's agenda`}</h3><p class="small">${L`Share of each faction's debate words that went to each topic. Darker = bigger share of that party's speaking time.`}</p>
+   <div class="scroll"><table class="heat"><thead><tr><th>${L`Topic`}</th>${facs.map(f => `<th>${sw(f)}${esc(f)}</th>`).join('')}</tr></thead><tbody>
+   ${topics.map(t => `<tr><td>${topicLink(t)}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${v / maxShare > .55 ? '#fff' : 'inherit'}" data-tip="${esc(f)} · ${esc(T(t))}: ${L`${pct(v, 1)} of the party's words`}">${v ? pct(v) : ''}</td>`; }).join('')}</tr>`).join('')}
    </tbody></table></div></div>
-  ${term === 15 ? `<div class="card" style="margin-top:16px"><h3>New members vs returning members</h3><p class="small">Share of seats compared with share of debate speeches and words.</p>
-   ${hbars([{label: 'New: seats', v: newSeats / (seats || 1), color: 'var(--s4)'}, {label: 'New: speeches', v: (newRow.speeches || 0) / ((newRow.speeches || 0) + (oldRow.speeches || 0) || 1), color: 'var(--s4)'}, {label: 'New: words', v: (newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1), color: 'var(--s4)'}], 1, v => pct(v))}</div>` : ''}
-  <div class="card" style="margin-top:16px"><h3>Topics across terms</h3><p class="small">Share of each Saeima's debate words. Darker = bigger share. Automatic labels (see Methods).</p>
+  ${term === 15 ? `<div class="card" style="margin-top:16px"><h3>${L`New members vs returning members`}</h3><p class="small">${L`Share of seats compared with share of debate speeches and words.`}</p>
+   ${hbars([{label: L`New: seats`, v: newSeats / (seats || 1), color: 'var(--s4)'}, {label: L`New: speeches`, v: (newRow.speeches || 0) / ((newRow.speeches || 0) + (oldRow.speeches || 0) || 1), color: 'var(--s4)'}, {label: L`New: words`, v: (newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1), color: 'var(--s4)'}], 1, v => pct(v))}</div>` : ''}
+  <div class="card" style="margin-top:16px"><h3>${L`Topics across terms`}</h3><p class="small">${L`Share of each Saeima's debate words. Darker = bigger share. Automatic labels (see Methods).`}</p>
    ${termsHeat(tt)}</div>
-  <div class="card" style="margin-top:16px"><h3>Topic mix, sitting by sitting</h3><p class="small">One small chart per topic; each bar is a sitting (oldest left), height = topic's share of that sitting's debate words.</p>
+  <div class="card" style="margin-top:16px"><h3>${L`Topic mix, sitting by sitting`}</h3><p class="small">${L`One small chart per topic; each bar is a sitting (oldest left), height = topic's share of that sitting's debate words.`}</p>
    <div class="smalls">${topics.slice(0, 12).map(t => spark(t, d.by_sitting, sitIds)).join('')}</div></div>`;
 }
 
@@ -184,7 +192,7 @@ function termsHeat(tt) {
   const share = {}; tt.forEach(r => share[r.term + '|' + r.topic] = r.share);
   const topics = Object.keys(M.topics).filter(t => t !== 'other').sort((a, b) => (share[terms.at(-1) + '|' + b] || 0) - (share[terms.at(-1) + '|' + a] || 0));
   const mx = Math.max(...tt.filter(r => r.topic !== 'other').map(r => r.share));
-  return `<div class="scroll"><table class="heat"><thead><tr><th>Topic</th>${terms.map(t => `<th>${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${topicLink(t)}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" style="background:${seq(v / mx)};color:${v / mx > .55 ? '#fff' : 'inherit'}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}">${pct(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table class="heat"><thead><tr><th>${L`Topic`}</th>${terms.map(t => `<th>${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${topicLink(t)}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" style="background:${seq(v / mx)};color:${v / mx > .55 ? '#fff' : 'inherit'}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}">${pct(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
 function spark(t, rows, sits, highlight = []) {
@@ -201,20 +209,20 @@ async function trending() {
   const mx = Math.max(...d.topics.map(t => Math.abs(t.delta)), .01);
   const sits = [...new Set(d.series.map(r => r.sitting_id))];
   view.innerHTML = `
-  <div class="head"><h1>Trending in the latest sittings</h1>
-   <p>The latest <select id="latest">${[2, 3, 5, 8].map(x => `<option ${x === n ? 'selected' : ''}>${x}</option>`).join('')}</select> sittings
-   (${d.recent.map(r => esc(r.date)).join(', ')}) compared with ${esc(d.baseline)}.</p></div>
+  <div class="head"><h1>${L`Trending in the latest sittings`}</h1>
+   <p>${L`The latest <select id="latest">${[2, 3, 5, 8].map(x => `<option ${x === n ? 'selected' : ''}>${x}</option>`).join('')}</select> sittings
+   (${d.recent.map(r => esc(r.date)).join(', ')}) compared with ${esc(tr(d.baseline))}.`}</p></div>
   <div class="grid">
-   <div class="card"><h3>Rising and falling topics</h3><p class="small">Change in share of debate words, percentage points. Blue: more talked about lately; red: less. Click a topic for its analysis.</p>
-    ${d.topics.filter(t => t.topic !== 'other').map(t => `<div class="hbar" data-tip="${esc(T(t.topic))}<br>latest: ${pct(t.recent, 1)} · before: ${pct(t.before, 1)}"><span>${topicLink(t.topic)}</span>
+   <div class="card"><h3>${L`Rising and falling topics`}</h3><p class="small">${L`Change in share of debate words, percentage points. Blue: more talked about lately; red: less. Click a topic for its analysis.`}</p>
+    ${d.topics.filter(t => t.topic !== 'other').map(t => `<div class="hbar" data-tip="${esc(T(t.topic))}<br>${L`latest: ${pct(t.recent, 1)} · before: ${pct(t.before, 1)}`}"><span>${topicLink(t.topic)}</span>
      <span class="track" style="display:grid;grid-template-columns:1fr 1fr"><span style="position:relative">${t.delta < 0 ? `<i style="left:auto;right:0;width:${Math.abs(t.delta) / mx * 100}%;background:var(--neg);border-radius:4px 0 0 4px"></i>` : ''}</span><span style="position:relative;border-left:1px solid var(--axis)">${t.delta > 0 ? `<i style="width:${t.delta / mx * 100}%;background:var(--pos)"></i>` : ''}</span></span>
-     <em>${t.delta > 0 ? '+' : ''}${(t.delta * 100).toFixed(1)}</em></div>`).join('')}</div>
-   <div class="card"><h3>Words on the rise</h3><p class="small">Words used far more in the latest sittings than before (log-odds z-score). Click to search.</p>
-    <div class="scroll"><table><thead><tr><th>Word</th><th class="num">Latest</th><th class="num">Before</th><th class="num">z</th></tr></thead><tbody>
-    ${d.words.slice(0, 20).map(w => `<tr class="click" data-q="${esc(w.form)}"><td><button class="link">${esc(w.form)}</button></td><td class="num">${w.recent}</td><td class="num">${w.before}</td><td class="num">${w.z.toFixed(1)}</td></tr>`).join('')}
+     <em>${t.delta > 0 ? '+' : ''}${dec((t.delta * 100).toFixed(1))}</em></div>`).join('')}</div>
+   <div class="card"><h3>${L`Words on the rise`}</h3><p class="small">${L`Words used far more in the latest sittings than before (log-odds z-score). Click to search.`}</p>
+    <div class="scroll"><table><thead><tr><th>${L`Word`}</th><th class="num">${L`Latest`}</th><th class="num">${L`Before`}</th><th class="num">z</th></tr></thead><tbody>
+    ${d.words.slice(0, 20).map(w => `<tr class="click" data-q="${esc(w.form)}"><td><button class="link">${esc(w.form)}</button></td><td class="num">${w.recent}</td><td class="num">${w.before}</td><td class="num">${dec(w.z.toFixed(1))}</td></tr>`).join('')}
     </tbody></table></div></div>
   </div>
-  <div class="card" style="margin-top:16px"><h3>Every topic over the term</h3><p class="small">Orange bars are the latest sittings.</p>
+  <div class="card" style="margin-top:16px"><h3>${L`Every topic over the term`}</h3><p class="small">${L`Orange bars are the latest sittings.`}</p>
    <div class="smalls">${Object.keys(M.topics).filter(t => t !== 'other').map(t => spark(t, d.series, sits, d.recent.map(r => r.sitting_id))).join('')}</div></div>`;
   $('#latest').onchange = e => { sessionStorage.setItem('latest', e.target.value); trending(); };
   view.querySelectorAll('tr[data-q]').forEach(tr => tr.onclick = () => { sessionStorage.setItem('q', tr.dataset.q); sessionStorage.setItem('smode', 'words'); location.hash = 'search'; });
@@ -230,21 +238,21 @@ async function topics(arg) {
   const pos = {}; d.positions.forEach(r => { pos[r.faction] = pos[r.faction] || {}; pos[r.faction][r.position] = r.n; });
   const top = d.over_time.reduce((a, r) => r.share > a.share ? r : a, {share: 0}), mxT = Math.max(top.share, .01);
   view.innerHTML = `
-  <div class="head"><h1>${esc(T(t))}</h1><p>Pick a topic to see which parties and members carry it, and which side they argue.</p>
+  <div class="head"><h1>${esc(T(t))}</h1><p>${L`Pick a topic to see which parties and members carry it, and which side they argue.`}</p>
    <div class="chips">${list.map(x => `<a class="chip" href="#topics/${x}" ${x === t ? 'aria-current="page"' : ''}>${esc(T(x))}</a>`).join('')}</div></div>
   <div class="grid">
-   <div class="card"><h3>Words by party</h3>${hbars(facs.map(r => ({label: sw(r.faction) + esc(r.faction), v: r.w, color: fc(r.faction), tip: `${esc(r.faction)}: ${r.n} speeches`})), facs[0]?.w)}</div>
-   <div class="card"><h3>Which side parties argued</h3><p class="small">Speeches with a clear call to vote for or against (hand labels or phrase rules). Grey: no clear call.</p>
+   <div class="card"><h3>${L`Words by party`}</h3>${hbars(facs.map(r => ({label: sw(r.faction) + esc(r.faction), v: r.w, color: fc(r.faction), tip: L`${esc(r.faction)}: ${r.n} speeches`})), facs[0]?.w)}</div>
+   <div class="card"><h3>${L`Which side parties argued`}</h3><p class="small">${L`Speeches with a clear call to vote for or against (hand labels or phrase rules). Grey: no clear call.`}</p>
     ${facs.map(r => { const p = pos[r.faction] || {}, s = p.support || 0, o = p.oppose || 0, u = (p.unclear || 0) + (p.mixed || 0), n = s + o + u || 1;
-      return `<div class="hbar" data-tip="${esc(r.faction)}: ${s} for, ${o} against, ${u} unclear"><span>${sw(r.faction)}${esc(r.faction)}</span><span class="track" style="display:flex;gap:2px">
+      return `<div class="hbar" data-tip="${L`${esc(r.faction)}: ${s} for, ${o} against, ${u} unclear`}"><span>${sw(r.faction)}${esc(r.faction)}</span><span class="track" style="display:flex;gap:2px">
       <i style="position:static;width:${s / n * 100}%;background:var(--pos);border-radius:3px"></i><i style="position:static;width:${o / n * 100}%;background:var(--neg);border-radius:3px"></i><i style="position:static;width:${u / n * 100}%;background:var(--line);border-radius:3px"></i></span><em>${s}/${o}</em></div>`; }).join('')}
-    <div class="legend"><span><i class="sw" style="background:var(--pos)"></i>for</span><span><i class="sw" style="background:var(--neg)"></i>against</span><span><i class="sw" style="background:var(--line)"></i>unclear</span></div></div>
-   <div class="card"><h3>Over time</h3><p class="small">Share of all debate words, by ${term === 15 ? 'sitting' : 'month'}.</p>
+    <div class="legend"><span><i class="sw" style="background:var(--pos)"></i>${L`for`}</span><span><i class="sw" style="background:var(--neg)"></i>${L`against`}</span><span><i class="sw" style="background:var(--line)"></i>${L`unclear`}</span></div></div>
+   <div class="card"><h3>${L`Over time`}</h3><p class="small">${L`Share of all debate words, by ${tr(term === 15 ? 'sitting' : 'month')}.`}</p>
     <svg class="fill" viewBox="0 0 400 120" height="120" preserveAspectRatio="none">${d.over_time.map((r, i, a) => { const bw = 400 / a.length; return `<rect x="${i * bw + 1}" y="${110 - r.share / mxT * 100}" width="${Math.max(1, bw - 2)}" height="${r.share / mxT * 100}" rx="2" fill="var(--seq)" data-tip="${esc(r.period)}: ${pct(r.share, 1)}"/>`; }).join('')}<line x1="0" x2="400" y1="110" y2="110" stroke="var(--axis)"/></svg>
-    <div class="small">${esc(d.over_time[0]?.period || '')} → ${esc(d.over_time.at(-1)?.period || '')}${top.share ? ` · highest: ${pct(top.share)} (${esc(top.period)})` : ''}</div></div>
-   <div class="card"><h3>Members who speak on it most</h3><div class="hbars wide">${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: `${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div></div>
+    <div class="small">${esc(d.over_time[0]?.period || '')} → ${esc(d.over_time.at(-1)?.period || '')}${top.share ? ` ${L`· highest: ${pct(top.share)} (${esc(top.period)})`}` : ''}</div></div>
+   <div class="card"><h3>${L`Members who speak on it most`}</h3><div class="hbars wide">${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: L`${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div></div>
   </div>
-  <div class="card" style="margin-top:16px"><h3>Agenda items that drove it</h3><div class="scroll"><table><thead><tr><th>Item</th><th>First debated</th><th class="num">Speeches</th><th class="num">Words</th></tr></thead><tbody>
+  <div class="card" style="margin-top:16px"><h3>${L`Agenda items that drove it`}</h3><div class="scroll"><table><thead><tr><th>${L`Item`}</th><th>${L`First debated`}</th><th class="num">${L`Speeches`}</th><th class="num">${L`Words`}</th></tr></thead><tbody>
    ${d.items.map(i => `<tr><td>${esc(i.agenda)}</td><td>${esc(i.date)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
@@ -257,24 +265,25 @@ async function members(person) {
     // e.g. a speaker found in an older debate: go to the last term this person sat in instead of an empty profile
     const rec = (await api('deputy/' + encodeURIComponent(person), {term})).records[0], asked = term;
     setTerm(rec.term); deps = await deputies();
-    note = `${rec.name} did not sit in the ${ord(asked)} Saeima, so this is the ${ord(rec.term)}.`;
+    note = L`${rec.name} did not sit in the ${ord(asked)} Saeima, so this is the ${ord(rec.term)}.`;
   }
   const st = JSON.parse(sessionStorage.getItem('mf') || '{"onlyNew":true,"f":"","q":"","sort":"words","dir":-1}');
   st.sort ||= 'words'; st.dir ||= -1;
   const facs = [...new Set(deps.map(d => d.faction).filter(Boolean))].sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
+  const voted = deps.some(d => d.participation != null);
   const cols = [
-    ['name', 'Member'], ['faction', 'Party'], ['age', 'Age', 'Age this year, from the birth year (CVK 2026 candidate data, or Wikidata for earlier members)'],
-    ['speeches', 'Speeches'], ['words', 'Words'], ['top_topic', 'Main topic'],
-    ['years_total', 'Years in Saeima', 'All terms served since 1993, from the Saeima profile'],
-    ['words_per_year', 'Words / year', 'Debate words per year served in the Saeima, counted over the terms loaded here (12th–15th). Very short tenures extrapolate a few weeks.'],
-    ['heat', 'Heat', 'Heat of the words: exclamations, interjections, sharp language (0–1)'],
-    ...(term === 15 ? [['participation', 'Votes cast', 'Share of the votes this member took part in'], ['with_faction', 'With party', 'How often they voted like their own party\'s majority']] : [])];
+    ['name', L`Member`], ['faction', L`Party`], ['age', L`Age`, L`Age this year, from the birth year (CVK 2026 candidate data, or Wikidata for earlier members)`],
+    ['speeches', L`Speeches`], ['words', L`Words`], ['top_topic', L`Main topic`],
+    ['years_total', L`Years in Saeima`, L`All terms served since 1993, from the Saeima profile`],
+    ['words_per_year', L`Words / year`, L`Debate words per year served in the Saeima, counted over the terms loaded here (12th–15th). Very short tenures extrapolate a few weeks.`],
+    ['heat', L`Heat`, L`Heat of the words: exclamations, interjections, sharp language (0–1)`],
+    ...(voted ? [['participation', L`Votes cast`, L`Share of the votes this member took part in`], ['with_faction', L`With party`, L`How often they voted like their own party's majority`]] : [])];
   const numeric = new Set(['age', 'speeches', 'words', 'years_total', 'words_per_year', 'heat', 'participation', 'with_faction']);
   view.innerHTML = `
-  <div class="head"><h1>Members</h1><p>${term === 15 ? `"New" means the Saeima's own profile lists no earlier term; switch that filter off to see everyone.` : `Deputies of the ${ord(term)} Saeima, including those who left during the term.`} Names can be typed without diacritics (<i>stepanenko</i> finds Stepaņenko). Click a column to sort.</p>
-   <div class="row" style="margin-top:10px"><input id="mq" type="search" placeholder="Find a member" value="${esc(st.q)}" aria-label="Find a member" style="width:min(100%,280px)">
-   ${term === 15 ? `<button class="chip" id="onlyNew" aria-pressed="${st.onlyNew}">Newly elected only</button>` : ''}
-   <select id="mf" aria-label="Party"><option value="">All parties</option>${facs.map(f => `<option ${f === st.f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select><span class="small" id="mcount" role="status"></span></div></div>
+  <div class="head"><h1>${L`Members`}</h1><p>${term === 15 ? L`"New" means the Saeima's own profile lists no earlier term; switch that filter off to see everyone.` : L`Deputies of the ${ord(term)} Saeima, including those who left during the term.`} ${L`Names can be typed without diacritics (<i>stepanenko</i> finds Stepaņenko). Click a column to sort.`}</p>
+   <div class="row" style="margin-top:10px"><input id="mq" type="search" placeholder="${L`Find a member`}" value="${esc(st.q)}" aria-label="${L`Find a member`}" style="width:min(100%,280px)">
+   ${term === 15 ? `<button class="chip" id="onlyNew" aria-pressed="${st.onlyNew}">${L`Newly elected only`}</button>` : ''}
+   <select id="mf" aria-label="${L`Party`}"><option value="">${L`All parties`}</option>${facs.map(f => `<option ${f === st.f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select><span class="small" id="mcount" role="status"></span></div></div>
   <div id="profile"></div>
   <div class="card"><div class="scroll"><table class="sticky1"><thead><tr>${cols.map(([k, l, t]) => `<th class="${numeric.has(k) ? 'num' : ''}" data-k="${k}" style="cursor:pointer" ${t ? `data-tip="${esc(t)}"` : ''}>${l}${st.sort === k ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody id="mt"></tbody></table></div></div>`;
   const draw = () => {
@@ -282,13 +291,13 @@ async function members(person) {
     const qf = fold(st.q);
     const found = deps.filter(d => (!st.f || d.faction === st.f) && (!qf || fold(d.name + ' ' + d.faction).includes(qf)));
     const rows = found.filter(d => !st.onlyNew || term !== 15 || d.new), hidden = found.length - rows.length;
-    $('#mcount').textContent = `${rows.length} of ${deps.length}`;
+    $('#mcount').textContent = L`${rows.length} of ${deps.length}`;
     const key = st.sort === 'name' ? (d => fold(d.last + ' ' + d.first)) : st.sort === 'top_topic' ? (d => T(d.top_topic)) : (d => d[st.sort]);
     rows.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * st.dir; });
-    $('#mt').innerHTML = rows.map(d => `<tr class="click" data-p="${esc(d.person)}"><td><a class="rowlink" href="#members/${encodeURIComponent(d.person)}"><b>${esc(d.name)}</b></a> ${term === 15 ? badge(d) : ''}${term === 15 && d.status === 'previous' ? ' <span class="small">(left)</span>' : ''}</td><td style="white-space:nowrap">${sw(d.faction)}${esc(d.faction || '–')}</td>
+    $('#mt').innerHTML = rows.map(d => `<tr class="click" data-p="${esc(d.person)}"><td><a class="rowlink" href="#members/${encodeURIComponent(d.person)}"><b>${esc(d.name)}</b></a> ${term === 15 ? badge(d) : ''}${term === 15 && d.status === 'previous' ? ` <span class="small">${L`(left)`}</span>` : ''}</td><td style="white-space:nowrap">${sw(d.faction)}${esc(d.faction || '–')}</td>
       <td class="num">${d.age ?? '–'}</td><td class="num">${d.speeches}</td><td class="num">${num(d.words)}</td><td>${esc(d.top_topic ? T(d.top_topic) : '–')}</td>
-      <td class="num">${yrs(d.years_total)}</td><td class="num">${num(d.words_per_year)}</td><td class="num">${d.heat == null ? '–' : d.heat.toFixed(2)}</td>
-      ${term === 15 ? `<td class="num">${pct(d.participation)}</td><td class="num">${pct(d.with_faction)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? `Nobody newly elected matches, but ${hidden} returning ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : 'Nobody matches.'}</td></tr>`;
+      <td class="num">${yrs(d.years_total)}</td><td class="num">${num(d.words_per_year)}</td><td class="num">${d.heat == null ? '–' : dec(d.heat.toFixed(2))}</td>
+      ${voted ? `<td class="num">${pct(d.participation)}</td><td class="num">${pct(d.with_faction)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? L`Nobody newly elected matches, but ${hidden} returning ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : L`Nobody matches.`}</td></tr>`;
     if ($('#mall')) $('#mall').onclick = () => $('#onlyNew').click();
     view.querySelectorAll('#mt tr[data-p]').forEach(tr => tr.onclick = () => { location.hash = 'members/' + encodeURIComponent(tr.dataset.p); });
   };
@@ -308,7 +317,7 @@ async function profile(person, note) {
   const d = await api('deputy/' + encodeURIComponent(person), {term});
   const rec = d.records.find(r => r.term === term) || d.records[0];
   const P = d.person;
-  const born = P?.birth_year ? `Born ${P.birth_year} <span data-tip="${esc(P.birth_src)}${P.birth_src === 'Wikidata' ? ' (not official)' : ''}" class="badge src">${esc(P.birth_src === 'Wikidata' ? 'Wikidata' : 'CVK')}</span>` : '<span data-tip="No birth year in the CVK 2026 candidate data or Wikidata">Birth year unknown</span>';
+  const born = P?.birth_year ? `${L`Born ${P.birth_year}`} <span data-tip="${esc(P.birth_src)}${P.birth_src === 'Wikidata' ? ` ${L`(not official)`}` : ''}" class="badge src">${esc(P.birth_src === 'Wikidata' ? 'Wikidata' : 'CVK')}</span>` : `<span data-tip="${L`No birth year in the CVK 2026 candidate data or Wikidata`}">${L`Birth year unknown`}</span>`;
   const cur = d.terms.find(t => t.term === term) || {}, prevT = d.terms.find(t => t.term < term);
   const tp = d.topics.filter(t => t.term === term && t.topic !== 'other'), mx = tp[0]?.w || 1;
   const prevTopics = d.topics.filter(t => prevT && t.term === prevT.term && t.topic !== 'other').slice(0, 5);
@@ -317,39 +326,41 @@ async function profile(person, note) {
   const mxW = Math.max(...d.timeline.map(x => x.w), 1);
   $('#profile').innerHTML = `<div class="card" style="margin-bottom:16px" id="prof">
    <div class="row" style="justify-content:space-between"><div><h2>${esc(rec.name)} ${term === 15 ? badge(rec) : ''}</h2>
-    <div class="small">${sw(rec.faction)}${esc(rec.faction_label || rec.faction || '')}${rec.district ? ' · ' + esc(rec.district) + ' district' : ''}${P?.terms?.filter(t => t !== term).length ? ' · also served in the ' + P.terms.filter(t => t !== term).map(ord).join(', ') + ' Saeima' : ''}${rec.url ? ` · <a href="${esc(rec.url)}">Saeima profile</a>` : ''}</div></div>
-    <button class="chip" onclick="location.hash='members'">Close</button></div>
+    <div class="small">${sw(rec.faction)}${esc(rec.faction_label || rec.faction || '')}${rec.district ? ' · ' + L`${esc(rec.district)} district` : ''}${P?.terms?.filter(t => t !== term).length ? L` · also served in the ${P.terms.filter(t => t !== term).map(ord).join(', ')} Saeima` : ''}${rec.url ? ` · <a href="${esc(rec.url)}">${L`Saeima profile`}</a>` : ''}</div></div>
+    <div class="row"><a class="chip" href="#ask/${encodeURIComponent('?' + rec.name)}">${L`✦ Ask about this deputy`}</a><button class="chip" onclick="location.hash='members'">${L`Close`}</button></div></div>
    ${note ? `<p class="small">${esc(note)}</p>` : ''}
    <div class="kpis" style="margin-top:12px">
-    <div class="kpi"><b>${cur.speeches || 0}</b><span>debate speeches in ${cur.sittings || 0} sittings</span></div>
-    <div class="kpi"><b>${num(cur.words)}</b><span>words</span></div>
-    <div class="kpi"><b>${P?.age ?? '–'}</b><span>${born}${P?.age && P.first_year ? `<br>first elected ${P.first_year}, at about ${P.first_year - P.birth_year}` : ''}</span></div>
-    <div class="kpi"><b>${yrs(P?.years_total)}</b><span>in the Saeima, all terms (${(P?.terms || []).map(ord).join(', ')})</span></div>
-    <div class="kpi" data-tip="Debate words spoken in the 12th–15th Saeima divided by the time served in those terms${P?.years_loaded < .5 ? '. Short tenure: extrapolated from a few weeks.' : ''}"><b>${num(P?.words_per_year)}</b><span>words per year in the Saeima${P?.wpy_rank && P.years_loaded >= .5 ? ` · #${P.wpy_rank} of ${P.wpy_of}` : ''}</span></div>
-    <div class="kpi"><b>${cur.heat == null ? '–' : cur.heat.toFixed(2)}</b><span>average heat of words</span></div>
-    ${d.voting ? `<div class="kpi"><b>${pct(d.voting.cast / d.voting.votes)}</b><span>of ${d.voting.votes} votes cast</span></div><div class="kpi"><b>${pct(d.voting.with_faction)}</b><span>votes with own party's majority</span></div>` : ''}
-    ${(cons.consistent || cons.contradicts) ? `<div class="kpi"><b>${cons.consistent || 0}/${(cons.consistent || 0) + (cons.contradicts || 0) + (cons.partly || 0)}</b><span>stated positions matched the vote</span></div>` : ''}
+    <div class="kpi"><b>${cur.speeches || 0}</b><span>${L`debate speeches in ${cur.sittings || 0} sittings`}</span></div>
+    <div class="kpi"><b>${num(cur.words)}</b><span>${L`words`}</span></div>
+    <div class="kpi"><b>${P?.age ?? '–'}</b><span>${born}${P?.age && P.first_year ? `<br>${L`first elected ${P.first_year}, at about ${P.first_year - P.birth_year}`}` : ''}</span></div>
+    <div class="kpi"><b>${yrs(P?.years_total)}</b><span>${L`in the Saeima, all terms (${(P?.terms || []).map(ord).join(', ')})`}</span></div>
+    <div class="kpi" data-tip="${L`Debate words spoken in the 12th–15th Saeima divided by the time served in those terms${P?.years_loaded < .5 ? L`. Short tenure: extrapolated from a few weeks.` : ''}`}"><b>${num(P?.words_per_year)}</b><span>${L`words per year in the Saeima${P?.wpy_rank && P.years_loaded >= .5 ? ` ${L`· #${P.wpy_rank} of ${P.wpy_of}`}` : ''}`}</span></div>
+    <div class="kpi"><b>${cur.heat == null ? '–' : dec(cur.heat.toFixed(2))}</b><span>${L`average heat of words`}</span></div>
+    ${d.voting ? `<div class="kpi"><b>${pct(d.voting.cast / d.voting.votes)}</b><span>${L`of ${d.voting.votes} votes cast`}</span></div><div class="kpi"><b>${pct(d.voting.with_faction)}</b><span>${L`votes with own party's majority`}</span></div>` : ''}
+    ${(cons.consistent || cons.contradicts) ? `<div class="kpi"><b>${cons.consistent || 0}/${(cons.consistent || 0) + (cons.contradicts || 0) + (cons.partly || 0)}</b><span>${L`stated positions matched the vote`}</span></div>` : ''}
    </div>
    <div class="prof">
     <div>
-     <h3>Topics</h3>${hbars(tp.slice(0, 8).map(t => ({label: topicLink(t.topic), v: t.w, color: fc(rec.faction), tip: `${t.n} speeches`})), mx) || '<p class="small">No debate speeches yet.</p>'}
-     <h3 style="margin-top:14px">Activity by sitting</h3>
-     <svg class="fill" viewBox="0 0 300 60" height="60" preserveAspectRatio="none">${d.timeline.map((x, i, a) => { const bw = 300 / Math.max(a.length, 1); return `<rect x="${i * bw + 1}" y="${55 - x.w / mxW * 52}" width="${Math.max(1, bw - 2)}" height="${x.w / mxW * 52}" rx="2" fill="${fc(rec.faction)}" data-tip="${esc(x.date)}: ${x.n} speeches, ${num(x.w)} words"/>`; }).join('')}<line x1="0" x2="300" y1="55" y2="55" stroke="var(--axis)"/></svg>
-     <p class="small">Calls to vote: ${pos.support || 0} for · ${pos.oppose || 0} against · ${(pos.unclear || 0) + (pos.mixed || 0)} no clear call</p>
-     ${d.closest_outside.length ? `<h3 style="margin-top:14px">Votes most like… (other parties)</h3>${hbars(d.closest_outside.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: `${esc(s.faction)} · same vote in ${pct(s.agree)} of ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
-     ${d.furthest.length ? `<h3 style="margin-top:14px">Votes least like…</h3>${hbars(d.furthest.slice(0, 5).map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: `${esc(s.faction)} · ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
-     ${d.words.length ? `<h3 style="margin-top:14px">Their distinctive words</h3><div class="words">${d.words.map(w => `<span data-tip="${w.n} times, ${w.ratio}× the Saeima average">${esc(w.form)}</span>`).join('')}</div>` : ''}
-     ${prevT ? `<h3 style="margin-top:14px">In the ${prevT.term}th Saeima</h3><p class="small">${prevT.speeches} debate speeches, ${num(prevT.words)} words. Main topics: ${prevTopics.map(t => esc(T(t.topic))).join(', ') || '–'}.</p>` : ''}
+     <h3>${L`Topics`}</h3>${hbars(tp.slice(0, 8).map(t => ({label: topicLink(t.topic), v: t.w, color: fc(rec.faction), tip: L`${t.n} speeches`})), mx) || `<p class="small">${L`No debate speeches yet.`}</p>`}
+     <h3 style="margin-top:14px">${L`Activity by sitting`}</h3>
+     <svg class="fill" viewBox="0 0 300 60" height="60" preserveAspectRatio="none">${d.timeline.map((x, i, a) => { const bw = 300 / Math.max(a.length, 1); return `<rect x="${i * bw + 1}" y="${55 - x.w / mxW * 52}" width="${Math.max(1, bw - 2)}" height="${x.w / mxW * 52}" rx="2" fill="${fc(rec.faction)}" data-tip="${esc(x.date)}: ${L`${x.n} speeches, ${num(x.w)} words`}"/>`; }).join('')}<line x1="0" x2="300" y1="55" y2="55" stroke="var(--axis)"/></svg>
+     <p class="small">${L`Calls to vote: ${pos.support || 0} for · ${pos.oppose || 0} against · ${(pos.unclear || 0) + (pos.mixed || 0)} no clear call`}</p>
+     ${d.closest_outside.length ? `<h3 style="margin-top:14px">${L`Votes most like… (other parties)`}</h3>${hbars(d.closest_outside.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: L`${esc(s.faction)} · same vote in ${pct(s.agree)} of ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
+     ${d.furthest.length ? `<h3 style="margin-top:14px">${L`Votes least like…`}</h3>${hbars(d.furthest.slice(0, 5).map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: L`${esc(s.faction)} · ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
+     ${d.rebels.length ? `<h3 style="margin-top:14px">${L`Votes against their party's majority (${d.rebels_total})`}</h3><div class="scroll" style="max-height:300px;overflow:auto"><table><tbody>${d.rebels.map(v => `<tr class="click" data-vote="${v.nr}"><td><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 110 ? v.motive.slice(0, 110) + '…' : v.motive)}</button></td><td class="small nb">${L`voted ${esc(voteWord(v.vote))}`}<br>${esc(v.faction)}: ${esc(voteWord(v.party_vote))}</td></tr>`).join('')}</tbody></table></div>${d.rebels_total > d.rebels.length ? `<p class="small">${L`The newest ${d.rebels.length} are shown.`}</p>` : ''}` : ''}
+     ${d.words.length ? `<h3 style="margin-top:14px">${L`Their distinctive words`}</h3><div class="words">${d.words.map(w => `<span data-tip="${L`${w.n} times, ${w.ratio}× the Saeima average`}">${esc(w.form)}</span>`).join('')}</div>` : ''}
+     ${prevT ? `<h3 style="margin-top:14px">${L`In the ${prevT.term}th Saeima`}</h3><p class="small">${L`${prevT.speeches} debate speeches, ${num(prevT.words)} words. Main topics: ${prevTopics.map(t => esc(T(t.topic))).join(', ') || '–'}.`}</p>` : ''}
     </div>
-    <div><h3>Speeches</h3><p class="small">${d.speeches_total > d.speeches.length ? `The newest ${d.speeches.length} of ${num(d.speeches_total)}.` : 'Newest first.'} Labels marked <span class="badge src">rules</span> are automatic.</p>
-     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>` : ''}<span>${esc(T(s.topic))}</span>${srcBadge(s.topic_src)}<span>${esc(s.role)}</span>${s.vote_cast ? `<span>voted <b>${esc(voteWord(s.vote_cast))}</b>${s.consistency ? ' (' + esc(s.consistency) + ')' : ''}</span>` : ''}${s.applause ? `<span>${s.applause} applause</span>` : ''}</div>
+    <div><h3>${L`Speeches`}</h3><p class="small">${L`${d.speeches_total > d.speeches.length ? L`The newest ${d.speeches.length} of ${num(d.speeches_total)}.` : L`Newest first.`} Labels marked <span class="badge src">rules</span> are automatic.`}</p>
+     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : ''}<span>${esc(T(s.topic))}</span>${srcBadge(s.topic_src)}<span>${esc(tr(s.role))}</span>${s.vote_cast ? `<span>${L`voted <b>${esc(voteWord(s.vote_cast))}</b>${s.consistency ? ' (' + esc(tr(s.consistency)) + ')' : ''}`}</span>` : ''}${s.applause ? `<span>${L`${s.applause} applause`}</span>` : ''}</div>
        <div style="font-size:13px;margin-top:2px">${esc(s.agenda)}</div>
        ${s.summary ? `<p style="margin:4px 0">${esc(s.summary)}</p>` : ''}
        <p class="ctx">${esc(s.pre)}${s.hit ? qmark(s.hit, s.quote_src) : ''}${esc(s.post)}</p>
-       <details data-id="${esc(s.id)}"><summary>Full text (${s.words} words)</summary><div class="full">Loading…</div></details></div>`).join('') || '<p class="small">None in this term.</p>'}
+       <details data-id="${esc(s.id)}"><summary>${L`Full text (${s.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`).join('') || `<p class="small">${L`None in this term.`}</p>`}
     </div>
    </div></div>`;
   wireFullText($('#profile'));
+  wireVotes($('#profile'));
   $('#prof').scrollIntoView({block: 'start'});
 }
 
@@ -362,16 +373,16 @@ async function seats() {
   const people = all.filter(x => x.name);
   let find = sessionStorage.getItem('seatfind') || '';
   const facs = [...new Set(people.map(d => d.faction))].map(f => ({f, n: people.filter(d => d.faction === f).length})).sort((a, b) => b.n - a.n);
-  const modes = [['faction', 'Party'], ['new', 'New vs returning'], ['words', 'Words spoken'], ['wpy', 'Words / year in Saeima'], ['age', 'Age'], ['years', 'Years in Saeima'], ['heat', 'Heat of words'], ['loyal', 'Votes with party']]
-    .filter(([k]) => real || (k !== 'new' && k !== 'loyal'));  // "new" and votes exist for the 15th Saeima only
+  const modes = [['faction', L`Party`], ['new', L`New vs returning`], ['words', L`Words spoken`], ['wpy', L`Words / year in Saeima`], ['age', L`Age`], ['years', L`Years in Saeima`], ['heat', L`Heat of words`], ['loyal', L`Votes with party`]]
+    .filter(([k]) => (real || k !== 'new') && (k !== 'loyal' || people.some(d => d.with_faction != null)));  // "new" exists for the 15th Saeima only
   const saved = sessionStorage.getItem('seatmode') || 'faction';
   const mode = modes.some(([k]) => k === saved) ? saved : 'faction';
   const intro = real
-    ? `Where each of the ${people.length} deputies sits in the chamber, from the Saeima's own <a href="https://www.saeima.lv/lv/deputati/deputatu-izvietojums-saeimas-sezu-zale/">seating chart</a>. Hover for details, click to open a profile, or type a name to find a seat (diacritics optional).`
-    : `The Saeima publishes its seating chart only for the current chamber, so this is <b>not where they sat</b>: all ${people.length} people who held a seat in the ${ord(term)} Saeima at some point (100 at a time; substitutes and replacements included) are grouped by party, as at the end of the term. Hover for details, click to open a profile, or type a name to find someone.`;
-  view.innerHTML = `<div class="head"><h1>Seat map</h1>
+    ? L`Where each of the ${people.length} deputies sits in the chamber, from the Saeima's own <a href="https://www.saeima.lv/lv/deputati/deputatu-izvietojums-saeimas-sezu-zale/">seating chart</a>. Hover for details, click to open a profile, or type a name to find a seat (diacritics optional).`
+    : L`The Saeima publishes its seating chart only for the current chamber, so this is <b>not where they sat</b>: all ${people.length} people who held a seat in the ${ord(term)} Saeima at some point (100 at a time; substitutes and replacements included) are grouped by party, as at the end of the term. Hover for details, click to open a profile, or type a name to find someone.`;
+  view.innerHTML = `<div class="head"><h1>${L`Seat map`}</h1>
    <p>${intro}</p>
-   <div class="row" style="margin:10px 0"><input id="sfind" type="search" placeholder="Find a deputy, e.g. stepanenko" value="${esc(find)}" aria-label="Find a deputy's seat" style="width:min(100%,300px)"><span class="small" id="sfound"></span></div>
+   <div class="row" style="margin:10px 0"><input id="sfind" type="search" placeholder="${L`Find a deputy, e.g. stepanenko`}" value="${esc(find)}" aria-label="${L`Find a deputy's seat`}" style="width:min(100%,300px)"><span class="small" id="sfound"></span></div>
    <div class="chips">${modes.map(([k, l]) => `<button class="chip" data-m="${k}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div></div>
    <div class="card"><div class="scroll"><div class="chart" id="hemi" style="min-width:1100px"></div></div><div class="legend" id="hlegend"></div></div>`;
   view.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { sessionStorage.setItem('seatmode', b.dataset.m); seats(); });
@@ -381,29 +392,29 @@ async function seats() {
     : mode === 'words' ? scale('words', d, true) : mode === 'wpy' ? scale('words_per_year', d, true) : mode === 'age' ? scale('age', d)
     : mode === 'years' ? scale('years_total', d) : mode === 'heat' ? scale('heat', d) : (d.with_faction == null ? 'var(--mid)' : seq((d.with_faction - .8) / .2));
   const range = k => { const [lo, hi] = ext(k); return `${num(lo)} → ${num(hi)}`; };
-  $('#hlegend').innerHTML = {faction: facs.map(x => `<span>${sw(x.f)}${esc(x.f || '–')} · ${x.n}</span>`).join('') + (real ? '<span>bold outline = newly elected</span>' : ''),
-    new: `<span><i class="sw" style="background:var(--s4)"></i>new (${people.filter(d => d.new).length})</span><span><i class="sw" style="background:var(--axis)"></i>returning (${people.filter(d => !d.new).length})</span>`,
-    words: `<span>light → dark: debate words ${range('words')} (square-root scale)</span>`, wpy: `<span>light → dark: words per year in the Saeima ${range('words_per_year')}</span>`,
-    age: `<span>light → dark: age ${range('age')}${people.some(d => d.age == null) ? ` · palest grey = birth year unknown (${people.filter(d => d.age == null).length})` : ''}</span>`, years: `<span>light → dark: years in the Saeima, ${yrs(ext('years_total')[0])} → ${yrs(ext('years_total')[1])}</span>`,
-    heat: '<span>light = calm · dark = heated words · grey = no speeches</span>', loyal: '<span>light = votes with own party ≤80% · dark = 100% · grey = no votes</span>'}[mode] + (real ? '<span>grey dots: government and President seats</span>' : '');
+  $('#hlegend').innerHTML = {faction: facs.map(x => `<span>${sw(x.f)}${esc(x.f || '–')} · ${x.n}</span>`).join('') + (real ? `<span>${L`bold outline = newly elected`}</span>` : ''),
+    new: `<span><i class="sw" style="background:var(--s4)"></i>${L`new (${people.filter(d => d.new).length})`}</span><span><i class="sw" style="background:var(--axis)"></i>${L`returning (${people.filter(d => !d.new).length})`}</span>`,
+    words: `<span>${L`light → dark: debate words ${range('words')} (square-root scale)`}</span>`, wpy: `<span>${L`light → dark: words per year in the Saeima ${range('words_per_year')}`}</span>`,
+    age: `<span>${L`light → dark: age ${range('age')}${people.some(d => d.age == null) ? ` ${L`· palest grey = birth year unknown (${people.filter(d => d.age == null).length})`}` : ''}`}</span>`, years: `<span>${L`light → dark: years in the Saeima, ${yrs(ext('years_total')[0])} → ${yrs(ext('years_total')[1])}`}</span>`,
+    heat: `<span>${L`light = calm · dark = heated words · grey = no speeches`}</span>`, loyal: `<span>${L`light = votes with own party ≤80% · dark = 100% · grey = no votes`}</span>`}[mode] + (real ? `<span>${L`grey dots: government and President seats`}</span>` : '');
   const label = d => `${d.first ? d.first[0] + '.' : ''} ${d.last || d.name.split(' ').slice(-1)[0]}`;
   const S = 5;
   const draw = () => {
     const f = fold(find.trim());
     const hit = d => f && fold(d.name).includes(f);
     const n = f ? people.filter(hit).length : 0;
-    $('#sfound').textContent = f ? (n ? `${n} found` : 'no match') : '';
-    $('#hemi').innerHTML = `<svg viewBox="-110 -70 1720 940" role="img" aria-label="Seating plan of the Saeima">` + all.map(x => {
+    $('#sfound').textContent = f ? (n ? L`${n} found` : L`no match`) : '';
+    $('#hemi').innerHTML = `<svg viewBox="-110 -70 1720 940" role="img" aria-label="${L`Seating plan of the Saeima`}">` + all.map(x => {
       const X = (x.x * S).toFixed(1), Y = (x.y * S).toFixed(1);
-      if (!x.name) return `<circle cx="${X}" cy="${Y}" r="7" fill="var(--axis)" data-tip="${esc(x.label || 'Seat')}"/>`;
+      if (!x.name) return `<circle cx="${X}" cy="${Y}" r="7" fill="var(--axis)" data-tip="${esc(x.label || L`Seat`)}"/>`;
       let a = x.angle; if (a < -90) a += 180;  // keep every label upright
       const t = label(x), on = hit(x), dim = f && !on;
       const fit = t.length * 8.6 > 88 ? ' textLength="88" lengthAdjust="spacingAndGlyphs"' : '';  // long names squeeze to the seat
       return `<a href="#members/${encodeURIComponent(x.person)}"${on ? ' data-hit="1"' : ''}><g transform="translate(${X} ${Y}) rotate(${a})" opacity="${dim ? .18 : 1}"
-        data-tip="<b>${esc(x.name)}</b>${x.new ? ' (new)' : ''}<br>${esc(x.faction || '')}${x.age ? ' · age ' + x.age : ''}${x.years_total != null ? ' · ' + yrs(x.years_total) + ' in Saeima' : ''}<br>${x.speeches || 0} speeches, ${num(x.words)} words${x.words_per_year != null ? ' · ' + num(x.words_per_year) + ' words/year' : ''}${x.top_topic ? '<br>Main topic: ' + esc(T(x.top_topic)) : ''}${x.with_faction != null ? '<br>Votes with party: ' + pct(x.with_faction) : ''}">
+        data-tip="<b>${esc(x.name)}</b>${x.new ? L` (new)` : ''}<br>${esc(x.faction || '')}${x.age ? L` · age ` + x.age : ''}${x.years_total != null ? ' · ' + yrs(x.years_total) + L` in Saeima` : ''}<br>${L`${x.speeches || 0} speeches, ${num(x.words)} words`}${x.words_per_year != null ? ' · ' + L`${num(x.words_per_year)} words/year` : ''}${x.top_topic ? `<br>${L`Main topic:`} ` + esc(T(x.top_topic)) : ''}${x.with_faction != null ? `<br>${L`Votes with party:`} ` + pct(x.with_faction) : ''}">
         <rect x="-48" y="-14" width="96" height="28" rx="14" fill="color-mix(in oklab, ${color(x)} 55%, var(--card))" stroke="${on ? 'var(--ink)' : color(x)}" stroke-width="${on ? 4 : x.new && mode === 'faction' ? 2.6 : 1.2}"/>
         <text text-anchor="middle" dominant-baseline="central" font-size="15" fill="var(--ink)" font-weight="${on ? 700 : 500}"${fit}>${esc(t)}</text></g></a>`;
-    }).join('') + `<text x="750" y="900" text-anchor="middle" font-size="22" fill="var(--mute)">${real ? `Presidium in front · ${people.length} deputies` : `${ord(term)} Saeima · ${people.length} people who served, grouped by party · not the real seats`}</text></svg>`;
+    }).join('') + `<text x="750" y="900" text-anchor="middle" font-size="22" fill="var(--mute)">${real ? L`Presidium in front · ${people.length} deputies` : L`${ord(term)} Saeima · ${people.length} people who served, grouped by party · not the real seats`}</text></svg>`;
   };
   // bring the first match into view when the map is wider than the screen
   const reveal = () => $('#hemi [data-hit]')?.scrollIntoView({block: 'nearest', inline: 'center'});
@@ -444,57 +455,58 @@ async function search() {
   const st = {text: sessionStorage.getItem('q') || '', faction: kept.faction || '', topic: kept.topic || '', term: kept.header === term ? kept.term : String(term)};
   const mode = sessionStorage.getItem('smode') || 'words';
   const EX = mode === 'words' ? ['airBaltic', 'valsts valoda', 'pensijas', 'Rail Baltica'] : ['pensiju palielināšana', 'skolotāju trūkums laukos', 'robežas aizsardzība pret droniem'];
-  view.innerHTML = `<div class="head"><h1>Search speeches</h1>
-   <div class="chips" role="group" aria-label="Search mode"><button class="chip" data-mode="words" aria-pressed="${mode === 'words'}">Words</button><button class="chip" data-mode="meaning" aria-pressed="${mode === 'meaning'}">Meaning</button></div>
-   <p>${mode === 'words' ? 'Full-text search over every deputy speech in all loaded terms. Latvian endings are matched by prefix (<i>budžet</i> finds budžets, budžetu…), and diacritics are optional.'
-     : 'Finds passages that <i>mean</i> something close to your text, even in other words (“pensiju palielināšana” also finds “vecuma pabalstu celšana”). A small multilingual model runs on this computer; nothing is sent anywhere. Write a phrase or a sentence, in Latvian for best results.'}</p>
-   <form class="row" id="sf"><input id="sq" type="search" placeholder="e.g. ${esc(EX[0])}" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Search text">
-   <select id="st" aria-label="Term">${M.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima</option>`).join('')}<option value="">All terms</option></select>
-   <select id="sfac" aria-label="Party"><option value="">All parties</option>${[...new Set(M.factions.map(f => f.faction))].map(f => `<option>${esc(f)}</option>`).join('')}</select>
-   <select id="stop" aria-label="Topic"><option value="">All topics</option>${Object.entries(M.topics).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
-   <button class="chip" type="submit">Search</button></form>
-   <p class="small">Try: ${EX.map(x => `<button class="link" data-ex="${esc(x)}">${esc(x)}</button>`).join(' · ')}</p></div><div id="sres" aria-live="polite"></div>`;
+  view.innerHTML = `<div class="head"><h1>${L`Search speeches`}</h1>
+   <div class="chips" role="group" aria-label="${L`Search mode`}"><button class="chip" data-mode="words" aria-pressed="${mode === 'words'}">${L`Words`}</button><button class="chip" data-mode="meaning" aria-pressed="${mode === 'meaning'}">${L`Meaning`}</button></div>
+   <p>${mode === 'words' ? L`Full-text search over every deputy speech in all loaded terms. Latvian endings are matched by prefix (<i>budžet</i> finds budžets, budžetu…), and diacritics are optional.`
+     : L`Finds passages that <i>mean</i> something close to your text, even in other words (“pensiju palielināšana” also finds “vecuma pabalstu celšana”). A small multilingual model runs on this computer; nothing is sent anywhere. Write a phrase or a sentence, in Latvian for best results.`}</p>
+   <form class="row" id="sf"><input id="sq" type="search" placeholder="${L`e.g. ${esc(EX[0])}`}" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="${L`Search text`}">
+   <select id="st" aria-label="${L`Term`}">${M.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima</option>`).join('')}<option value="">${L`All terms`}</option></select>
+   <select id="sfac" aria-label="${L`Party`}"><option value="">${L`All parties`}</option>${[...new Set(M.factions.map(f => f.faction))].map(f => `<option>${esc(f)}</option>`).join('')}</select>
+   <select id="stop" aria-label="${L`Topic`}"><option value="">${L`All topics`}</option>${Object.entries(M.topics).map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select>
+   <button class="chip" type="submit">${L`Search`}</button><button class="chip" type="button" id="sask" data-tip="${L`Claude reads the closest speeches and answers with a quote and a link for every statement`}">${L`✦ Ask the archive`}</button></form>
+   <p class="small">${L`Try: ${EX.map(x => `<button class="link" data-ex="${esc(x)}">${esc(x)}</button>`).join(' · ')}`}</p></div><div id="sres" aria-live="polite"></div>`;
   $('#st').value = st.term; $('#sfac').value = st.faction; $('#stop').value = st.topic;
   view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('q', $('#sq').value); sessionStorage.setItem('smode', b.dataset.mode); search(); });
   view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { $('#sq').value = b.dataset.ex; run(); });
-  const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(r.position)}</span>` : ''}${extra}${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
+  const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(tr(r.position))}</span>` : ''}${extra}${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
     <div style="font-size:13px">${esc(r.agenda)}</div>${body}
-    <details data-id="${esc(r.id)}"><summary>Full text (${r.words} words)</summary><div class="full">Loading…</div></details></div>`;
+    <details data-id="${esc(r.id)}"><summary>${L`Full text (${r.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`;
   let runs = 0;  // typing or changing a filter starts a new search: only the last one may draw
   const run = async (limit = 40) => {
     const mine = ++runs, res = $('#sres'), text = $('#sq').value.trim();
     const f = {term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value};
     sessionStorage.setItem('q', text); sessionStorage.setItem('sf', JSON.stringify({...f, header: term}));
     if (mode === 'meaning' && !text) { res.innerHTML = ''; return; }
-    res.innerHTML = `<p class="muted">${mode === 'meaning' ? 'Searching by meaning… (the first search loads the model, a few seconds)' : 'Searching…'}</p>`;
+    res.innerHTML = `<p class="muted">${mode === 'meaning' ? L`Searching by meaning… (the first search loads the model, a few seconds)` : L`Searching…`}</p>`;
     let d;
     try { d = await api(mode === 'meaning' ? 'semantic' : 'search', {text, ...f, limit}); }
-    catch (e) { if (e instanceof Stale) throw e; if (mine === runs) res.innerHTML = `<p>Search failed: ${esc(e.message)}</p>`; return; }
+    catch (e) { if (e instanceof Stale) throw e; if (mine === runs) res.innerHTML = `<p>${L`Search failed: ${esc(trMsg(e.message))}`}</p>`; return; }
     if (mine !== runs) return;
     if (mode === 'meaning') {
-      res.innerHTML = (d.rows.length ? `<p class="small">${d.rows.length} closest passages, one per speech. The score is similarity of meaning (0–1): above ~0.6 is usually on point.</p>` : '<p>Nothing close in meaning with these filters.</p>') +
-        d.rows.map(r => card(r, `<span data-tip="Similarity of meaning">${r.score.toFixed(2)}</span>`, `<p style="margin:4px 0">…${esc(r.before)}<mark class="sem">${esc(r.passage)}</mark>${esc(r.after)}…</p>`)).join('');
+      res.innerHTML = (d.rows.length ? `<p class="small">${L`${d.rows.length} closest passages, one per speech. The score is similarity of meaning (0–1): above ~0.6 is usually on point.`}</p>` : `<p>${L`Nothing close in meaning with these filters.`}</p>`) +
+        d.rows.map(r => card(r, `<span data-tip="${L`Similarity of meaning`}">${dec(r.score.toFixed(2))}</span>`, `<p style="margin:4px 0">…${esc(r.before)}<mark class="sem">${esc(r.passage)}</mark>${esc(r.after)}…</p>`)).join('');
     } else {
       const hl = x => esc(x).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mark>');
       const others = d.by_term.filter(b => String(b.term) !== f.term);
-      res.innerHTML = `<p class="small">${text ? `${num(d.count)} matching speech${d.count === 1 ? '' : 'es'}${d.count > d.rows.length ? `, the ${d.rows.length} best shown` : ''}.` : `${num(d.count)} debate speeches with these filters, the newest ${d.rows.length} shown.`}
-        ${others.length && f.term ? `In other terms: ${others.map(b => `<button class="link" data-t="${b.term}">${ord(b.term)} (${num(b.n)})</button>`).join(', ')}.` : ''}</p>` +
-        d.rows.map(r => card(r, '', `<p style="margin:4px 0">${hl(r.snip)}${text ? '' : '…'}</p>${r.quote ? `<p class="ctx" style="margin:4px 0">Key quote: ${qmark(r.quote, r.quote_src)}</p>` : ''}`)).join('') +
-        (d.count > d.rows.length && limit < 200 ? `<p><button class="chip" id="smore">Show up to 200</button></p>` : '');
+      res.innerHTML = `<p class="small">${text ? L`${num(d.count)} matching speech${d.count === 1 ? '' : 'es'}${d.count > d.rows.length ? L`, the ${d.rows.length} best shown` : ''}.` : L`${num(d.count)} debate speeches with these filters, the newest ${d.rows.length} shown.`}
+        ${others.length && f.term ? L`In other terms: ${others.map(b => `<button class="link" data-t="${b.term}">${ord(b.term)} (${num(b.n)})</button>`).join(', ')}.` : ''}</p>` +
+        d.rows.map(r => card(r, '', `<p style="margin:4px 0">${hl(r.snip)}${text ? '' : '…'}</p>${r.quote ? `<p class="ctx" style="margin:4px 0">${L`Key quote: ${qmark(r.quote, r.quote_src)}`}</p>` : ''}`)).join('') +
+        (d.count > d.rows.length && limit < 200 ? `<p><button class="chip" id="smore">${L`Show up to 200`}</button></p>` : '');
       res.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { $('#st').value = b.dataset.t; run(); });
       if ($('#smore')) $('#smore').onclick = () => run(200);
     }
     wireFullText(res);
   };
+  $('#sask').onclick = () => { location.hash = 'ask' + ($('#sq').value.trim() ? '/' + encodeURIComponent('?' + $('#sq').value.trim()) : ''); };
   $('#sf').onsubmit = e => { e.preventDefault(); run(); };
   ['#st', '#sfac', '#stop'].forEach(x => $(x).onchange = () => run());
   run();
 }
 
 // ---------------------------------------------------------------- LLM round trip (shared)
-const STATUS = {kept: ['good', 'Kept'], partly_kept: ['warn', 'Partly kept'], in_progress: ['warn', 'In progress'], not_kept: ['bad', 'Not kept'],
-  broken: ['bad', 'Broken'], no_action: ['none', 'No action found'], unclear: ['none', 'Unclear']};
-const VERDICT = {supported: ['good', 'Supported'], disputed: ['warn', 'Disputed'], false: ['bad', 'False'], unverifiable: ['none', 'Unverifiable']};
+const STATUS = {kept: ['good', L`Kept`], partly_kept: ['warn', L`Partly kept`], in_progress: ['warn', L`In progress`], not_kept: ['bad', L`Not kept`],
+  broken: ['bad', L`Broken`], no_action: ['none', L`No action found`], unclear: ['none', L`Unclear`]};
+const VERDICT = {supported: ['good', L`Supported`], disputed: ['warn', L`Disputed`], false: ['bad', L`False`], unverifiable: ['none', L`Unverifiable`]};
 const stat = ([cls, label], t = '') => `<span class="status ${cls}" ${t ? `data-tip="${esc(t)}"` : ''}>${esc(label)}</span>`;
 // a citation: S1 → link, OFFICIAL:memo → label, SPEECH:id → the speaker
 function cite(refs, a, speeches = {}) {
@@ -504,8 +516,8 @@ function cite(refs, a, speeches = {}) {
   for (const r of new Set(refs || [])) {
     let kind, label;
     if (src[r]) { kind = 'src'; label = src[r].publisher || r; }
-    else if (r.startsWith('OFFICIAL:')) { kind = 'off'; label = {memo: 'memo', titania: 'Titania', likumi: 'likumi.lv', programme: 'programme'}[r.slice(9)] || r; }
-    else if (r.startsWith('SPEECH:')) { kind = 'speech'; label = speeches[r.slice(7)] || 'speech'; }
+    else if (r.startsWith('OFFICIAL:')) { kind = 'off'; label = {memo: tr('explanatory memo'), titania: tr('Titania'), likumi: 'likumi.lv', programme: tr('programme')}[r.slice(9)] || r; }
+    else if (r.startsWith('SPEECH:')) { kind = 'speech'; label = speeches[r.slice(7)] || tr('speech'); }
     else if (r.startsWith('BILL:')) { kind = 'bill'; label = r.slice(5); }
     else continue;
     const k = kind + '|' + label;
@@ -515,7 +527,7 @@ function cite(refs, a, speeches = {}) {
     const short = it.label.length > 24 ? it.label.slice(0, 22) + '…' : it.label;
     if (it.kind === 'src') {
       const ss = it.refs.map(r => src[r]);
-      const tip = ss.map(x => `<b>${x.publisher || ''}</b> ${x.date || ''}<br>${x.title || ''}${x.redirect ? '<br><i>Link via a search tool\'s redirect: may stop working</i>' : ''}`).join('<br><br>');
+      const tip = ss.map(x => `<b>${x.publisher || ''}</b> ${x.date || ''}<br>${x.title || ''}${x.redirect ? `<br><i>${L`Link via a search tool's redirect: may stop working`}</i>` : ''}`).join('<br><br>');
       return `<a class="cite" href="${esc(ss[0].url)}" target="_blank" rel="noopener noreferrer" data-tip="${esc(tip)}">${esc(short)}${ss.length > 1 ? ` ×${ss.length}` : ''}</a>`;
     }
     if (it.kind === 'off') return `<span class="cite off">${esc(short)}</span>`;
@@ -529,7 +541,7 @@ function cite(refs, a, speeches = {}) {
 // target = {kind: 'bill'|'promises', term, bill|party, key, href}
 const billKey = (term, bill) => `${term}-${bill.replace('/', '_')}`;
 const partyKey = (term, party) => `${term}-${party.replace(/[^A-Za-z]/g, '').toLowerCase()}`;
-const SRC = {code: ['Claude Code', 'Asked through Claude Code on this computer, on your Claude plan'], api: ['API', 'Asked through the Claude API from this app'], paste: ['pasted', 'Pasted from the clipboard'], file: ['file', 'Imported from a file']};
+const SRC = {code: ['Claude Code', L`Asked through Claude Code on this computer, on your Claude plan`], api: ['API', L`Asked through the Claude API from this app`], paste: [L`pasted`, L`Pasted from the clipboard`], file: [L`file`, L`Imported from a file`]};
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)})
   .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d; });
 function dialog(html) {
@@ -540,9 +552,9 @@ function dialog(html) {
   d.showModal(); return d;
 }
 const aiTools = t => `<div class="aitools">
-  <span class="split"><a class="chip" href="${esc(t.href)}" download data-tip="Download a Markdown file with instructions, the official context and the evidence, for a chat LLM with web search (Claude, ChatGPT, Gemini)">⤓ Export file</a><button class="chip" data-act="copy" data-tip="Copy the same text to the clipboard, to paste into a chat LLM">⧉ Copy</button></span>
-  <span class="split"><label class="chip" data-tip="Import the JSON answer an LLM gave, from a file"><input type="file" data-act="file" accept=".json,.txt,.md" hidden><span class="lbl">⤒ Import file</span></label><button class="chip" data-act="paste" data-tip="Import the answer you copied from the chat">⎘ Paste answer</button></span>
-  <span class="split claude"><button class="chip" data-act="ask" data-tip="Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import">✦ Ask Claude</button><button class="chip" data-act="cfg" aria-label="Claude settings" data-tip="Claude settings: API key">⚙</button></span>
+  <span class="split"><a class="chip" href="${esc(t.href)}" download data-tip="${L`Download a Markdown file with instructions, the official context and the evidence, for a chat LLM with web search (Claude, ChatGPT, Gemini)`}">${L`⤓ Export file`}</a><button class="chip" data-act="copy" data-tip="${L`Copy the same text to the clipboard, to paste into a chat LLM`}">${L`⧉ Copy`}</button></span>
+  <span class="split"><label class="chip" data-tip="${L`Import the JSON answer an LLM gave, from a file`}"><input type="file" data-act="file" accept=".json,.txt,.md" hidden><span class="lbl">${L`⤒ Import file`}</span></label><button class="chip" data-act="paste" data-tip="${L`Import the answer you copied from the chat`}">${L`⎘ Paste answer`}</button></span>
+  <span class="split claude"><button class="chip" data-act="ask" data-tip="${L`Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import`}">${L`✦ Ask Claude`}</button><button class="chip" data-act="cfg" aria-label="${L`Claude settings`}" data-tip="${L`Claude settings: API key`}">⚙</button></span>
   <span class="job small" id="aijob" data-key="${esc(t.key)}" aria-live="polite"></span></div>`;
 function wireAITools(t, done) {
   const root = $('.aitools'); if (!root) return;
@@ -558,7 +570,7 @@ function wireAITools(t, done) {
     if (j.status === 'running') { watchJob(j.id, t.key, done); return; }
     // a run that ended while the user was on another page: say how, until dismissed
     if (jobsSeen().includes(j.id)) return;
-    if (j.status === 'done') el.innerHTML = `<span class="okline">✓ Claude answered ${esc(when(j.finished * 1000))}</span> <button class="link" data-show>Show it</button>`;
+    if (j.status === 'done') el.innerHTML = `<span class="okline">${L`✓ Claude answered ${esc(when(j.finished * 1000))}`}</span> <button class="link" data-show>${L`Show it`}</button>`;
     else jobEnded(el, j);
     const show = el.querySelector('[data-show]');
     if (show) show.onclick = () => { seeJob(j.id); done(j.answer); };
@@ -568,7 +580,7 @@ const jobsSeen = () => JSON.parse(localStorage.getItem('jobsSeen') || '[]');
 const seeJob = id => localStorage.setItem('jobsSeen', JSON.stringify([id, ...jobsSeen().filter(x => x !== id)].slice(0, 50)));
 function jobEnded(el, j) {
   el.className = 'job small err';
-  el.innerHTML = `${esc(`Claude ${j.status === 'cancelled' ? 'was stopped' : 'failed: ' + j.error}${j.cost ? ` · cost so far $${j.cost.toFixed(2)}` : ''}`)} <button class="link">Dismiss</button>`;
+  el.innerHTML = `${esc(L`Claude ${j.status === 'cancelled' ? L`was stopped` : `${L`failed:`} ` + trMsg(j.error)}${j.cost ? ` ${L`· cost so far $${dec(j.cost.toFixed(2))}`}` : ''}`)} <button class="link">${L`Dismiss`}</button>`;
   el.querySelector('button').onclick = () => { seeJob(j.id); el.innerHTML = ''; };
 }
 // a button lights up for a moment: ok = green with ✓, fail = red with ✗; a second flash does not lose the label
@@ -587,10 +599,10 @@ async function copyExport(href, btn) {
     // ClipboardItem takes a promise, so the copy still counts as part of the click while the file is made
     if (window.ClipboardItem && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({'text/plain': get().then(t => new Blob([t], {type: 'text/plain'}))})]);
     else await navigator.clipboard.writeText(await get());
-    flash(btn, '✓ Copied');
+    flash(btn, L`✓ Copied`);
   } catch {
-    const text = await get().catch(e => { flash(btn, '✗ Failed', 'fail'); return `Could not make the export: ${e.message}`; });
-    const d = dialog(`<h3>Copy the export</h3><p class="small">The browser did not allow copying. The text is selected below: press Ctrl+C (⌘C), then paste it into the chat.</p><textarea rows="12" readonly></textarea><div class="row end"><button class="chip" data-close>Close</button></div>`);
+    const text = await get().catch(e => { flash(btn, L`✗ Failed`, 'fail'); return L`Could not make the export: ${e.message}`; });
+    const d = dialog(`<h3>${L`Copy the export`}</h3><p class="small">${L`The browser did not allow copying. The text is selected below: press Ctrl+C (⌘C), then paste it into the chat.`}</p><textarea rows="12" readonly></textarea><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`);
     const ta = d.querySelector('textarea'); ta.value = text; ta.select();
   }
 }
@@ -598,106 +610,106 @@ async function pasteAnswer(done) {
   let text = '';
   try { text = await navigator.clipboard.readText(); } catch { /* not allowed: ask for it below */ }
   if (text.includes('{')) return sendAnswer(text, 'clipboard', 'paste', done);
-  const d = dialog(`<h3>Paste an AI answer</h3><p class="small">${text.trim() ? 'The clipboard holds no JSON answer.' : 'The browser did not let the app read the clipboard.'} Paste the whole answer below (Ctrl+V or ⌘V): the JSON, or the chat reply that contains it.</p><textarea rows="12" placeholder="{ &quot;format&quot;: &quot;saeimaread-enrichment/1&quot;, … }"></textarea>
-    <div class="row end"><button class="chip" data-close>Cancel</button><button class="chip" type="submit">Import</button></div>`);
+  const d = dialog(`<h3>${L`Paste an AI answer`}</h3><p class="small">${text.trim() ? L`The clipboard holds no JSON answer.` : L`The browser did not let the app read the clipboard.`} ${L`Paste the whole answer below (Ctrl+V or ⌘V): the JSON, or the chat reply that contains it.`}</p><textarea rows="12" placeholder="{ &quot;format&quot;: &quot;saeimaread-enrichment/1&quot;, … }"></textarea>
+    <div class="row end"><button class="chip" data-close>${L`Cancel`}</button><button class="chip" type="submit">${L`Import`}</button></div>`);
   const ta = d.querySelector('textarea'); ta.focus();
   d.querySelector('[type=submit]').onclick = () => { d.close(); sendAnswer(ta.value, 'clipboard', 'paste', done); };
 }
 async function sendAnswer(text, name, source, done) {
   const act = source === 'paste' ? 'paste' : 'file';
-  if (!text.trim()) { flash(toolBtn(act), '✗ Empty', 'fail'); return; }
+  if (!text.trim()) { flash(toolBtn(act), L`✗ Empty`, 'fail'); return; }
   const r = await fetch(`/api/import?filename=${encodeURIComponent(name)}&source=${source}`, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'text/plain'}, body: text})
     .catch(e => ({ok: false, status: e.message, json: async () => ({})}));
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const dl = dialog(`<h3>Import refused</h3><p>${esc(String(d.detail || r.status).replace(/^./, c => c.toUpperCase()))}.</p><p class="small">Nothing was stored. The answer must be the JSON object in the format the export asks for (a chat reply that contains it in a code block works too).</p><div class="row end"><button class="chip" data-close>Close</button></div>`);
-    dl.addEventListener('close', () => flash(toolBtn(act), '✗ Refused', 'fail'));  // the dialog covers the button until then
+    const dl = dialog(`<h3>${L`Import refused`}</h3><p>${esc(String(d.detail || r.status).replace(/^./, c => c.toUpperCase()))}.</p><p class="small">${L`Nothing was stored. The answer must be the JSON object in the format the export asks for (a chat reply that contains it in a code block works too).`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`);
+    dl.addEventListener('close', () => flash(toolBtn(act), L`✗ Refused`, 'fail'));  // the dialog covers the button until then
     return;
   }
   await done(d.id);  // redraws the page with the new answer; then light up the button of the new page
-  if (!d.warnings.length) { flash(toolBtn(act), '✓ Imported'); return; }
-  dialog(`<h3>Imported, with ${d.warnings.length} warnings</h3><p class="small">The answer is shown; these parts were dropped or marked:</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`)
-    .addEventListener('close', () => flash(toolBtn(act), `✓ Imported, ${d.warnings.length} warnings`, 'warn'));
+  if (!d.warnings.length) { flash(toolBtn(act), L`✓ Imported`); return; }
+  dialog(`<h3>${L`Imported, with ${d.warnings.length} warnings`}</h3><p class="small">${L`The answer is shown; these parts were dropped or marked:`}</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`)
+    .addEventListener('close', () => flash(toolBtn(act), L`✓ Imported, ${d.warnings.length} warnings`, 'warn'));
 }
 // Claude settings: which engine runs Ask Claude. Claude Code on this computer (the default) uses your Claude
 // login and plan; the API key option is paid per token. A key is checked by the server and kept in data/secrets/.
 async function claudeSettings(after) {
-  const d = dialog('<h3>Claude settings</h3><p class="muted">Loading…</p>');
+  const d = dialog(`<h3>${L`Claude settings`}</h3><p class="muted">${L`Loading…`}</p>`);
   const load = () => fetch('/api/claude').then(r => r.json());
   const draw = (s, note = '') => {
     const c = s.code, a = s.api;
-    const codeState = c.ready ? `<span class="status good">Connected</span> Claude Code ${esc(c.version || '')} found; the bridge is running.`
-      : !c.running ? '<span class="status bad">Not running</span> The bridge starts with the app: close the app and start it again with <code>launch.cmd</code>.'
-      : '<span class="status bad">Not found</span> The <code>claude</code> command is not installed on this computer (claude.com/claude-code).';
-    d.innerHTML = `<h3>Claude settings</h3>
-     <fieldset class="engines"><legend class="small">Ask Claude runs with</legend>
-      <label class="eng"><input type="radio" name="eng" value="code" ${s.engine === 'code' ? 'checked' : ''}><span><b>Claude Code on this computer</b> – your Claude login and plan (Pro, Max…): runs count toward the plan's usage limits, with no API tokens or cost.
+    const codeState = c.ready ? L`<span class="status good">Connected</span> Claude Code ${esc(c.version || '')} found; the bridge is running.`
+      : !c.running ? L`<span class="status bad">Not running</span> The bridge starts with the app: close the app and start it again with <code>launch.cmd</code>.`
+      : L`<span class="status bad">Not found</span> The <code>claude</code> command is not installed on this computer (claude.com/claude-code).`;
+    d.innerHTML = `<h3>${L`Claude settings`}</h3>
+     <fieldset class="engines"><legend class="small">${L`Ask Claude runs with`}</legend>
+      <label class="eng"><input type="radio" name="eng" value="code" ${s.engine === 'code' ? 'checked' : ''}><span>${L`<b>Claude Code on this computer</b> – your Claude login and plan (Pro, Max…): runs count toward the plan's usage limits, with no API tokens or cost.`}
         <span class="small">${codeState}</span></span></label>
       <div class="engbody" ${s.engine === 'code' ? '' : 'hidden'}>
-       <div class="row"><button class="chip" id="ctest">Check that Claude Code is signed in</button></div>
+       <div class="row"><button class="chip" id="ctest">${L`Check that Claude Code is signed in`}</button></div>
        <p class="small" id="ctestnote" aria-live="polite"></p>
-       <p class="small">Runs use ${esc(s.model)} with web search and web fetch only: no shell, no files, no MCP servers, none of your Claude Code settings. If Claude Code is not signed in, open a terminal, run <code>claude</code> and type <code>/login</code>.</p></div>
-      <label class="eng"><input type="radio" name="eng" value="api" ${s.engine === 'api' ? 'checked' : ''}><span><b>Anthropic API key</b> – paid per token in the Claude Console, separately from a Claude plan.
-        <span class="small">${a.configured ? `<span class="status good">Key set</span> ${esc(a.via)}${a.hint ? ` (ending ${esc(a.hint)})` : ''}` : '<span class="status none">No key</span>'}</span></span></label>
+       <p class="small">${L`Runs use ${esc(s.model)} with web search and web fetch only: no shell, no files, no MCP servers, none of your Claude Code settings. If Claude Code is not signed in, open a terminal, run <code>claude</code> and type <code>/login</code>.`}</p></div>
+      <label class="eng"><input type="radio" name="eng" value="api" ${s.engine === 'api' ? 'checked' : ''}><span>${L`<b>Anthropic API key</b> – paid per token in the Claude Console, separately from a Claude plan.`}
+        <span class="small">${a.configured ? L`<span class="status good">Key set</span> ${esc(trMsg(a.via))}${a.hint ? L` (ending ${esc(a.hint)})` : ''}` : `<span class="status none">${L`No key`}</span>`}</span></span></label>
       <div class="engbody" ${s.engine === 'api' ? '' : 'hidden'}>
-       <form class="keyform"><label for="ckey">${a.saved ? 'Replace the saved key' : 'API key'}</label>
+       <form class="keyform"><label for="ckey">${a.saved ? L`Replace the saved key` : L`API key`}</label>
         <div class="row"><input id="ckey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" style="flex:1;min-width:220px">
-        <button class="chip" type="submit">Check and save</button></div></form>
-       <p class="small">Create a key in the Claude Console (platform.claude.com → API keys). It is checked with the API (free) and kept on this computer in <code>data/secrets/</code>, which is git-ignored and left out of the Docker image; only its last four characters are shown again. New API accounts have low rate limits, which a large bill can exceed (429).</p>
-       ${a.saved ? '<div class="row"><button class="chip" data-forget>Forget the saved key</button></div>' : ''}</div>
+        <button class="chip" type="submit">${L`Check and save`}</button></div></form>
+       <p class="small">${L`Create a key in the Claude Console (platform.claude.com → API keys). It is checked with the API (free) and kept on this computer in <code>data/secrets/</code>, which is git-ignored and left out of the Docker image; only its last four characters are shown again. New API accounts have low rate limits, which a large bill can exceed (429).`}</p>
+       ${a.saved ? `<div class="row"><button class="chip" data-forget>${L`Forget the saved key`}</button></div>` : ''}</div>
      </fieldset>
      <p class="small" id="cnote" aria-live="polite">${note}</p>
-     <div class="row end"><button class="chip" data-close>Close</button></div>`;
+     <div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`;
     d.querySelectorAll('[name=eng]').forEach(r => r.onchange = async () => {
-      try { await post('/api/claude/engine', {engine: r.value}); draw(await load(), `Ask Claude now runs with ${r.value === 'code' ? 'Claude Code on this computer' : 'the API key'}.`); after?.(); }
-      catch (err) { d.querySelector('#cnote').innerHTML = `<span class="errtext">✗ ${esc(err.message)}</span>`; }
+      try { await post('/api/claude/engine', {engine: r.value}); draw(await load(), L`Ask Claude now runs with ${r.value === 'code' ? L`Claude Code on this computer` : L`the API key`}.`); after?.(); }
+      catch (err) { d.querySelector('#cnote').innerHTML = `<span class="errtext">✗ ${esc(trMsg(err.message))}</span>`; }
     });
     const tb = d.querySelector('#ctest');
     if (tb) tb.onclick = async () => {
-      tb.disabled = true; d.querySelector('#ctestnote').textContent = 'Asking Claude Code for a one-word answer…';
+      tb.disabled = true; d.querySelector('#ctestnote').textContent = L`Asking Claude Code for a one-word answer…`;
       const r = await post('/api/claude/test', {}).catch(err => ({ok: false, message: err.message}));
       tb.disabled = false;
-      d.querySelector('#ctestnote').innerHTML = r.ok ? `<span class="okline">✓ ${esc(r.message)}</span>` : `<span class="errtext">✗ ${esc(r.message)}</span>`;
-      flash(tb, r.ok ? '✓ Signed in' : '✗ Not ready', r.ok ? 'ok' : 'fail');
+      d.querySelector('#ctestnote').innerHTML = r.ok ? `<span class="okline">✓ ${esc(trMsg(r.message))}</span>` : `<span class="errtext">✗ ${esc(trMsg(r.message))}</span>`;
+      flash(tb, r.ok ? L`✓ Signed in` : L`✗ Not ready`, r.ok ? 'ok' : 'fail');
     };
     const f = d.querySelector('form');
     if (f) f.onsubmit = async e => {
       e.preventDefault();
       const inp = d.querySelector('#ckey'), btn = f.querySelector('[type=submit]');
-      if (!inp.value.trim()) { flash(btn, '✗ Empty', 'fail'); return; }
-      btn.disabled = true; d.querySelector('#cnote').textContent = 'Checking the key with the API…';
-      try { const r = await post('/api/claude/key', {key: inp.value}); draw(await load(), r.checked ? '✓ Saved; the API accepted it.' : 'Saved, but the API could not be reached to check it (offline?).'); after?.(); }
-      catch (err) { btn.disabled = false; inp.value = ''; d.querySelector('#cnote').innerHTML = `<span class="errtext">✗ Not saved: ${esc(err.message)}</span>`; flash(btn, '✗ Refused', 'fail'); }
+      if (!inp.value.trim()) { flash(btn, L`✗ Empty`, 'fail'); return; }
+      btn.disabled = true; d.querySelector('#cnote').textContent = L`Checking the key with the API…`;
+      try { const r = await post('/api/claude/key', {key: inp.value}); draw(await load(), r.checked ? L`✓ Saved; the API accepted it.` : L`Saved, but the API could not be reached to check it (offline?).`); after?.(); }
+      catch (err) { btn.disabled = false; inp.value = ''; d.querySelector('#cnote').innerHTML = `<span class="errtext">${L`✗ Not saved: ${esc(trMsg(err.message))}`}</span>`; flash(btn, L`✗ Refused`, 'fail'); }
     };
     d.querySelector('[data-forget]')?.addEventListener('click', async () => {
-      if (!confirm('Forget the saved API key? It is deleted from this computer.')) return;
-      await post('/api/claude/key', {key: null}); draw(await load(), 'The saved key was deleted.'); after?.();
+      if (!confirm(L`Forget the saved API key? It is deleted from this computer.`)) return;
+      await post('/api/claude/key', {key: null}); draw(await load(), L`The saved key was deleted.`); after?.();
     });
   };
   const s = await load().catch(() => null);
-  if (!s) { d.innerHTML = '<h3>Claude settings</h3><p>The app could not be reached.</p><div class="row end"><button class="chip" data-close>Close</button></div>'; return; }
+  if (!s) { d.innerHTML = `<h3>${L`Claude settings`}</h3><p>${L`The app could not be reached.`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`; return; }
   draw(s);
 }
 async function askClaude(t, done) {
   const s = await fetch('/api/claude').then(r => r.json()).catch(() => ({configured: false}));
   if (!s.configured) { claudeSettings(); return; }
-  const d = dialog(`<h3>Ask ${esc(s.model)}</h3><p class="muted">Preparing the export…</p>`);
+  const d = dialog(`<h3>${L`Ask ${esc(s.model)}`}</h3><p class="muted">${L`Preparing the export…`}</p>`);
   let e;
-  try { e = await post('/api/claude/estimate', {kind: t.kind, term: t.term, bill: t.bill, party: t.party}); }
-  catch (err) { d.innerHTML = `<h3>Ask Claude</h3><p>Could not prepare the export: ${esc(err.message)}</p><div class="row end"><button class="chip" data-close>Close</button></div>`; return; }
+  try { e = await post('/api/claude/estimate', {kind: t.kind, term: t.term, bill: t.bill, party: t.party, lang: LANG}); }
+  catch (err) { d.innerHTML = `<h3>${L`Ask Claude`}</h3><p>${L`Could not prepare the export: ${esc(trMsg(err.message))}`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`; return; }
   const code = e.engine === 'code';
-  d.innerHTML = `<h3>Ask ${esc(e.model)} about ${esc(e.label)}</h3>
-   <p>${code ? 'Claude Code on this computer' : 'Claude, through the API,'} reads the same file as the export – about ${num(e.tokens)} tokens${e.counted ? '' : ' (estimated)'} – searches the web, and answers in the import format. The answer is checked like an import and shown next to the other AIs' answers.</p>
-   <div class="adds">${code ? `<div><b>Your Claude plan</b><span>counts toward its usage limits; no API tokens or cost</span></div>`
-      : `<div><b>$${e.low.toFixed(2)}–${e.high.toFixed(2)}</b><span>rough cost at API list prices; the real cost is shown with the answer</span></div>`}
-    <div><b>2–10 min</b><span>usual time; you can leave this page meanwhile</span></div></div>
-   ${e.error ? `<p class="small errtext">${code ? esc(e.error) : `The API could not be reached to count tokens: ${esc(e.error)}. The run will probably fail the same way.`}</p>` : ''}
-   <p class="small">The file holds only public Saeima records. ${code ? 'Change the engine in the Claude settings (⚙).' : 'It goes to Anthropic\'s API.'}</p>
-   <div class="row end"><button class="chip" data-close>Cancel</button><button class="chip" type="submit">Ask Claude</button></div>`;
+  d.innerHTML = `<h3>${L`Ask ${esc(e.model)} about ${esc(e.label)}`}</h3>
+   <p>${L`${code ? L`Claude Code on this computer` : L`Claude, through the API,`} reads the same file as the export – about ${num(e.tokens)} tokens${e.counted ? '' : L` (estimated)`} – searches the web, and answers in the import format. The answer is checked like an import and shown next to the other AIs' answers.`}</p>
+   <div class="adds">${code ? `<div><b>${L`Your Claude plan`}</b><span>${L`counts toward its usage limits; no API tokens or cost`}</span></div>`
+      : `<div><b>$${e.low.toFixed(2)}–${e.high.toFixed(2)}</b><span>${L`rough cost at API list prices; the real cost is shown with the answer`}</span></div>`}
+    <div><b>${L`2–10 min`}</b><span>${L`usual time; you can leave this page meanwhile`}</span></div></div>
+   ${e.error ? `<p class="small errtext">${code ? esc(trMsg(e.error)) : L`The API could not be reached to count tokens: ${esc(trMsg(e.error))}. The run will probably fail the same way.`}</p>` : ''}
+   <p class="small">${L`The file holds only public Saeima records. ${code ? L`Change the engine in the Claude settings (⚙).` : L`It goes to Anthropic's API.`}`}</p>
+   <div class="row end"><button class="chip" data-close>${L`Cancel`}</button><button class="chip" type="submit">${L`Ask Claude`}</button></div>`;
   d.querySelector('[type=submit]').onclick = async () => {
     d.close();
-    try { const j = await post('/api/claude/run', {kind: t.kind, term: t.term, bill: t.bill, party: t.party}); watchJob(j.id, t.key, done); }
-    catch (err) { const el = $('#aijob'); if (el) { el.className = 'job small err'; el.textContent = 'Claude: ' + err.message; } flash(toolBtn('ask'), '✗ Not started', 'fail'); }
+    try { const j = await post('/api/claude/run', {kind: t.kind, term: t.term, bill: t.bill, party: t.party, lang: LANG}); watchJob(j.id, t.key, done); }
+    catch (err) { const el = $('#aijob'); if (el) { el.className = 'job small err'; el.textContent = 'Claude: ' + trMsg(err.message); } flash(toolBtn('ask'), L`✗ Not started`, 'fail'); }
   };
 }
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -707,21 +719,21 @@ function watchJob(id, key, done) {
     const s = await fetch('/api/claude').then(r => r.json()).catch(() => null);
     if (!s) { setTimeout(tick, 5000); return; }  // the app is restarting: try again
     const j = s.jobs.find(x => x.id === id);
-    if (!j) { el.className = 'job small err'; el.textContent = 'The Claude run was lost: the app restarted while it ran.'; return; }
+    if (!j) { el.className = 'job small err'; el.textContent = L`The Claude run was lost: the app restarted while it ran.`; return; }
     if (j.status === 'running') {
       el.className = 'job small';
-      el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(j.model)}: ${esc(j.phase)} · ${j.searches} web lookups · ${mmss(Date.now() / 1000 - j.started)} <button class="link" id="aistop">Stop</button>`;
+      el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(trMsg(j.model))}: ${esc(trMsg(j.phase))} · ${L`${j.searches} web lookups`} · ${mmss(Date.now() / 1000 - j.started)} <button class="link" id="aistop">${L`Stop`}</button>`;
       $('#aistop').onclick = () => post('/api/claude/cancel?id=' + id, {});
       setTimeout(tick, 2500);
     } else if (j.status === 'done') {
       el.innerHTML = '';
       seeJob(j.id);
       await done(j.answer);
-      flash(toolBtn('ask'), '✓ Answered', 'ok');
-      if (j.warnings.length) dialog(`<h3>Claude answered, with ${j.warnings.length} warnings</h3><ul class="small">${j.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
+      flash(toolBtn('ask'), L`✓ Answered`, 'ok');
+      if (j.warnings.length) dialog(`<h3>${L`Claude answered, with ${j.warnings.length} warnings`}</h3><ul class="small">${j.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
     } else {
       jobEnded(el, j);
-      flash(toolBtn('ask'), j.status === 'cancelled' ? 'Stopped' : '✗ Failed', 'fail');
+      flash(toolBtn('ask'), j.status === 'cancelled' ? L`Stopped` : L`✗ Failed`, 'fail');
     }
   };
   tick();
@@ -736,14 +748,14 @@ const aiSel = (key, answers) => {
   return {mode: s.mode === 'compare' && b ? 'compare' : 'one', a, b};
 };
 const setAiSel = (key, s) => localStorage.setItem('ai:' + key, JSON.stringify(s));
-const aiName = a => `${a.model} · ${SRC[a._source || a.source]?.[0] || 'file'} · ${(a._imported || a.imported || '').slice(0, 10)}`;
-const AB = x => `<span class="ab ${x}" aria-label="answer ${x.toUpperCase()}">${x.toUpperCase()}</span>`;
+const aiName = a => `${a.model} · ${SRC[a._source || a.source]?.[0] || L`file`} · ${(a._imported || a.imported || '').slice(0, 10)}`;
+const AB = x => `<span class="ab ${x}" aria-label="${L`answer ${x.toUpperCase()}`}">${x.toUpperCase()}</span>`;
 function aiPicker(answers, sel) {
   const id = a => a._id || a.id;
-  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` · cost $${(a._usage || a.usage).cost.toFixed(2)}` : ''}">${esc(a.model)} <span class="small">${esc(SRC[a._source || a.source]?.[0] || 'file')} · ${esc((a._imported || a.imported || '').slice(0, 10))}</span></button>`).join('');
+  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` ${L`· cost $${(a._usage || a.usage).cost.toFixed(2)}`}` : ''}">${esc(a.model)} <span class="small">${esc(SRC[a._source || a.source]?.[0] || L`file`)} · ${esc((a._imported || a.imported || '').slice(0, 10))}</span></button>`).join('');
   const opts = cur => answers.map(a => `<option value="${esc(id(a))}" ${cur === id(a) ? 'selected' : ''}>${esc(aiName(a))}</option>`).join('');
-  return `<div class="aipick" role="group" aria-label="Which AI answer to show">${one}${answers.length > 1 ? `<button class="chip" data-ai="compare" aria-pressed="${sel.mode === 'compare'}" data-tip="Two answers side by side, with where they disagree">⇆ Compare</button>` : ''}</div>
-   ${sel.mode === 'compare' && answers.length > 2 ? `<div class="row">${AB('a')}<select data-ab="a" aria-label="Answer A">${opts(sel.a)}</select>${AB('b')}<select data-ab="b" aria-label="Answer B">${opts(sel.b)}</select></div>` : ''}`;
+  return `<div class="aipick" role="group" aria-label="${L`Which AI answer to show`}">${one}${answers.length > 1 ? `<button class="chip" data-ai="compare" aria-pressed="${sel.mode === 'compare'}" data-tip="${L`Two answers side by side, with where they disagree`}">${L`⇆ Compare`}</button>` : ''}</div>
+   ${sel.mode === 'compare' && answers.length > 2 ? `<div class="row">${AB('a')}<select data-ab="a" aria-label="${L`Answer A`}">${opts(sel.a)}</select>${AB('b')}<select data-ab="b" aria-label="${L`Answer B`}">${opts(sel.b)}</select></div>` : ''}`;
 }
 function wireAiPicker(root, key, answers, redraw) {
   root.querySelectorAll('[data-ai]').forEach(b => b.onclick = () => {
@@ -763,17 +775,17 @@ function siteDiff(A, B) {
   const sa = new Set((A.sources || []).map(s => host(s.url)).filter(Boolean)), sb = new Set((B.sources || []).map(s => host(s.url)).filter(Boolean));
   const both = [...sa].filter(h => sb.has(h)), onlyA = [...sa].filter(h => !sb.has(h)), onlyB = [...sb].filter(h => !sa.has(h));
   const list = xs => xs.length ? xs.map(esc).join(', ') : '–';
-  return `<h4>Web sources</h4><table class="cmpt"><tbody><tr><td>Sites both used</td><td colspan="2">${list(both)}</td></tr>
-    <tr><td>Only ${AB('a')}</td><td colspan="2">${list(onlyA)}</td></tr><tr><td>Only ${AB('b')}</td><td colspan="2">${list(onlyB)}</td></tr></tbody></table>`;
+  return `<h4>${L`Web sources`}</h4><table class="cmpt"><tbody><tr><td>${L`Sites both used`}</td><td colspan="2">${list(both)}</td></tr>
+    <tr><td>${L`Only ${AB('a')}`}</td><td colspan="2">${list(onlyA)}</td></tr><tr><td>${L`Only ${AB('b')}`}</td><td colspan="2">${list(onlyB)}</td></tr></tbody></table>`;
 }
 
 // ---------------------------------------------------------------- bills
 async function bills(arg) {
   if (arg) return billView(arg);
   const st = {text: sessionStorage.getItem('bq') || ''};
-  view.innerHTML = `<div class="head"><h1>Bills and decisions</h1><p>Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context: ask Claude from here, or export it to any chat LLM and import the answer.</p>
-   <div class="row"><input id="bq" type="search" placeholder="Filter by title or number, e.g. airBaltic, 22/Lp15" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="Filter bills">
-   <select id="bk" aria-label="Kind"><option value="">All kinds</option><option value="bill">Bills</option><option value="draft decision">Draft decisions</option><option value="request">Requests</option><option value="question">Questions</option></select></div></div><div id="blist"><p class="muted">Loading…</p></div>`;
+  view.innerHTML = `<div class="head"><h1>${L`Bills and decisions`}</h1><p>${L`Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context: ask Claude from here, or export it to any chat LLM and import the answer.`}</p>
+   <div class="row"><input id="bq" type="search" placeholder="${L`Filter by title or number, e.g. airBaltic, 22/Lp15`}" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="${L`Filter bills`}">
+   <select id="bk" aria-label="${L`Kind`}"><option value="">${L`All kinds`}</option><option value="bill">${L`Bills`}</option><option value="draft decision">${L`Draft decisions`}</option><option value="request">${L`Requests`}</option><option value="question">${L`Questions`}</option></select></div></div><div id="blist"><p class="muted">${L`Loading…`}</p></div>`;
   let runs = 0;
   const run = async (all = false) => {
     const mine = ++runs;
@@ -781,12 +793,12 @@ async function bills(arg) {
     const d = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value, limit: all ? 5000 : 200});
     if (mine !== runs) return;  // a slower answer to an earlier filter
     const rows = d.rows;
-    $('#blist').innerHTML = rows.length ? `<p class="small">${num(d.total)} debated in the ${ord(term)} Saeima${d.total > rows.length ? `, newest ${rows.length} shown – filter above or <button class="link" id="ball">show all</button>` : ''}. Results: votes for–against–abstained. Bars: debate speeches per party; striped part argued against.</p>
-     <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Number</th><th>Title</th><th>Last sitting</th><th>Latest result</th><th class="num">Speeches</th><th>Parties in the debate</th><th></th></tr></thead><tbody>
-     ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td><a class="rowlink clamp" href="#bills/${encodeURIComponent(r.bill)}">${esc(r.title)}</a><div class="small">${esc(r.kind || '')}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
-       <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${result(r.last_result)}</td><td class="num"><span class="only-phone">speeches: </span>${r.speeches}</td>
-       <td>${sides(r.sides)}</td><td>${r.llm ? `<span class="badge ai" data-tip="${r.llm} AI answer${r.llm > 1 ? 's – open the bill to compare them' : ''}">AI${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
-      : ($('#bq').value || $('#bk').value) ? `<p>No bill of the ${ord(term)} Saeima matches.</p>` : '<p>No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data).</p>';
+    $('#blist').innerHTML = rows.length ? `<p class="small">${L`${num(d.total)} debated in the ${ord(term)} Saeima${d.total > rows.length ? L`, newest ${rows.length} shown – filter above or <button class="link" id="ball">show all</button>` : ''}. Results: votes for–against–abstained. Bars: debate speeches per party; striped part argued against.`}</p>
+     <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>${L`Number`}</th><th>${L`Title`}</th><th>${L`Last sitting`}</th><th>${L`Latest result`}</th><th class="num">${L`Speeches`}</th><th>${L`Parties in the debate`}</th><th></th></tr></thead><tbody>
+     ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td><a class="rowlink clamp" href="#bills/${encodeURIComponent(r.bill)}">${esc(r.title)}</a><div class="small">${esc(tr(r.kind || ''))}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
+       <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${result(r.last_result)}</td><td class="num"><span class="only-phone">${L`speeches:`} </span>${r.speeches}</td>
+       <td>${sides(r.sides)}</td><td>${r.llm ? `<span class="badge ai" data-tip="${L`${r.llm} AI answer${r.llm > 1 ? L`s – open the bill to compare them` : ''}`}">AI${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
+      : ($('#bq').value || $('#bk').value) ? `<p>${L`No bill of the ${ord(term)} Saeima matches.`}</p>` : `<p>${L`No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data).`}</p>`;
     $('#blist').querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
     if ($('#ball')) $('#ball').onclick = () => run(true);
   };
@@ -796,7 +808,7 @@ async function bills(arg) {
 }
 // one small bar per party: width = speeches, outlined part = speeches arguing against
 const sides = s => `<span class="sides">${Object.entries(s || {}).sort((a, b) => b[1].n - a[1].n).map(([f, v]) =>
-  `<span data-tip="<b>${esc(f)}</b>: ${v.n} speeches · ${v.support} for · ${v.oppose} against" style="width:${Math.min(60, 4 + v.n * 3)}px;background:${fc(f)}">${v.oppose ? `<i style="width:${Math.round(v.oppose / v.n * 100)}%"></i>` : ''}</span>`).join('')}</span>`;
+  `<span data-tip="<b>${esc(f)}</b>: ${L`${v.n} speeches · ${v.support} for · ${v.oppose} against`}" style="width:${Math.min(60, 4 + v.n * 3)}px;background:${fc(f)}">${v.oppose ? `<i style="width:${Math.round(v.oppose / v.n * 100)}%"></i>` : ''}</span>`).join('')}</span>`;
 
 async function billView(bill) {
   const bt = +(bill.match(/(\d+)$/) || [0, term])[1];  // 22/Lp15 → 15th Saeima, whatever term was selected
@@ -805,69 +817,70 @@ async function billView(bill) {
   const b = d.bill, answers = d.llm || [];
   const byId = Object.fromEntries(answers.map(a => [a._id, a]));
   const who = Object.fromEntries([...answers.flatMap(a => a._moved || []), ...d.speeches].map(s => [s.id, `${s.speaker} (${s.faction || '?'})`]));
-  const same = d.same_title || [], twin = x => `<a href="#bills/${encodeURIComponent(x.bill)}" data-tip="${esc(x.submitter || '')}">${esc(x.bill)}</a> (${x.speeches ? `${x.speeches} speech${x.speeches > 1 ? 'es' : ''}` : 'not debated'}${x.last_date ? ', ' + esc(x.last_date) : ''})`;
-  const target = {kind: 'bill', term: b.term, bill: b.bill, key: billKey(b.term, b.bill), href: `/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}`};
+  const same = d.same_title || [], twin = x => `<a href="#bills/${encodeURIComponent(x.bill)}" data-tip="${esc(x.submitter || '')}">${esc(x.bill)}</a> (${x.speeches ? L`${x.speeches} speech${x.speeches > 1 ? 'es' : ''}` : L`not debated`}${x.last_date ? ', ' + esc(x.last_date) : ''})`;
+  const target = {kind: 'bill', term: b.term, bill: b.bill, key: billKey(b.term, b.bill), href: `/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}&lang=${LANG}`};
   const sk = 'bill:' + target.key;
   const parties = {};
   d.speeches.filter(s => s.role === 'debate').forEach(s => { const p = parties[s.faction || '?'] ||= {n: 0, support: 0, oppose: 0}; p.n++; if (s.position === 'support') p.support++; if (s.position === 'oppose') p.oppose++; });
   const maxN = Math.max(1, ...Object.values(parties).map(p => p.n));
-  view.innerHTML = `<p><a href="#bills">← All bills</a></p><div class="head"><h1>${esc(b.title)}</h1>
-   <p>${esc(b.bill)} · ${esc(b.kind || '')} · ${ord(b.term)} Saeima${b.submitter ? ' · submitted by ' + esc(b.submitter) : ''}${b.committee && b.committee !== b.submitter ? ' · ' + esc(b.committee) : ''} <span id="blinks"></span></p>
-   ${same.length ? `<p class="small">Other bills with this title: ${same.slice(0, 5).map(twin).join(' · ')}${same.length > 5 ? ` · ${same.length - 5} more` : ''}</p>` : ''}
+  view.innerHTML = `<p><a href="#bills">${L`← All bills`}</a></p><div class="head"><h1>${esc(b.title)}</h1>
+   <p>${esc(b.bill)} · ${esc(tr(b.kind || ''))} · ${ord(b.term)} Saeima${b.submitter ? L` · submitted by ` + esc(b.submitter) : ''}${b.committee && b.committee !== b.submitter ? ' · ' + esc(b.committee) : ''} <span id="blinks"></span></p>
+   ${same.length ? `<p class="small">${L`Other bills with this title: ${same.slice(0, 5).map(twin).join(' · ')}${same.length > 5 ? L` · ${same.length - 5} more` : ''}`}</p>` : ''}
    ${aiTools(target)}</div>
   <div class="grid">
-   <div class="card"><h3>Official context</h3><div id="bctx"><p class="muted">Fetching the Titania page and the explanatory memo…</p></div></div>
-   <div class="card"><h3>Who argued what</h3><p class="small">Debate speeches per party; blue = called to vote for, red = against (automatic rules or hand labels).</p>
-    ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${sw(f)}${esc(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || '<p class="small">No debate speeches.</p>'}</div>
+   <div class="card"><h3>${L`Official context`}</h3><div id="bctx"><p class="muted">${L`Fetching the Titania page and the explanatory memo…`}</p></div></div>
+   <div class="card"><h3>${L`Who argued what`}</h3><p class="small">${L`Debate speeches per party; blue = called to vote for, red = against (automatic rules or hand labels).`}</p>
+    ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${sw(f)}${esc(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || `<p class="small">${L`No debate speeches.`}</p>`}</div>
   </div>
   <div class="card ai" style="margin-top:16px" id="aicard"></div>
-  <div class="card" style="margin-top:16px"><h3>Votes</h3>${d.votes.length ? voteTable(d.votes)
-      : `<p class="small">${b.term === 15 ? 'No recorded vote is linked to these speeches.' : 'Per-deputy votes are loaded for the 15th Saeima only.'} Results per sitting (for–against–abstained): ${b.events.map(e => `${esc(e.date)} ${result(e.result) || '–'}`).join('; ') || '–'}</p>`}</div>
-  <h2>Speeches (${d.speeches.length})</h2><div id="splist"></div>`;
+  <div class="card" style="margin-top:16px"><h3>${L`Votes`}</h3>${d.votes.length ? voteTable(d.votes)
+      : `<p class="small">${L`No recorded vote is linked to these speeches.`}${partly(b.term)} ${L`Results per sitting (for–against–abstained): ${b.events.map(e => `${esc(e.date)} ${result(e.result) || '–'}`).join('; ') || '–'}`}</p>`}</div>
+  <h2>${L`Speeches (${d.speeches.length})`}</h2><div id="splist"></div>`;
   const draw = () => {
     const sel = aiSel(sk, answers), A = byId[sel.a], B = sel.mode === 'compare' ? byId[sel.b] : null;
-    $('#aicard').innerHTML = `<h3>AI context</h3>${answers.length ? aiPicker(answers, sel) + (B ? movedNote(A) + movedNote(B) + compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length))
-      : `<p class="small">None yet. <b>Ask Claude</b> above, or export this bill to any chat LLM with web search and import its answer. The request asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Answers from several AIs are kept side by side, so you can compare them.</p>`}`;
+    $('#aicard').innerHTML = `<h3>${L`AI context`}</h3>${answers.length ? aiPicker(answers, sel) + (B ? movedNote(A) + movedNote(B) + compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length))
+      : `<p class="small">${L`None yet. <b>Ask Claude</b> above, or export this bill to any chat LLM with web search and import its answer. The request asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Answers from several AIs are kept side by side, so you can compare them.`}</p>`}`;
     wireAiPicker($('#aicard'), sk, answers, draw);
     $('#splist').innerHTML = d.speeches.map(s => speechCard(s, A, B, who)).join('');
     wireFullText($('#splist'));
   };
   draw();
+  wireVotes(view);
   wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); return billView(bill); });
   const c = await api('bill_context', {term: b.term, bill: b.bill}).catch(e => e instanceof Stale ? null : {error: e.message});
   if (!c || !$('#bctx')) return;
-  if (c.error) { $('#bctx').innerHTML = `<p class="small">Not available: ${esc(c.error)}. The export will still work from the speeches and sitting results.</p>`; return; }
-  $('#blinks').innerHTML = ` · <a href="${esc(c.url)}" target="_blank" rel="noopener">Titania</a>${c.likumi_url ? ` · <a href="${esc(c.likumi_url)}" target="_blank" rel="noopener">law on likumi.lv</a>` : ''}`;
+  if (c.error) { $('#bctx').innerHTML = `<p class="small">${L`Not available: ${esc(trMsg(c.error))}. The export will still work from the speeches and sitting results.`}</p>`; return; }
+  $('#blinks').innerHTML = ` · <a href="${esc(c.url)}" target="_blank" rel="noopener">Titania</a>${c.likumi_url ? ` · <a href="${esc(c.likumi_url)}" target="_blank" rel="noopener">${L`law on likumi.lv`}</a>` : ''}`;
   const m = c.memo || {};
   $('#bctx').innerHTML = `${c.stages?.length ? `<div class="stages">${c.stages.map(s => `<div class="${s.date ? 'done' : ''}"><b data-tip="${esc(s.stage)}">${esc(stageName(s.stage))}</b><span>${esc(s.date || '')}</span><span>${result(s.result)}</span></div>`).join('')}</div>` : ''}
-    <p class="small">${[c.committee && 'Committee: ' + esc(c.committee), c.rapporteur && 'Rapporteur: ' + esc(c.rapporteur), c.submitters && 'Submitted by: ' + esc(c.submitters)].filter(Boolean).join(' · ')}</p>
-    ${m.text ? `<p class="small"><b>${m.kind === 'memo' ? 'Explanatory memo (anotācija)' : b.kind === 'bill' ? 'Bill text' : 'Text of the proposal'}</b> – <a href="${esc(m.url)}" target="_blank" rel="noopener">source document</a>${m.kind === 'memo' ? '' : ' (no separate memo was found)'}</p>
+    <p class="small">${[c.committee && `${L`Committee:`} ` + esc(c.committee), c.rapporteur && `${L`Rapporteur:`} ` + esc(c.rapporteur), c.submitters && `${L`Submitted by:`} ` + esc(c.submitters)].filter(Boolean).join(' · ')}</p>
+    ${m.text ? `<p class="small"><b>${m.kind === 'memo' ? L`Explanatory memo (anotācija)` : b.kind === 'bill' ? L`Bill text` : L`Text of the proposal`}</b> – <a href="${esc(m.url)}" target="_blank" rel="noopener">${L`source document`}</a>${m.kind === 'memo' ? '' : L` (no separate memo was found)`}</p>
       <div class="full" style="max-height:220px">${esc(m.text.slice(0, 2500))}${m.text.length > 2500 ? '…' : ''}</div>
-      ${m.text.length > 2500 ? `<details><summary>Whole ${m.kind === 'memo' ? 'memo' : 'text'} (${num(m.text.length)} characters)</summary><div class="full">${esc(m.text)}</div></details>` : ''}`
-      : `<p class="small">No explanatory memo: ${esc(m.error || 'not found')}.</p>`}`;
+      ${m.text.length > 2500 ? `<details><summary>${L`Whole ${tr(m.kind === 'memo' ? 'memo' : 'text')} (${num(m.text.length)} characters)`}</summary><div class="full">${esc(m.text)}</div></details>` : ''}`
+      : `<p class="small">${L`No explanatory memo: ${esc(trMsg(m.error) || L`not found`)}.`}</p>`}`;
 }
 // one row per vote, one column per party: how the party's majority voted, with the split on hover
 function voteTable(votes) {
   const parties = [...new Set(votes.flatMap(v => v.by_faction.map(f => f.faction)))].filter(Boolean).sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
   const cell = f => {
     if (!f) return '<td></td>';
-    const opts = [['For', f.par, 'support'], ['Against', f.pret, 'oppose'], ['Abst.', f.atturas, 'mixed']].sort((a, b) => b[1] - a[1]);
+    const opts = [[L`For`, f.par, 'support'], [L`Against`, f.pret, 'oppose'], [L`Abst.`, f.atturas, 'mixed']].sort((a, b) => b[1] - a[1]);
     const [label, n, cls] = opts[0];
-    return `<td class="num" data-tip="${esc(`${f.faction}: ${f.par} for, ${f.pret} against, ${f.atturas} abstained, ${f.other} did not vote`)}">${n ? `<span class="tag ${cls}">${label}</span>` : '–'}${opts[1][1] ? '<sup>*</sup>' : ''}</td>`;
+    return `<td class="num" data-tip="${esc(L`${f.faction}: ${f.par} for, ${f.pret} against, ${f.atturas} abstained, ${f.other} did not vote`)}">${n ? `<span class="tag ${cls}">${label}</span>` : '–'}${opts[1][1] ? '<sup>*</sup>' : ''}</td>`;
   };
-  return `<p class="small">How each party's majority voted; * = the party split. Hover for numbers.</p><div class="scroll"><table><thead><tr><th>Vote</th><th class="num">For–against–abst.</th>${parties.map(p => `<th class="num">${sw(p)}${esc(p)}</th>`).join('')}</tr></thead><tbody>
-    ${votes.map(v => `<tr><td style="min-width:260px"><span class="small">${esc(v.time.slice(0, 16).replace('T', ' '))}</span><br>${esc(v.motive.length > 110 ? v.motive.slice(0, 110) + '…' : v.motive)}</td><td class="num">${v.par}–${v.pret}–${v.atturas}</td>
+  return `<p class="small">${L`How each party's majority voted; * = the party split. Hover for numbers; click a vote to see who voted how.`}</p><div class="scroll"><table><thead><tr><th>${L`Vote`}</th><th class="num">${L`For–against–abst.`}</th>${parties.map(p => `<th class="num">${sw(p)}${esc(p)}</th>`).join('')}</tr></thead><tbody>
+    ${votes.map(v => `<tr class="click" data-vote="${v.nr}"><td style="min-width:260px"><span class="small">${esc(v.time.slice(0, 16).replace('T', ' '))}</span><br><button class="link">${esc(v.motive.length > 110 ? v.motive.slice(0, 110) + '…' : v.motive)}</button></td><td class="num">${v.par}–${v.pret}–${v.atturas}</td>
       ${parties.map(p => cell(v.by_faction.find(f => f.faction === p))).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 // AI context: every point says whether it only restates the Saeima's records or brings something from the web
 const isWeb = refs => (refs || []).some(r => /^S\d+$/.test(r));
-const origin = refs => isWeb(refs) ? '<span class="orig web" data-tip="Uses web sources: new information from outside the Saeima\'s records">web</span>'
-  : (refs || []).length ? '<span class="orig rec" data-tip="Only from the Saeima\'s own records: the memo, Titania, the speeches">records</span>'
-  : '<span class="orig none" data-tip="The answer gives no source for this">no source</span>';
+const origin = refs => isWeb(refs) ? `<span class="orig web" data-tip="${L`Uses web sources: new information from outside the Saeima's records`}">${L`web`}</span>`
+  : (refs || []).length ? `<span class="orig rec" data-tip="${L`Only from the Saeima's own records: the memo, Titania, the speeches`}">${L`records`}</span>`
+  : `<span class="orig none" data-tip="${L`The answer gives no source for this`}">${L`no source`}</span>`;
 // the answer was written when the app still had some of its speeches under this bill; they belong to another one
 function movedNote(a) {
   const m = a._moved || [], to = [...new Set(m.map(s => s.bill).filter(Boolean))];
-  return m.length ? `<p class="moved"><b>This answer is out of date.</b> ${m.length} of the ${a.speeches.length} speeches it read are about ${to.length ? to.map(x => `<a href="#bills/${encodeURIComponent(x)}">${esc(x)}</a>`).join(', ') + ', not this bill' : 'something else'}; the app had filed them here by mistake. Ask again for an answer about the right speeches.</p>` : '';
+  return m.length ? `<p class="moved">${L`<b>This answer is out of date.</b> ${m.length} of the ${a.speeches.length} speeches it read are about ${to.length ? to.map(x => `<a href="#bills/${encodeURIComponent(x)}">${esc(x)}</a>`).join(', ') + L`, not this bill` : L`something else`}; the app had filed them here by mistake. Ask again for an answer about the right speeches.`}</p>` : '';
 }
 function llmBill(a, who, nSpeeches) {
   const point = x => `<li>${esc(x.text)} ${origin(x.sources)}${cite(x.sources, a, who)}</li>`;
@@ -879,42 +892,42 @@ function llmBill(a, who, nSpeeches) {
   const args = side => (a.arguments || []).filter(x => x.side === side);
   const timeline = a.timeline || [];
   const tl = t => `<li><b>${esc(t.date)}</b> ${esc(t.event)} ${origin(t.sources)}${cite(t.sources, a, who)}</li>`;
-  return `${movedNote(a)}<p class="small">${esc(a.model)} read the exported file (the explanatory memo, the Titania page and ${a._moved?.length ? 'the' : nSpeeches} speech${!a._moved?.length && nSpeeches === 1 ? '' : 'es'}) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.</p>
+  return `${movedNote(a)}<p class="small">${L`${esc(a.model)} read the exported file (the explanatory memo, the Titania page and ${a._moved?.length ? tr('the') : nSpeeches} speech${!a._moved?.length && nSpeeches === 1 ? '' : 'es'}) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.`}</p>
    <div class="adds">
-    <div><b>${web}</b><span>of ${points.length} points use web sources</span></div>
-    <div><b>${claims.length}</b><span>claims from the debate checked${claims.length ? `: ${[['supported', vc('supported')], ['disputed', vc('disputed')], ['false', vc('false')], ['unverifiable', vc('unverifiable')]].filter(x => x[1]).map(x => `${x[1]} ${x[0]}`).join(', ')}` : ''}</span></div>
-    <div><b>${(a.arguments || []).length}</b><span>arguments, grouped by side and party</span></div>
-    <div><b>${timeline.length}</b><span>timeline events, also before and after the Saeima</span></div>
+    <div><b>${web}</b><span>${L`of ${points.length} points use web sources`}</span></div>
+    <div><b>${claims.length}</b><span>${L`claims from the debate checked${claims.length ? `: ${[['supported', vc('supported')], ['disputed', vc('disputed')], ['false', vc('false')], ['unverifiable', vc('unverifiable')]].filter(x => x[1]).map(x => `${x[1]} ${tr(x[0])}`).join(', ')}` : ''}`}</span></div>
+    <div><b>${(a.arguments || []).length}</b><span>${L`arguments, grouped by side and party`}</span></div>
+    <div><b>${timeline.length}</b><span>${L`timeline events, also before and after the Saeima`}</span></div>
    </div>
    <div class="ai-grid">
-    <div>${a.summary ? `<h4>In short</h4><p>${esc(a.summary.text)} ${origin(a.summary.sources)}${cite(a.summary.sources, a, who)}</p>` : ''}
-     ${a.what_changes?.length ? `<h4>What changes</h4><ul>${a.what_changes.map(point).join('')}</ul>` : ''}
-     ${a.who_is_affected?.length ? `<h4>Who is affected</h4><ul>${a.who_is_affected.map(point).join('')}</ul>` : ''}</div>
-    <div>${a.background?.length ? `<h4>Outside the Saeima</h4><ul>${a.background.map(point).join('')}</ul>` : ''}
-     ${timeline.length ? `<h4>Timeline</h4><ul class="tl">${timeline.slice(0, 6).map(tl).join('')}</ul>${timeline.length > 6 ? `<details><summary>${timeline.length - 6} more events</summary><ul class="tl">${timeline.slice(6).map(tl).join('')}</ul></details>` : ''}` : ''}
-     ${a.outcome ? `<h4>Outcome so far</h4><p>${esc(a.outcome.text)} ${origin(a.outcome.sources)}${cite(a.outcome.sources, a, who)}</p>` : ''}</div>
+    <div>${a.summary ? `<h4>${L`In short`}</h4><p>${esc(a.summary.text)} ${origin(a.summary.sources)}${cite(a.summary.sources, a, who)}</p>` : ''}
+     ${a.what_changes?.length ? `<h4>${L`What changes`}</h4><ul>${a.what_changes.map(point).join('')}</ul>` : ''}
+     ${a.who_is_affected?.length ? `<h4>${L`Who is affected`}</h4><ul>${a.who_is_affected.map(point).join('')}</ul>` : ''}</div>
+    <div>${a.background?.length ? `<h4>${L`Outside the Saeima`}</h4><ul>${a.background.map(point).join('')}</ul>` : ''}
+     ${timeline.length ? `<h4>${L`Timeline`}</h4><ul class="tl">${timeline.slice(0, 6).map(tl).join('')}</ul>${timeline.length > 6 ? `<details><summary>${L`${timeline.length - 6} more events`}</summary><ul class="tl">${timeline.slice(6).map(tl).join('')}</ul></details>` : ''}` : ''}
+     ${a.outcome ? `<h4>${L`Outcome so far`}</h4><p>${esc(a.outcome.text)} ${origin(a.outcome.sources)}${cite(a.outcome.sources, a, who)}</p>` : ''}</div>
    </div>
-   ${a.arguments?.length ? `<h4>Arguments in the debate</h4><div class="args">${[['for', 'For'], ['against', 'Against'], ['other', 'Other']].map(([side, label]) => args(side).length ? `<div class="side ${side}"><b>${label}</b><ul>${args(side).map(x => `<li>${esc(x.text)}<div class="small">${x.parties.map(p => sw(p) + esc(p)).join(' ')}${x.speeches.length ? ` · ${x.speeches.length} speech${x.speeches.length > 1 ? 'es' : ''}` : ''}</div></li>`).join('')}</ul></div>` : '').join('')}</div>` : ''}
-   ${claims.length ? `<h4>Fact-checks of claims made in the debate</h4><div class="scroll"><table class="facts"><thead><tr><th>Verdict</th><th>Claim</th><th>Said by</th><th>Why</th></tr></thead><tbody>
+   ${a.arguments?.length ? `<h4>${L`Arguments in the debate`}</h4><div class="args">${[['for', L`For`], ['against', L`Against`], ['other', L`Other`]].map(([side, label]) => args(side).length ? `<div class="side ${side}"><b>${label}</b><ul>${args(side).map(x => `<li>${esc(x.text)}<div class="small">${x.parties.map(p => sw(p) + esc(p)).join(' ')}${x.speeches.length ? ` · ${L`${x.speeches.length} speech${x.speeches.length > 1 ? 'es' : ''}`}` : ''}</div></li>`).join('')}</ul></div>` : '').join('')}</div>` : ''}
+   ${claims.length ? `<h4>${L`Fact-checks of claims made in the debate`}</h4><div class="scroll"><table class="facts"><thead><tr><th>${L`Verdict`}</th><th>${L`Claim`}</th><th>${L`Said by`}</th><th>${L`Why`}</th></tr></thead><tbody>
      ${claims.map(c => `<tr><td>${stat(VERDICT[c.verdict] || VERDICT.unverifiable)}</td><td>${esc(c.claim)}</td><td class="small">${esc(who[c.speech] || '')}</td><td class="small">${esc(c.explanation)} ${cite(c.sources, a, who)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-   ${a.sources?.length ? `<details><summary>${a.sources.length} web sources${redirects ? ` – ${redirects} link through a search tool's redirect and may stop working` : ''}</summary><ol class="small srcs">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ' <span class="badge src" data-tip="The link goes through a search tool\'s redirect, not to the page itself; it may stop working">redirect</span>' : ''}</li>`).join('')}</ol></details>` : ''}
-   ${a._warnings?.length ? `<details><summary>${a._warnings.length} import warnings</summary><ul class="small">${a._warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
+   ${a.sources?.length ? `<details><summary>${L`${a.sources.length} web sources${redirects ? L` – ${redirects} link through a search tool's redirect and may stop working` : ''}`}</summary><ol class="small srcs">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ` <span class="badge src" data-tip="${L`The link goes through a search tool's redirect, not to the page itself; it may stop working`}">${L`redirect`}</span>` : ''}</li>`).join('')}</ol></details>` : ''}
+   ${a._warnings?.length ? `<details><summary>${L`${a._warnings.length} import warnings`}</summary><ul class="small">${a._warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
 }
 // one speech; with the AI answer shown (A), or two answers side by side (A and B)
 const STANCE_CLS = {for: 'support', against: 'oppose'};
 function speechCard(s, A, B, who) {
   const x = (A?.speeches || []).find(v => v.id === s.id), y = B ? (B.speeches || []).find(v => v.id === s.id) : null;
   const differ = B && x && y && x.stance !== y.stance;
-  const tag = (v, label, tip) => v ? `<span class="tag ${STANCE_CLS[v.stance] || 'mixed'}${differ ? ' differ' : ''}" data-tip="${esc(tip)}">${label} ${esc(v.stance)}</span>` : '';
+  const tag = (v, label, tip) => v ? `<span class="tag ${STANCE_CLS[v.stance] || 'mixed'}${differ ? ' differ' : ''}" data-tip="${esc(tip)}">${label} ${esc(tr(v.stance))}</span>` : '';
   const claims = (v, a, mark) => (v?.claims || []).map(c => `<li>${mark}${stat(VERDICT[c.verdict] || VERDICT.unverifiable)} ${esc(c.claim)} <span class="small">${esc(c.explanation)}</span> ${cite(c.sources, a, who)}</li>`).join('');
   const cl = B ? claims(x, A, AB('a') + ' ') + claims(y, B, AB('b') + ' ') : claims(x, A, '');
-  return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span><span>${esc(s.role || '')}</span>
-     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="How this deputy voted on the motion argued about">voted ${esc(voteWord(s.vote_cast))}</span>` : ''}
-     ${B ? tag(x, AB('a'), `Stance according to ${A.model}${differ ? ' – the two AIs disagree' : ''}`) + tag(y, AB('b'), `Stance according to ${B.model}${differ ? ' – the two AIs disagree' : ''}`)
-         : tag(x, 'AI:', `Stance according to ${A?.model || 'the AI answer'}`)}</div>
+  return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span><span>${esc(tr(s.role || ''))}</span>
+     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="${L`How this deputy voted on the motion argued about`}">${L`voted ${esc(voteWord(s.vote_cast))}`}</span>` : ''}
+     ${B ? tag(x, AB('a'), L`Stance according to ${A.model}${differ ? L` – the two AIs disagree` : ''}`) + tag(y, AB('b'), L`Stance according to ${B.model}${differ ? L` – the two AIs disagree` : ''}`)
+         : tag(x, L`AI:`, L`Stance according to ${A?.model || L`the AI answer`}`)}</div>
      ${s.quote ? `<p class="ctx" style="margin:4px 0">${qmark(s.quote, s.quote_src)}</p>` : ''}
      ${cl ? `<ul class="claims">${cl}</ul>` : ''}
-     <details data-id="${esc(s.id)}"><summary>Full text (${s.words} words)</summary><div class="full">Loading…</div></details></div>`;
+     <details data-id="${esc(s.id)}"><summary>${L`Full text (${s.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`;
 }
 // two answers for a bill: the numbers, where the stances differ, and the main texts side by side
 function compareBill(A, B, who, speeches) {
@@ -923,44 +936,44 @@ function compareBill(A, B, who, speeches) {
   const vc = (a, k) => claims(a).filter(c => c.verdict === k).length;
   const side = (a, k) => (a.arguments || []).filter(x => x.side === k).length;
   const rows = [
-    ['Points that use web sources', a => `${pts(a).filter(x => isWeb(x.sources)).length} of ${pts(a).length}`],
-    ['Web sources listed', a => (a.sources || []).length],
-    ['Arguments for / against / other', a => `${side(a, 'for')} / ${side(a, 'against')} / ${side(a, 'other')}`],
-    ['Speeches given a stance', a => (a.speeches || []).length],
-    ['Claims fact-checked', a => claims(a).length],
-    ['… supported / disputed / false / unverifiable', a => ['supported', 'disputed', 'false', 'unverifiable'].map(k => vc(a, k)).join(' / ')],
-    ['Timeline events', a => (a.timeline || []).length],
-    ['Import warnings', a => (a._warnings || []).length],
-    ['Cost', a => a._usage?.plan ? 'Claude plan' : a._usage?.cost != null ? '$' + a._usage.cost.toFixed(2) : '–'],
+    [L`Points that use web sources`, a => L`${pts(a).filter(x => isWeb(x.sources)).length} of ${pts(a).length}`],
+    [L`Web sources listed`, a => (a.sources || []).length],
+    [L`Arguments for / against / other`, a => `${side(a, 'for')} / ${side(a, 'against')} / ${side(a, 'other')}`],
+    [L`Speeches given a stance`, a => (a.speeches || []).length],
+    [L`Claims fact-checked`, a => claims(a).length],
+    [L`… supported / disputed / false / unverifiable`, a => ['supported', 'disputed', 'false', 'unverifiable'].map(k => vc(a, k)).join(' / ')],
+    [L`Timeline events`, a => (a.timeline || []).length],
+    [L`Import warnings`, a => (a._warnings || []).length],
+    [L`Cost`, a => a._usage?.plan ? L`Claude plan` : a._usage?.cost != null ? '$' + a.dec(_usage.cost.toFixed(2)) : '–'],
   ];
   const st = a => Object.fromEntries((a.speeches || []).map(s => [s.id, s.stance]));
   const sa = st(A), sb = st(B);
   const both = speeches.filter(s => sa[s.id] && sb[s.id]);
   const differ = both.filter(s => sa[s.id] !== sb[s.id]);
   const onlyA = speeches.filter(s => sa[s.id] && !sb[s.id]).length, onlyB = speeches.filter(s => sb[s.id] && !sa[s.id]).length;
-  const tag = v => `<span class="tag ${STANCE_CLS[v] || 'mixed'}">${esc(v)}</span>`;
+  const tag = v => `<span class="tag ${STANCE_CLS[v] || 'mixed'}">${esc(tr(v))}</span>`;
   const two = f => `<div class="cmp"><div>${AB('a')}${f(A)}</div><div>${AB('b')}${f(B)}</div></div>`;
-  const para = x => x ? `<p>${esc(x.text)} ${origin(x.sources)}</p>` : '<p class="small">Not given.</p>';
-  const list = xs => xs?.length ? `<ul>${xs.map(x => `<li>${esc(x.text)} ${origin(x.sources)}</li>`).join('')}</ul>` : '<p class="small">None.</p>';
-  const argl = a => (a.arguments || []).length ? `<ul>${a.arguments.map(x => `<li><span class="tag ${STANCE_CLS[x.side] || 'mixed'}">${esc(x.side)}</span> ${esc(x.text)} <span class="small">${x.parties.map(esc).join(', ')}</span></li>`).join('')}</ul>` : '<p class="small">None.</p>';
-  return `<p class="small">Two AI answers side by side. Where they agree is not proof; where they differ, read the speech and open the sources.</p>
+  const para = x => x ? `<p>${esc(x.text)} ${origin(x.sources)}</p>` : `<p class="small">${L`Not given.`}</p>`;
+  const list = xs => xs?.length ? `<ul>${xs.map(x => `<li>${esc(x.text)} ${origin(x.sources)}</li>`).join('')}</ul>` : `<p class="small">${L`None.`}</p>`;
+  const argl = a => (a.arguments || []).length ? `<ul>${a.arguments.map(x => `<li><span class="tag ${STANCE_CLS[x.side] || 'mixed'}">${esc(tr(x.side))}</span> ${esc(x.text)} <span class="small">${x.parties.map(esc).join(', ')}</span></li>`).join('')}</ul>` : `<p class="small">${L`None.`}</p>`;
+  return `<p class="small">${L`Two AI answers side by side. Where they agree is not proof; where they differ, read the speech and open the sources.`}</p>
    <div class="scroll"><table class="cmpt"><thead><tr><th></th><th>${AB('a')} ${esc(aiName(A))}</th><th>${AB('b')} ${esc(aiName(B))}</th></tr></thead>
     <tbody>${rows.map(([l, f]) => `<tr><td>${l}</td><td>${f(A)}</td><td>${f(B)}</td></tr>`).join('')}</tbody></table></div>
-   <h4>Stances of the speakers</h4>
-   <p>${both.length ? `Both judged ${both.length} speeches and give the same stance for <b>${both.length - differ.length}</b> (${Math.round((both.length - differ.length) / both.length * 100)}%).` : 'No speech was judged by both.'}
-    ${onlyA || onlyB ? `<span class="small">Judged by one only: ${onlyA} by ${AB('a')}, ${onlyB} by ${AB('b')}.</span>` : ''}</p>
-   ${differ.length ? `<div class="scroll"><table class="cmpt"><thead><tr><th>Where they disagree</th><th>${AB('a')}</th><th>${AB('b')}</th><th>Rules</th><th>Voted</th></tr></thead><tbody>
-     ${differ.map(s => `<tr><td>${esc(who[s.id])}<div class="small">${esc(s.date)}</div></td><td>${tag(sa[s.id])}</td><td>${tag(sb[s.id])}</td><td>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(s.position)}</span>` : '–'}</td><td>${esc(voteWord(s.vote_cast) || '–')}</td></tr>`).join('')}</tbody></table></div>
-     <p class="small">"Rules" is the app's own reading of the speaker's call to vote; "voted" is the recorded vote, where there is one.</p>` : ''}
-   <h4>In short</h4>${two(a => para(a.summary))}
-   <h4>Outcome so far</h4>${two(a => para(a.outcome))}
+   <h4>${L`Stances of the speakers`}</h4>
+   <p>${both.length ? L`Both judged ${both.length} speeches and give the same stance for <b>${both.length - differ.length}</b> (${Math.round((both.length - differ.length) / both.length * 100)}%).` : L`No speech was judged by both.`}
+    ${onlyA || onlyB ? `<span class="small">${L`Judged by one only: ${onlyA} by ${AB('a')}, ${onlyB} by ${AB('b')}.`}</span>` : ''}</p>
+   ${differ.length ? `<div class="scroll"><table class="cmpt"><thead><tr><th>${L`Where they disagree`}</th><th>${AB('a')}</th><th>${AB('b')}</th><th>${L`Rules`}</th><th>${L`Voted`}</th></tr></thead><tbody>
+     ${differ.map(s => `<tr><td>${esc(who[s.id])}<div class="small">${esc(s.date)}</div></td><td>${tag(sa[s.id])}</td><td>${tag(sb[s.id])}</td><td>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : '–'}</td><td>${esc(voteWord(s.vote_cast) || '–')}</td></tr>`).join('')}</tbody></table></div>
+     <p class="small">${L`"Rules" is the app's own reading of the speaker's call to vote; "voted" is the recorded vote, where there is one.`}</p>` : ''}
+   <h4>${L`In short`}</h4>${two(a => para(a.summary))}
+   <h4>${L`Outcome so far`}</h4>${two(a => para(a.outcome))}
    ${siteDiff(A, B)}
-   <details><summary>Everything else side by side: what changes, who is affected, background, arguments</summary>
-    <h4>What changes</h4>${two(a => list(a.what_changes))}
-    <h4>Who is affected</h4>${two(a => list(a.who_is_affected))}
-    <h4>Outside the Saeima</h4>${two(a => list(a.background))}
-    <h4>Arguments in the debate</h4>${two(argl)}</details>
-   <p class="small">Fact-checks of both answers are shown under each speech below, marked ${AB('a')} and ${AB('b')}.</p>`;
+   <details><summary>${L`Everything else side by side: what changes, who is affected, background, arguments`}</summary>
+    <h4>${L`What changes`}</h4>${two(a => list(a.what_changes))}
+    <h4>${L`Who is affected`}</h4>${two(a => list(a.who_is_affected))}
+    <h4>${L`Outside the Saeima`}</h4>${two(a => list(a.background))}
+    <h4>${L`Arguments in the debate`}</h4>${two(argl)}</details>
+   <p class="small">${L`Fact-checks of both answers are shown under each speech below, marked ${AB('a')} and ${AB('b')}.`}</p>`;
 }
 function wireFullText(root) {
   root.querySelectorAll('details[data-id]').forEach(det => det.addEventListener('toggle', async () => {
@@ -969,19 +982,151 @@ function wireFullText(root) {
     const box = det.querySelector('.full');
     try {
       const s = await api('speech/' + encodeURIComponent(det.dataset.id));
-      box.innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? `\n\nSource: <a href="${esc(s.transcript)}" target="_blank" rel="noopener">${esc(s.transcript)}</a>` : '');
+      box.innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? `\n\n${L`Source:`} <a href="${esc(s.transcript)}" target="_blank" rel="noopener">${esc(s.transcript)}</a>` : '');
     } catch (e) {
       delete det.dataset.loaded;  // opening it again tries again
-      if (!(e instanceof Stale)) box.textContent = `Could not load the text: ${e.message}. Close and open to try again.`;
+      if (!(e instanceof Stale)) box.textContent = L`Could not load the text: ${e.message}. Close and open to try again.`;
     }
   }));
+}
+
+// ---------------------------------------------------------------- votes
+// who voted how in one vote, in a dialog; those who broke their party's line stand out
+function wireVotes(root) {
+  root.querySelectorAll('[data-vote]').forEach(tr => tr.onclick = async () => {
+    const d = dialog(`<p class="muted">${L`Loading…`}</p>`);
+    d.classList.add('wide');
+    let v;
+    try { v = await api('vote/' + tr.dataset.vote); }
+    catch (e) { d.close(); if (e instanceof Stale) throw e; return; }
+    const parties = [...new Set(v.casts.map(c => c.faction))].sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
+    const cast = ['Par', 'Pret', 'Atturas'], off = c => c.majority && cast.includes(c.vote) && c.vote !== c.majority;
+    const names = cs => cs.map(c => `<a href="#members/${encodeURIComponent(c.person)}" class="${off(c) ? 'rebel' : ''}">${esc(c.name)}</a>`).join(', ');
+    d.innerHTML = `<h3>${esc(v.motive)}</h3>
+     <p class="small">${esc(v.time.slice(0, 16).replace('T', ' '))} · ${L`for ${v.par}, against ${v.pret}, abstained ${v.atturas}`}${v.doc_nr ? ` · <a href="#bills/${encodeURIComponent(v.doc_nr)}">${esc(v.doc_nr)}</a>` : ''}. ${L`Underlined: voted against their party's majority.`}</p>
+     <div class="scroll"><table class="who"><thead><tr><th></th><th>${L`For`}</th><th>${L`Against`}</th><th>${L`Abstained`}</th><th>${L`Did not vote`}</th></tr></thead><tbody>
+     ${parties.map(p => { const mine = v.casts.filter(c => c.faction === p); return `<tr><td class="nb">${sw(p)}${esc(p || FNAME.IND)}</td>${[...cast, null].map(k => `<td class="small">${names(mine.filter(c => k ? c.vote === k : !cast.includes(c.vote)))}</td>`).join('')}</tr>`; }).join('')}
+     </tbody></table></div><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`;
+    d.addEventListener('click', e => { if (e.target.closest('a')) d.close(); });
+  });
+}
+async function votes() {
+  const year = sessionStorage.getItem('vy:' + term) || '';
+  const d = await api('votes', {term, year});
+  if (!d.votes) {
+    view.innerHTML = `<div class="head"><h1>${L`Votes`}</h1><p>${L`The individual votes of the ${ord(term)} Saeima are not loaded yet.`}${partly(term)} ${L`They are a long download of their own: see Votes under Methods.`}</p></div>`;
+    return;
+  }
+  const facs = d.parties.map(p => p.faction).sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
+  const pair = Object.fromEntries(d.pairs.map(p => [p.a + '|' + p.b, p]));
+  view.innerHTML = `<div class="head"><h1>${L`Votes`}</h1>
+    <p>${L`How the deputies of the ${ord(term)} Saeima voted in ${num(d.votes)} roll-call votes: which parties vote together, how united each one is, and who breaks the line.`}${partly(term)}</p>
+    <div class="chips" role="group" aria-label="${L`Year`}"><button class="chip" data-y="" aria-pressed="${!year}">${L`Whole term`}</button>${d.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === year}">${y}</button>`).join('')}</div></div>
+  <div class="grid">
+   <div class="card"><h3>${L`Which parties vote together`}</h3><p class="small">${L`Share of votes in which the majorities of two parties made the same choice. Darker = more often together. Pick a year above to see how it shifted.`}</p>
+    <div class="scroll"><table class="heat"><thead><tr><th></th>${facs.map(f => `<th>${sw(f)}${esc(f)}</th>`).join('')}</tr></thead><tbody>
+    ${facs.map(a => `<tr><td class="nb">${sw(a)}${esc(a)}</td>${facs.map(b => { const p = pair[a + '|' + b]; if (a === b || !p) return '<td class="c"></td>';
+      const v = Math.max(0, (p.agree - .3) / .7); return `<td class="c" style="background:${seq(v)};color:${v > .55 ? '#fff' : 'inherit'}" data-tip="${L`${esc(a)} and ${esc(b)}: the same choice in ${pct(p.agree)} of ${num(p.n)} votes`}">${pct(p.agree)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>
+   <div class="card"><h3>${L`How united each party is`}</h3><p class="small">${L`Share of its deputies' votes that followed the party's majority.`}</p>
+    ${hbars([...d.parties].sort((a, b) => b.cohesion - a.cohesion).map(p => ({label: sw(p.faction) + esc(p.faction), v: p.cohesion, color: fc(p.faction), tip: L`${esc(p.faction)}: ${num(p.votes)} votes`})), 1, v => pct(v, 1))}</div>
+   <div class="card"><h3>${L`Who breaks the line most`}</h3><p class="small">${L`Share of a deputy's votes that differed from their party's majority. Free votes and matters of conscience count too, so this is not a mark for or against anyone.`}</p>
+    <div class="hbars wide">${hbars(d.rebels.map(r => ({label: `<a href="#members/${encodeURIComponent(r.person)}">${esc(r.name)}</a> <span class="small">${esc(r.faction)}</span>`, v: r.n / r.of, color: fc(r.faction), tip: L`${num(r.n)} of ${num(r.of)} votes`})), d.rebels.length ? d.rebels[0].n / d.rebels[0].of : 1, v => pct(v, 1)) || `<p class="small">${L`None.`}</p>`}</div></div>
+   <div class="card"><h3>${L`Votes that split the parties most`}</h3><p class="small">${L`Click a vote to see who voted how.`}</p>
+    <div class="scroll"><table><thead><tr><th>${L`Vote`}</th><th class="num">${L`For–against–abst.`}</th><th class="num">${L`Against the line`}</th></tr></thead><tbody>
+    ${d.split.map(v => `<tr class="click" data-vote="${v.nr}"><td><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 130 ? v.motive.slice(0, 130) + '…' : v.motive)}</button></td><td class="num nb">${v.par}–${v.pret}–${v.atturas}</td><td class="num" data-tip="${esc(v.parties)}">${v.n}</td></tr>`).join('')}</tbody></table></div></div>
+  </div>`;
+  view.querySelectorAll('[data-y]').forEach(b => b.onclick = () => { sessionStorage.setItem('vy:' + term, b.dataset.y); votes(); });
+  wireVotes(view);
+}
+
+// ---------------------------------------------------------------- ask the archive
+// #ask = the question box; #ask/?text = the box filled in; #ask/key = the answers to one question
+async function ask(arg) {
+  const key = arg && !arg.startsWith('?') ? arg : '';
+  const [list, got] = await Promise.all([api('archive'), key ? api('archive', {key}).catch(e => { if (e instanceof Stale) throw e; return null; }) : null]);
+  const about = arg?.startsWith('?') ? arg.slice(1) : '';
+  const person = about && (await deputies().catch(() => [])).some(d => d.name === about);
+  const typed = person ? L`What has ${about} said about ` : about || got?.answers[0].question || '';
+  const EX = [L`What has Šlesers said about airBaltic since 2018, and did it change?`, L`Who argued against higher defence spending, and why?`, L`How did the parties argue about the Istanbul Convention?`];
+  const past = list.questions.filter(q => q.key !== key);
+  view.innerHTML = `<div class="head"><h1>${L`Ask the archive`}</h1>
+    <p>${L`Ask in your own words. Claude looks for what deputies said about it in the 12th–15th Saeima and answers only from those speeches, with a quote and a link for every statement.`}</p>
+    <form id="af" class="askbox"><textarea id="aq" rows="2" maxlength="500" placeholder="${esc(EX[0])}" aria-label="${L`Your question`}">${esc(typed)}</textarea>
+     <button class="chip primary" type="submit" id="ago">${L`✦ Ask`}</button><button class="chip" type="button" id="acfg" aria-label="${L`Claude settings`}">⚙</button></form>
+    <p class="small">${L`Try: ${EX.map(x => `<button class="link" data-ex="${esc(x)}">${esc(x)}</button>`).join(' · ')}`}</p>
+    <p class="small" id="ajob" aria-live="polite"></p></div>
+   <div id="ares">${key && !got ? `<p>${L`This question has no stored answer.`}</p>` : ''}</div>
+   ${past.length ? `<div class="card" style="margin-top:16px"><h3>${L`Asked before`}</h3><ul class="asked">${past.slice(0, 30).map(q => `<li><a href="#ask/${encodeURIComponent(q.key)}">${esc(q.question)}</a> <span class="small">${esc((q.imported || '').slice(0, 10))}</span></li>`).join('')}</ul></div>` : ''}`;
+  if (got) archiveAnswer(got, key);
+  const box = $('#aq');
+  view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { box.value = b.dataset.ex; box.focus(); });
+  $('#acfg').onclick = () => claudeSettings();
+  box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#af').requestSubmit(); } };
+  const say = (html, bad) => { const el = $('#ajob'); if (el) { el.className = 'small' + (bad ? ' errtext' : ''); el.innerHTML = html; } };
+  $('#af').onsubmit = async e => {
+    e.preventDefault();
+    if (box.value.trim().length < 5) { box.focus(); return; }
+    $('#ago').disabled = true;
+    try {
+      const s = await fetch('/api/claude').then(r => r.json());
+      if (!s.configured) { $('#ago').disabled = false; claudeSettings(); return; }
+      const j = await post('/api/archive/ask', {question: box.value, lang: LANG});
+      follow(j.id);
+    } catch (err) { say(esc(trMsg(err.message)), true); if ($('#ago')) $('#ago').disabled = false; }
+  };
+  const mine = routeSeq;
+  const follow = async id => {
+    if (mine !== routeSeq) return;  // left the page: the run goes on, and the answer is listed here later
+    const s = await fetch('/api/claude').then(r => r.json()).catch(() => null);
+    if (mine !== routeSeq) return;
+    if (!s) { setTimeout(() => follow(id), 4000); return; }
+    const j = s.jobs.find(x => x.id === id);
+    if (!j) { say(L`The Claude run was lost: the app restarted while it ran.`, true); $('#ago').disabled = false; return; }
+    if (j.status === 'running') {
+      $('#ago').disabled = true;
+      say(`<span class="spin" aria-hidden="true"></span>${esc(trMsg(j.model))}: ${esc(trMsg(j.step || j.phase))} · ${mmss(Date.now() / 1000 - j.started)} · ${L`usually 1–3 minutes`} <button class="link" id="astop">${L`Stop`}</button>`);
+      $('#astop').onclick = () => post('/api/claude/cancel?id=' + id, {});
+      setTimeout(() => follow(id), 1500);
+      return;
+    }
+    seeJob(id);
+    if (j.status === 'done') { const to = 'ask/' + encodeURIComponent(j.key); if (location.hash.slice(1) === to) route(); else location.hash = to; return; }
+    $('#ago').disabled = false;
+    say(j.status === 'cancelled' ? L`Stopped` : esc(trMsg(j.error)), j.status !== 'cancelled');
+  };
+  fetch('/api/claude').then(r => r.json()).then(s => {  // a question asked earlier may still be running
+    const j = s.jobs.find(x => x.kind === 'archive' && x.status === 'running');
+    if (j && mine === routeSeq) { if (!box.value) box.value = j.label; follow(j.id); }
+  }).catch(() => {});
+}
+function archiveAnswer(got, key) {
+  const sk = 'archive:' + key, answers = got.answers, sp = got.speeches;
+  const a = answers.find(x => x._id === aiSel(sk, answers).a) || answers[0];
+  const quote = q => { const s = sp[q.speech];
+    return `<blockquote class="aq"><p>„${esc(q.quote)}”</p>${s ? `<div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span>${s.bill ? `<a href="#bills/${encodeURIComponent(s.bill)}">${esc(s.bill)}</a>` : ''}${s.transcript ? `<a href="${esc(s.transcript)}" target="_blank" rel="noopener">${L`transcript on saeima.lv`}</a>` : ''}</div>
+      <details data-id="${esc(q.speech)}" data-quote="${esc(q.quote)}"><summary>${L`Full text (${s.words} words)`}</summary><div class="full">${L`Loading…`}</div></details>` : `<p class="small">${L`This speech is no longer in the archive.`}</p>`}</blockquote>`; };
+  const read = a.read || [], used = new Set(read.filter(r => r.used).map(r => r.speech)).size, years = read.map(r => sp[r.speech]?.date.slice(0, 4)).filter(Boolean).sort();
+  const P = a.plan || {}, dropped = (a._warnings || []).filter(w => w.startsWith('dropped')).length;
+  const limits = [P.people_names?.join(', '), P.parties?.join(', '), P.from && L`from ${P.from}`, P.to && L`to ${P.to}`].filter(Boolean);
+  $('#ares').innerHTML = `<div class="card ai answer">${answers.length > 1 ? aiPicker(answers, {mode: 'one', a: a._id}).replace(/<button class="chip" data-ai="compare".*?<\/button>/, '') : ''}
+    <h2>${esc(a.question)}</h2>
+    ${a.answered === 'no' ? `<p><span class="status none">${L`Not answered by these speeches`}</span></p>` : a.answered === 'partly' ? `<p><span class="status warn">${L`Answered in part`}</span></p>` : ''}
+    ${a.short ? `<p class="short">${esc(a.short)}</p>` : ''}
+    ${a.points.length ? `<ol class="points">${a.points.map(p => `<li><p>${esc(p.text)}</p>${p.quotes.map(quote).join('')}</li>`).join('')}</ol>` : ''}
+    ${a.change ? `<h4>${L`Did it change?`}</h4><p>${esc(a.change.text)}</p>${a.change.quotes.map(quote).join('')}` : ''}
+    ${a.missing ? `<h4>${L`What the speeches do not show`}</h4><p>${esc(a.missing)}</p>` : ''}
+    <p class="small">${L`Written by ${esc(a.model)} on ${esc((a._imported || '').slice(0, 10))} from ${read.length} passages${years.length ? ` (${years[0]}–${years.at(-1)})` : ''}. Every quote was checked word for word against the speech; whether what was said is true was not. The search can miss speeches.`}${dropped ? ' ' + L`${dropped} statements without a matching quote were deleted.` : ''}</p>
+    <details><summary>${L`What was searched`}</summary><p class="small">${limits.length ? `<b>${L`Limited to:`}</b> ${esc(limits.join(' · '))}<br>` : ''}<b>${L`By meaning:`}</b> ${(P.phrases || []).map(esc).join(' · ')}${P.words?.length ? `<br><b>${L`By word:`}</b> ${P.words.map(esc).join(', ')}` : ''}${P.unknown_people?.length ? `<br><b>${L`Not found among deputies:`}</b> ${esc(P.unknown_people.join(', '))}` : ''}</p></details>
+    <details><summary>${L`The ${read.length} passages Claude read, from ${new Set(read.map(r => r.speech)).size} speeches (${used} quoted)`}</summary>${read.map(r => { const s = sp[r.speech]; return s ? `<div class="evid"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span>${r.used ? `<span class="badge">${L`quoted`}</span>` : ''}</div><p>${esc(r.passage)}</p></div>` : ''; }).join('')}</details></div>`;
+  $('#ares').querySelectorAll('[data-ai]').forEach(b => b.onclick = () => { setAiSel(sk, {mode: 'one', a: b.dataset.ai}); archiveAnswer(got, key); });
+  wireFullText($('#ares'));
 }
 
 // ---------------------------------------------------------------- promises
 async function promises(arg) {
   const all = await api('promises', {term: 0});
   const terms = Object.keys(all.terms).map(Number).sort((a, b) => b - a);
-  if (!terms.length) { view.innerHTML = '<div class="head"><h1>Promise tracker</h1><p>No election programmes loaded yet: run an update (Methods → Update the data).</p></div>'; return; }
+  if (!terms.length) { view.innerHTML = `<div class="head"><h1>${L`Promise tracker`}</h1><p>${L`No election programmes loaded yet: run an update (Methods → Update the data).`}</p></div>`; return; }
   const t = terms.includes(term) ? term : terms[0];
   const parties = all.terms[t];
   const party = parties.some(p => p.code === arg) ? arg : parties[0].code;
@@ -990,53 +1135,53 @@ async function promises(arg) {
   const st = {topic: '', match: '', status: ''};
   const answers = d.answers[party] || [];
   const byId = Object.fromEntries(answers.map(a => [a.id, a]));
-  const target = {kind: 'promises', term: t, party, key: partyKey(t, party), href: `/api/export/promises?term=${t}&party=${encodeURIComponent(party)}`};
+  const target = {kind: 'promises', term: t, party, key: partyKey(t, party), href: `/api/export/promises?term=${t}&party=${encodeURIComponent(party)}&lang=${LANG}`};
   const sk = 'promises:' + target.key;
   const who = {};
   d.promises.forEach(p => [...p.own, ...p.others].forEach(h => who[h.speech] = `${h.speaker} (${h.faction || '?'})`));
-  view.innerHTML = `<div class="head"><h1>Promise tracker</h1><p>Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: ask Claude, or export the party to any chat LLM to research it with sources, then import the answer. Answers from several AIs can be compared.</p>
-   ${t !== term ? `<p class="small">Showing the ${ord(t)} Saeima: programmes are loaded for the ${terms.map(ord).join(', ')} Saeima (the CVK archive has none for 2014).</p>` : ''}
+  view.innerHTML = `<div class="head"><h1>${L`Promise tracker`}</h1><p>${L`Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: ask Claude, or export the party to any chat LLM to research it with sources, then import the answer. Answers from several AIs can be compared.`}</p>
+   ${t !== term ? `<p class="small">${L`Showing the ${ord(t)} Saeima: programmes are loaded for the ${terms.map(ord).join(', ')} Saeima (the CVK archive has none for 2014).`}</p>` : ''}
    <div class="chips">${parties.map(p => `<button class="chip" data-p="${esc(p.code)}" aria-pressed="${p.code === party}">${sw(p.code)}${esc(p.code)} <span class="small">${p.n}</span></button>`).join('')}</div>
-   <p class="small">${esc(pinfo.list)} · <a href="${esc(pinfo.source)}" target="_blank" rel="noopener">programme on cvk.lv</a></p>
+   <p class="small">${esc(pinfo.list)} · <a href="${esc(pinfo.source)}" target="_blank" rel="noopener">${L`programme on cvk.lv`}</a></p>
    ${aiTools(target)}
-   <div class="row"><select id="ptop" aria-label="Topic"><option value="">All topics</option>${[...new Set(d.promises.map(p => p.topic))].map(k => `<option value="${k}">${esc(T(k))}</option>`).join('')}</select>
-   <select id="pmat" aria-label="Debate match"><option value="">Any debate match</option><option value="strong">Close passage</option><option value="some">Related passage</option><option value="none">Not in debates</option></select>
+   <div class="row"><select id="ptop" aria-label="${L`Topic`}"><option value="">${L`All topics`}</option>${[...new Set(d.promises.map(p => p.topic))].map(k => `<option value="${k}">${esc(T(k))}</option>`).join('')}</select>
+   <select id="pmat" aria-label="${L`Debate match`}"><option value="">${L`Any debate match`}</option><option value="strong">${L`Close passage`}</option><option value="some">${L`Related passage`}</option><option value="none">${L`Not in debates`}</option></select>
    <span id="pstatw"></span></div></div>
   <div class="kpis" id="pk"></div>${answers.length ? '<div class="card ai" style="margin-bottom:16px" id="aicard"></div>' : ''}<div id="plist"></div>`;
   view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => location.hash = 'promises/' + encodeURIComponent(b.dataset.p));
   wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); return promises(party); });
-  const MATCH = {strong: 'A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.', some: 'Related passages in the same area (similarity 0.60–0.70)', none: 'Nothing close in this party\'s debate speeches'};
+  const MATCH = {strong: L`A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.`, some: L`Related passages in the same area (similarity 0.60–0.70)`, none: L`Nothing close in this party's debate speeches`};
   let A = null, B = null, shown = 25;
-  const vbox = (v, a, mark) => v ? `<div class="verdict">${mark}${B ? stat(STATUS[v.status] || STATUS.unclear) : '<span class="vlabel">AI verdict</span>'} ${esc(v.explanation)} ${origin(v.evidence)}${cite(v.evidence, a, who)}</div>`
-    : B ? `<div class="verdict none">${mark}<span class="small">No verdict in this answer.</span></div>` : '';
+  const vbox = (v, a, mark) => v ? `<div class="verdict">${mark}${B ? stat(STATUS[v.status] || STATUS.unclear) : `<span class="vlabel">${L`AI verdict`}</span>`} ${esc(v.explanation)} ${origin(v.evidence)}${cite(v.evidence, a, who)}</div>`
+    : B ? `<div class="verdict none">${mark}<span class="small">${L`No verdict in this answer.`}</span></div>` : '';
   const render = () => {
     const va = p => A ? p.verdicts[A.id] : null, vb = p => B ? p.verdicts[B.id] : null;
     const differ = p => va(p) && vb(p) && va(p).status !== vb(p).status;
     const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match)
       && (!st.status || (st.status === 'differ' ? differ(p) : st.status === 'same' ? va(p) && vb(p) && !differ(p) : va(p)?.status === st.status)));
     const c = k => d.promises.filter(p => p.match === k).length;
-    $('#pk').innerHTML = `<div class="kpi"><b>${d.promises.length}</b><span>promises found in the programme</span></div>
-      <div class="kpi"><b>${c('strong')}</b><span>with a close passage in the party's speeches</span></div><div class="kpi"><b>${c('some')}</b><span>with related passages</span></div><div class="kpi"><b>${c('none')}</b><span>not raised in its speeches</span></div>`;
-    $('#plist').innerHTML = `<p class="small">${rows.length === d.promises.length ? `All ${rows.length} promises` : `${rows.length} of ${d.promises.length} promises`}${rows.length > shown ? `, the first ${shown} shown` : ''}.</p>` + rows.slice(0, shown).map(p => `<div class="card promise${differ(p) ? ' differ' : ''}"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: 'close passage', some: 'related passage', none: 'not in debates'}[p.match]}</span>
-        ${B ? [[va(p), 'a', A], [vb(p), 'b', B]].map(([v, x, a]) => v ? `<span class="pair">${AB(x)}${stat(STATUS[v.status] || STATUS.unclear, 'Verdict of ' + a.model)}</span>` : '').join('') + (differ(p) ? '<span class="small">the AIs disagree</span>' : '')
-          : va(p) ? stat(STATUS[va(p).status] || STATUS.unclear, 'AI verdict – see the reason below') : ''}<span class="small">${esc(p.id)}</span></div>
+    $('#pk').innerHTML = `<div class="kpi"><b>${d.promises.length}</b><span>${L`promises found in the programme`}</span></div>
+      <div class="kpi"><b>${c('strong')}</b><span>${L`with a close passage in the party's speeches`}</span></div><div class="kpi"><b>${c('some')}</b><span>${L`with related passages`}</span></div><div class="kpi"><b>${c('none')}</b><span>${L`not raised in its speeches`}</span></div>`;
+    $('#plist').innerHTML = `<p class="small">${rows.length === d.promises.length ? L`All ${rows.length} promises` : L`${rows.length} of ${d.promises.length} promises`}${rows.length > shown ? L`, the first ${shown} shown` : ''}.</p>` + rows.slice(0, shown).map(p => `<div class="card promise${differ(p) ? ' differ' : ''}"><div class="meta"><span class="badge src">${esc(T(p.topic))}</span><span class="match ${p.match}" data-tip="${esc(MATCH[p.match])}">${{strong: L`close passage`, some: L`related passage`, none: L`not in debates`}[p.match]}</span>
+        ${B ? [[va(p), 'a', A], [vb(p), 'b', B]].map(([v, x, a]) => v ? `<span class="pair">${AB(x)}${stat(STATUS[v.status] || STATUS.unclear, `${L`Verdict of`} ` + a.model)}</span>` : '').join('') + (differ(p) ? `<span class="small">${L`the AIs disagree`}</span>` : '')
+          : va(p) ? stat(STATUS[va(p).status] || STATUS.unclear, L`AI verdict – see the reason below`) : ''}<span class="small">${esc(p.id)}</span></div>
       <p class="ptext">${esc(p.text)}</p>
       ${B ? (va(p) || vb(p) ? `<div class="cmp">${vbox(va(p), A, AB('a'))}${vbox(vb(p), B, AB('b'))}</div>` : '') : vbox(va(p), A, '')}
       ${p.own.slice(0, 2).map(evid).join('')}
-      ${p.own.length > 2 || p.others.length || p.bills.length ? `<details><summary>More evidence${p.bills.length ? ` · ${p.bills.length} related bills` : ''}</summary>
+      ${p.own.length > 2 || p.others.length || p.bills.length ? `<details><summary>${L`More evidence${p.bills.length ? L` · ${p.bills.length} related bills` : ''}`}</summary>
         ${p.own.slice(2).map(evid).join('')}
-        ${p.others.length ? `<p class="small" style="margin:8px 0 0"><b>Other parties on this</b></p>${p.others.map(evid).join('')}` : ''}
-        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>Bills those debates were about</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${esc(b.title || '')}${b.party_vote ? ` · ${esc(party)} voted <b>${esc(voteWord(b.party_vote))}</b>` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') + (rows.length > shown ? `<p><button class="chip" id="pmore">Show ${Math.min(25, rows.length - shown)} more</button> <button class="chip" id="pall">Show all ${rows.length}</button></p>` : '');
+        ${p.others.length ? `<p class="small" style="margin:8px 0 0"><b>${L`Other parties on this`}</b></p>${p.others.map(evid).join('')}` : ''}
+        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>${L`Bills those debates were about`}</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${esc(b.title || '')}${b.party_vote ? ` · ${L`${esc(party)} voted <b>${esc(voteWord(b.party_vote))}</b>`}` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') + (rows.length > shown ? `<p><button class="chip" id="pmore">${L`Show ${Math.min(25, rows.length - shown)} more`}</button> <button class="chip" id="pall">${L`Show all ${rows.length}`}</button></p>` : '');
     if ($('#pmore')) { $('#pmore').onclick = () => { shown += 25; render(); }; $('#pall').onclick = () => { shown = rows.length; render(); }; }
   };
   const draw = () => {
     if (answers.length) {
       const sel = aiSel(sk, answers);
       A = byId[sel.a]; B = sel.mode === 'compare' ? byId[sel.b] : null;
-      $('#aicard').innerHTML = `<h3>AI verdicts</h3>${aiPicker(answers, sel)}${B ? comparePromises(A, B, d.promises) : aiPromises(A, d.promises)}`;
+      $('#aicard').innerHTML = `<h3>${L`AI verdicts`}</h3>${aiPicker(answers, sel)}${B ? comparePromises(A, B, d.promises) : aiPromises(A, d.promises)}`;
       wireAiPicker($('#aicard'), sk, answers, draw);
       if (!B && ['differ', 'same'].includes(st.status)) st.status = '';
-      $('#pstatw').innerHTML = `<select id="pstat" aria-label="AI verdict"><option value="">Any AI verdict</option>${B ? `<option value="differ">Where the AIs disagree</option><option value="same">Where they agree</option>` : ''}
+      $('#pstatw').innerHTML = `<select id="pstat" aria-label="${L`AI verdict`}"><option value="">${L`Any AI verdict`}</option>${B ? `<option value="differ">${L`Where the AIs disagree`}</option><option value="same">${L`Where they agree`}</option>` : ''}
         ${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}">${B ? 'A: ' : ''}${esc(l)}</option>`).join('')}</select>`;
       $('#pstat').value = st.status;
       $('#pstat').onchange = e => { st.status = e.target.value; shown = 25; render(); };
@@ -1051,16 +1196,16 @@ const ORDER = ['kept', 'partly_kept', 'in_progress', 'not_kept', 'broken', 'no_a
 const vbar = vs => { const n = k => vs.filter(v => v.status === k).length;
   return `<div class="vbar" role="img" aria-label="${esc(ORDER.filter(k => n(k)).map(k => `${n(k)} ${STATUS[k][1]}`).join(', '))}">${ORDER.filter(k => n(k)).map(k => `<span class="${STATUS[k][0]}" style="flex:${n(k)}" data-tip="${n(k)} ${esc(STATUS[k][1])}"></span>`).join('')}</div>`; };
 const srcList = ans => { const redirects = ans.sources.filter(x => x.redirect).length;
-  return ans.sources.length ? `<details><summary>${ans.sources.length} web sources${redirects ? ` – ${redirects} link through a search tool's redirect and may stop working` : ''}</summary><ol class="small srcs">${ans.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ' <span class="badge src" data-tip="The link goes through a search tool\'s redirect, not to the page itself; it may stop working">redirect</span>' : ''}</li>`).join('')}</ol></details>` : ''; };
+  return ans.sources.length ? `<details><summary>${L`${ans.sources.length} web sources${redirects ? L` – ${redirects} link through a search tool's redirect and may stop working` : ''}`}</summary><ol class="small srcs">${ans.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ` <span class="badge src" data-tip="${L`The link goes through a search tool's redirect, not to the page itself; it may stop working`}">${L`redirect`}</span>` : ''}</li>`).join('')}</ol></details>` : ''; };
 // one AI answer for a party at a glance: how many promises it judged, the verdicts, where they come from
 function aiPromises(ans, promises) {
   const vs = promises.map(p => p.verdicts[ans.id]).filter(Boolean);
   const n = k => vs.filter(v => v.status === k).length;
   const web = vs.filter(v => isWeb(v.evidence)).length;
-  return `<p class="small">${esc(ans.model)} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.plan ? ' (through Claude Code, on your Claude plan)' : ans.usage?.cost != null ? ` (cost $${ans.usage.cost.toFixed(2)})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.</p>
-   <div class="adds">${ORDER.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>verdicts use web sources</span></div></div>
+  return `<p class="small">${L`${esc(ans.model)} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.plan ? L` (through Claude Code, on your Claude plan)` : ans.usage?.cost != null ? L` (cost $${ans.dec(usage.cost.toFixed(2))})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.`}</p>
+   <div class="adds">${ORDER.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>${L`verdicts use web sources`}</span></div></div>
    ${vbar(vs)}${srcList(ans)}
-   ${ans.warnings.length ? `<details><summary>${ans.warnings.length} import warnings</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
+   ${ans.warnings.length ? `<details><summary>${L`${ans.warnings.length} import warnings`}</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
 }
 // two AI answers for a party: how often they agree, and a table of verdict A against verdict B
 function comparePromises(A, B, promises) {
@@ -1070,61 +1215,61 @@ function comparePromises(A, B, promises) {
   const near = both.filter(p => sa(p) !== sb(p) && STATUS[sa(p)]?.[0] === STATUS[sb(p)]?.[0]).length;
   const rowsK = ORDER.filter(k => both.some(p => sa(p) === k)), colsK = ORDER.filter(k => both.some(p => sb(p) === k));
   const pc = x => both.length ? Math.round(x / both.length * 100) + '%' : '–';
-  return `<p class="small">Two AI answers side by side. When they agree it is not proof; where they differ, choose "Where the AIs disagree" in the verdict filter above the list to read both reasons.</p>
-   <div class="adds"><div><b>${both.length}</b><span>promises judged by both</span></div><div><b>${same} <small>${pc(same)}</small></b><span>same verdict</span></div>
-    <div><b>${near}</b><span>close (e.g. partly kept vs in progress)</span></div><div><b>${both.length - same - near}</b><span>clearly different</span></div></div>
+  return `<p class="small">${L`Two AI answers side by side. When they agree it is not proof; where they differ, choose "Where the AIs disagree" in the verdict filter above the list to read both reasons.`}</p>
+   <div class="adds"><div><b>${both.length}</b><span>${L`promises judged by both`}</span></div><div><b>${same} <small>${pc(same)}</small></b><span>${L`same verdict`}</span></div>
+    <div><b>${near}</b><span>${L`close (e.g. partly kept vs in progress)`}</span></div><div><b>${both.length - same - near}</b><span>${L`clearly different`}</span></div></div>
    <div class="cmp"><div>${AB('a')} <b>${esc(aiName(A))}</b>${vbar(promises.map(p => p.verdicts[A.id]).filter(Boolean))}</div><div>${AB('b')} <b>${esc(aiName(B))}</b>${vbar(promises.map(p => p.verdicts[B.id]).filter(Boolean))}</div></div>
-   ${both.length ? `<h4>Verdict of ${AB('a')} (rows) against ${AB('b')} (columns)</h4><div class="scroll"><table class="cmpt matrix"><thead><tr><th></th>${colsK.map(k => `<th>${stat(STATUS[k])}</th>`).join('')}</tr></thead><tbody>
+   ${both.length ? `<h4>${L`Verdict of ${AB('a')} (rows) against ${AB('b')} (columns)`}</h4><div class="scroll"><table class="cmpt matrix"><thead><tr><th></th>${colsK.map(k => `<th>${stat(STATUS[k])}</th>`).join('')}</tr></thead><tbody>
      ${rowsK.map(r => `<tr><th>${stat(STATUS[r])}</th>${colsK.map(c => { const n = both.filter(p => sa(p) === r && sb(p) === c).length; return `<td class="num${r === c ? ' same' : n ? ' off' : ''}">${n || ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
-     <p class="small">The diagonal is where both gave the same verdict.</p>` : ''}
+     <p class="small">${L`The diagonal is where both gave the same verdict.`}</p>` : ''}
    ${siteDiff(A, B)}`;
 }
-const evid = h => `<div class="evid"><div class="meta"><span>${esc(h.date)}</span><b>${esc(h.speaker)}</b><span>${sw(h.faction)}${esc(h.faction || '')}</span><span data-tip="Similarity of meaning, 0–1 (local model)">${h.score.toFixed(2)}</span>${h.bill ? `<a href="#bills/${encodeURIComponent(h.bill)}">${esc(h.bill)}</a>` : `<span>${esc((h.agenda || '').slice(0, 70))}</span>`}</div><p>“${esc(h.passage)}”</p></div>`;
+const evid = h => `<div class="evid"><div class="meta"><span>${esc(h.date)}</span><b>${esc(h.speaker)}</b><span>${sw(h.faction)}${esc(h.faction || '')}</span><span data-tip="${L`Similarity of meaning, 0–1 (local model)`}">${dec(h.score.toFixed(2))}</span>${h.bill ? `<a href="#bills/${encodeURIComponent(h.bill)}">${esc(h.bill)}</a>` : `<span>${esc((h.agenda || '').slice(0, 70))}</span>`}</div><p>“${esc(h.passage)}”</p></div>`;
 
 // ---------------------------------------------------------------- sessions
 async function sessions() {
   const rows = await api('sessions');
   const ok = rows.filter(r => !r.error), bad = rows.filter(r => r.error);
   const by = t => ok.filter(r => r.term === t);
-  view.innerHTML = `<div class="head"><h1>Downloaded sessions</h1><p>Every sitting the crawler found and what was extracted from it. Edited transcripts are preferred; the unedited live transcript is used until the edited one is published, or where it is pinned (timestamps for audio). The table lists the term chosen at the top.</p></div>
-  <div class="kpis">${[...new Set(ok.map(r => r.term))].sort((a, b) => b - a).map(t => `<div class="kpi"><b>${by(t).length}</b><span>${ord(t)} Saeima sittings · ${num(by(t).reduce((a, r) => a + r.speeches, 0))} deputy speeches · ${num(by(t).reduce((a, r) => a + (r.votes || 0), 0))} vote records</span></div>`).join('')}
-   <div class="kpi"><b>${bad.length}</b><span>failed to download or parse</span></div></div>
-  <h2>${ord(term)} Saeima: ${by(term).length} sittings</h2>
-  <div class="card"><div class="scroll"><table><thead><tr><th>Date</th><th>Kind</th><th>Transcript</th><th class="num">Turns</th><th class="num">Chair</th><th class="num">Deputy speeches</th><th class="num">Words</th><th class="num">Speakers</th><th class="num" data-tip="Vote results read out in the text / per-deputy records from Titania / speeches linked to the vote they argued about">Votes text/records/linked</th><th>Labels</th><th>Audio</th></tr></thead><tbody>
-  ${by(term).map(r => `<tr><td style="white-space:nowrap">${esc(r.date)}</td><td>${esc(r.kind)}</td><td><a href="${esc(r.transcript)}">${esc(r.source)}</a>${JSON.parse(r.alternatives || '[]').length ? ' <span class="small" data-tip="An alternative transcript exists for this day">+alt</span>' : ''}</td>
-    <td class="num">${r.turns}</td><td class="num">${r.chair_turns}</td><td class="num">${r.speeches}</td><td class="num">${num(r.words)}</td><td class="num">${r.speakers}</td><td class="num">${r.text_votes}/${r.votes || 0}/${r.linked || 0}</td><td>${esc(r.labels)}</td><td>${r.audio ? '✓' : ''}</td></tr>`).join('')}
+  view.innerHTML = `<div class="head"><h1>${L`Downloaded sessions`}</h1><p>${L`Every sitting the crawler found and what was extracted from it. Edited transcripts are preferred; the unedited live transcript is used until the edited one is published, or where it is pinned (timestamps for audio). The table lists the term chosen at the top.`}</p></div>
+  <div class="kpis">${[...new Set(ok.map(r => r.term))].sort((a, b) => b - a).map(t => `<div class="kpi"><b>${by(t).length}</b><span>${L`${ord(t)} Saeima sittings · ${num(by(t).reduce((a, r) => a + r.speeches, 0))} deputy speeches · ${num(by(t).reduce((a, r) => a + (r.votes || 0), 0))} vote records`}</span></div>`).join('')}
+   <div class="kpi"><b>${bad.length}</b><span>${L`failed to download or parse`}</span></div></div>
+  <h2>${L`${ord(term)} Saeima: ${by(term).length} sittings`}</h2>
+  <div class="card"><div class="scroll"><table><thead><tr><th>${L`Date`}</th><th>${L`Kind`}</th><th>${L`Transcript`}</th><th class="num">${L`Turns`}</th><th class="num">${L`Chair`}</th><th class="num">${L`Deputy speeches`}</th><th class="num">${L`Words`}</th><th class="num">${L`Speakers`}</th><th class="num" data-tip="${L`Vote results read out in the text / per-deputy records from Titania / speeches linked to the vote they argued about`}">${L`Votes text/records/linked`}</th><th>${L`Labels`}</th><th>${L`Audio`}</th></tr></thead><tbody>
+  ${by(term).map(r => `<tr><td style="white-space:nowrap">${esc(r.date)}</td><td>${esc(tr(r.kind))}</td><td><a href="${esc(r.transcript)}">${esc(tr(r.source))}</a>${JSON.parse(r.alternatives || '[]').length ? ` <span class="small" data-tip="${L`An alternative transcript exists for this day`}">${L`+alt`}</span>` : ''}</td>
+    <td class="num">${r.turns}</td><td class="num">${r.chair_turns}</td><td class="num">${r.speeches}</td><td class="num">${num(r.words)}</td><td class="num">${r.speakers}</td><td class="num">${r.text_votes}/${r.votes || 0}/${r.linked || 0}</td><td>${esc(tr(r.labels))}</td><td>${r.audio ? '✓' : ''}</td></tr>`).join('')}
   </tbody></table></div></div>
-  ${bad.length ? `<div class="card" style="margin-top:16px"><h3>Problems</h3><table><tbody>${bad.map(r => `<tr><td>${esc(r.date || '')}</td><td><a href="${esc(r.transcript)}">${esc(r.title || r.id)}</a></td><td class="small">${esc(r.error)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  ${bad.length ? `<div class="card" style="margin-top:16px"><h3>${L`Problems`}</h3><table><tbody>${bad.map(r => `<tr><td>${esc(r.date || '')}</td><td><a href="${esc(r.transcript)}">${esc(r.title || r.id)}</a></td><td class="small">${esc(trMsg(r.error))}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 
 // ---------------------------------------------------------------- methods
 async function methods() {
   const e = M.label_eval || {};
-  view.innerHTML = `<div class="head"><h1>Methods and caveats</h1><p>How the numbers are made, how far the automatic labels can be trusted, and what is still open.</p></div>
+  view.innerHTML = `<div class="head"><h1>${L`Methods and caveats`}</h1><p>${L`How the numbers are made, how far the automatic labels can be trusted, and what is still open.`}</p></div>
   <div class="grid">
-   <div class="card"><h3>Automatic labels vs hand labels</h3><p class="small">The keyword/phrase rules were scored against ${e.speeches || 0} debate speeches that were labelled by hand (10 December 2026).</p>
+   <div class="card"><h3>${L`Automatic labels vs hand labels`}</h3><p class="small">${L`The keyword/phrase rules were scored against ${e.speeches || 0} debate speeches that were labelled by hand (10 December 2026).`}</p>
     <table><tbody>
-     <tr><td>Topic matches the hand label</td><td class="num">${pct(e.topic_accuracy)}</td></tr>
-     <tr><td>Speech role (debate / rapporteur / procedure)</td><td class="num">${pct(e.role_accuracy)}</td></tr>
-     <tr><td>Position found (explicit call to vote for/against)</td><td class="num">${pct(e.position_coverage)}</td></tr>
-     <tr><td>…and correct when found</td><td class="num">${pct(e.position_accuracy_when_found)}</td></tr>
-     <tr><td>Heat of words: correlation with hand rating</td><td class="num">${e.heat_correlation ?? '–'}</td></tr>
-     <tr><td>Sentiment: correlation with hand rating</td><td class="num">${e.sentiment_correlation ?? '–'}</td></tr>
+     <tr><td>${L`Topic matches the hand label`}</td><td class="num">${pct(e.topic_accuracy)}</td></tr>
+     <tr><td>${L`Speech role (debate / rapporteur / procedure)`}</td><td class="num">${pct(e.role_accuracy)}</td></tr>
+     <tr><td>${L`Position found (explicit call to vote for/against)`}</td><td class="num">${pct(e.position_coverage)}</td></tr>
+     <tr><td>${L`…and correct when found`}</td><td class="num">${pct(e.position_accuracy_when_found)}</td></tr>
+     <tr><td>${L`Heat of words: correlation with hand rating`}</td><td class="num">${e.heat_correlation ?? '–'}</td></tr>
+     <tr><td>${L`Sentiment: correlation with hand rating`}</td><td class="num">${e.sentiment_correlation ?? '–'}</td></tr>
     </tbody></table>
-    <p class="small">A position is the speaker's last call to vote. Calls inside an "if" clause ("ja mēs šo atbalstīsim, tad…") and fallbacks ("ja mēs šo neatbalstīsim, tad aicinu noraidīt visu likumprojektu") are hypotheticals, not the speaker's own side, and are skipped.</p>
-    <p class="small">Most topic disagreements are between two defensible topics: ${(e.topic_confusions || []).slice(0, 4).map(c => `${esc(T(c.hand))} vs ${esc(T(c.rules))} (${c.n})`).join(', ')}. Sentiment from rules is too weak to show, so the app uses heat (sharpness of language) instead. Run <code>python -m saeimaread.analyze --sitting ID</code> with an Anthropic API key to label sittings with Claude.</p></div>
-   <div class="card"><h3>Pipeline</h3><pre>crawl  → sitting pages, transcripts, Titania votes, deputies
+    <p class="small">${L`A position is the speaker's last call to vote. Calls inside an "if" clause ("ja mēs šo atbalstīsim, tad…") and fallbacks ("ja mēs šo neatbalstīsim, tad aicinu noraidīt visu likumprojektu") are hypotheticals, not the speaker's own side, and are skipped.`}</p>
+    <p class="small">${L`Most topic disagreements are between two defensible topics: ${(e.topic_confusions || []).slice(0, 4).map(c => L`${esc(T(c.hand))} vs ${esc(T(c.rules))} (${c.n})`).join(', ')}. Sentiment from rules is too weak to show, so the app uses heat (sharpness of language) instead. Run <code>python -m saeimaread.analyze --sitting ID</code> with an Anthropic API key to label sittings with Claude.`}</p></div>
+   <div class="card"><h3>${L`Pipeline`}</h3><pre>${LANG === 'lv' ? LV_PIPELINE : `crawl  → sitting pages, transcripts, Titania votes, deputies
 context → programmes, agendas, bill pages, memos
 parse  → speaker turns, agenda items, vote results in text
 label  → topic / position / heat, link speech → vote
 audio  → voice intensity (pinned sittings with audio)
 db     → data/saeima.db (SQLite + full-text index)
 embed  → passages for the meaning search
-promises → programme promises matched to speeches</pre>
-    <p class="small">Data: <a href="https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/">saeima.lv sittings</a>, transcripts, <a href="https://titania.saeima.lv/LIVS15/saeimalivs2_dk.nsf/DK?ReadForm&calendar=1">Titania votes</a>, deputy lists and profiles. Built ${esc(when(M.built))}.</p></div>
+promises → programme promises matched to speeches`}</pre>
+    <p class="small">${L`Data: <a href="https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/">saeima.lv sittings</a>, transcripts, <a href="https://titania.saeima.lv/LIVS15/saeimalivs2_dk.nsf/DK?ReadForm&calendar=1">Titania votes</a>, deputy lists and profiles. Built ${esc(when(M.built))}.`}</p></div>
   </div>
-  <div class="card" style="margin-top:16px" id="upd"><h3>Update the data</h3><p class="muted">Loading…</p></div>
-  <div class="card" style="margin-top:16px" id="llmimp"><h3>AI answers</h3><p class="muted">Loading…</p></div>
+  <div class="card" style="margin-top:16px" id="upd"><h3>${L`Update the data`}</h3><p class="muted">${L`Loading…`}</p></div>
+  <div class="card" style="margin-top:16px" id="llmimp"><h3>${L`AI answers`}</h3><p class="muted">${L`Loading…`}</p></div>
   <div class="grid3" style="margin-top:16px">${CAVEATS.map(([h, t]) => `<div class="card"><h3>${esc(h)}</h3><p style="margin:6px 0 0">${t}</p></div>`).join('')}</div>`;
   updateCard();
   llmImports().catch(() => {});  // only fails when the user has moved on
@@ -1132,16 +1277,16 @@ promises → programme promises matched to speeches</pre>
 async function llmImports() {
   const [rows, cl] = await Promise.all([api('enrichments'), api('claude')].map(p => p.catch(e => { if (e instanceof Stale) throw e; return null; })));
   const el = $('#llmimp'); if (!el) return;
-  el.innerHTML = `<h3>AI answers</h3>
-   <p class="small">Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.</p>
-   <div class="row"><span class="small"><b>Ask Claude:</b> ${cl?.configured ? `ready – ${esc(cl.via)}, using ${esc(cl.model)}.` : cl?.engine === 'code' ? 'Claude Code on this computer is not ready: see the Claude settings.' : 'no API key: add one in the Claude settings.'}</span><button class="chip" id="mcfg">⚙ Claude settings</button></div>
-   ${rows?.length ? `<div class="scroll"><table><thead><tr><th>Added</th><th>What</th><th>Model</th><th>How</th><th class="num">Cost</th><th class="num">Warnings</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(when(r.imported))}</td>
-     <td>${r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">promises ${esc(r.party)}, ${ord(r.term)}</a>`}</td><td>${esc(r.model)}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
-     <td class="num">${r.cost != null ? '$' + r.cost.toFixed(2) : '–'}</td><td class="num">${r.warnings}</td>
-     <td><button class="chip" data-del="${esc(r.path)}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small">No AI answers yet.</p>'}`;
+  el.innerHTML = `<h3>${L`AI answers`}</h3>
+   <p class="small">${L`Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.`}</p>
+   <div class="row"><span class="small">${L`<b>Ask Claude:</b> ${cl?.configured ? L`ready – ${esc(trMsg(cl.via))}, using ${esc(cl.model)}.` : cl?.engine === 'code' ? L`Claude Code on this computer is not ready: see the Claude settings.` : L`no API key: add one in the Claude settings.`}`}</span><button class="chip" id="mcfg">${L`⚙ Claude settings`}</button></div>
+   ${rows?.length ? `<div class="scroll"><table><thead><tr><th>${L`Added`}</th><th>${L`What`}</th><th>${L`Model`}</th><th>${L`How`}</th><th class="num">${L`Cost`}</th><th class="num">${L`Warnings`}</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(when(r.imported))}</td>
+     <td>${r.kind === 'archive' ? `<a href="#ask/${encodeURIComponent(r.key)}">${esc(r.question)}</a>` : r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">${L`promises ${esc(r.party)}, ${ord(r.term)}`}</a>`}</td><td>${esc(r.model)}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
+     <td class="num">${r.cost != null ? '$' + dec(r.cost.toFixed(2)) : '–'}</td><td class="num">${r.warnings}</td>
+     <td><button class="chip" data-del="${esc(r.path)}">${L`Delete`}</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="small">${L`No AI answers yet.`}</p>`}`;
   $('#mcfg').onclick = () => claudeSettings(() => llmImports().catch(() => {}));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm('Delete this AI answer? This cannot be undone.')) return;
+    if (!confirm(L`Delete this AI answer? This cannot be undone.`)) return;
     await fetch('/api/enrichments?path=' + encodeURIComponent(b.dataset.del), {method: 'DELETE', headers: {'X-SaeimaRead': '1'}});
     llmImports().catch(() => {});
   });
@@ -1152,48 +1297,49 @@ async function updateCard() {
   const el = $('#upd');
   if (!el) { clearInterval(updTimer); updTimer = null; return; }  // left the Methods tab
   let u;
-  try { u = await api('update'); } catch (err) { el.innerHTML = `<h3>Update the data</h3><p>Status unavailable: ${esc(err.message)}</p>`; return; }
+  try { u = await api('update'); } catch (err) { el.innerHTML = `<h3>${L`Update the data`}</h3><p>${L`Status unavailable: ${esc(trMsg(err.message))}`}</p>`; return; }
   const running = u.state === 'running';
   const status = {
-    idle: `Last built ${esc(when(u.built))}.`,
-    interrupted: `<span class="errtext">The update started ${esc(when(u.started))} did not finish: the app was stopped meanwhile.</span> Start it again; what was already downloaded is kept. Data built ${esc(when(u.built))}.`,
-    running: `Running since ${esc(when(u.started))}. Keep the launcher window open until it ends.`,
-    done: `Finished ${esc(when(u.finished))}. <button class="chip" onclick="location.reload()">Reload to see the new data</button>`,
-    failed: `Failed ${esc(when(u.finished))}: ${esc(u.error || '')}`,
+    idle: L`Last built ${esc(when(u.built))}.`,
+    interrupted: `<span class="errtext">${L`The update started ${esc(when(u.started))} did not finish: the app was stopped meanwhile.`}</span> ${L`Start it again; what was already downloaded is kept. Data built ${esc(when(u.built))}.`}`,
+    running: L`Running since ${esc(when(u.started))}. Keep the launcher window open until it ends.`,
+    done: L`Finished ${esc(when(u.finished))}. <button class="chip" onclick="location.reload()">Reload to see the new data</button>`,
+    failed: L`Failed ${esc(when(u.finished))}: ${esc(trMsg(u.error) || '')}`,
   }[u.state] || esc(u.state);
   const scrolled = el.querySelector('pre');
   const atBottom = !scrolled || scrolled.scrollTop + scrolled.clientHeight >= scrolled.scrollHeight - 8;
-  el.innerHTML = `<h3>Update the data</h3>
-    <p class="small">Fetches new ${ord(15)} Saeima sittings (and edited versions of recent transcripts) from saeima.lv, the agendas, bill pages and explanatory memos from Titania, then re-parses, re-labels, rebuilds the database, adds new speeches to the meaning search and refreshes the promise tracker. Requests are spaced a second apart; a run takes 20–40 minutes (Titania is slow). The very first run after installing also downloads the language model (~220 MB) and embeds the whole archive, about an hour. The app keeps working meanwhile.</p>
-    <p><button class="chip" id="updGo" ${running || !u.writable ? 'disabled' : ''}>${running ? 'Updating…' : 'Fetch the newest sittings'}</button>
+  el.innerHTML = `<h3>${L`Update the data`}</h3>
+    <p class="small">${L`Fetches new ${ord(15)} Saeima sittings (and edited versions of recent transcripts) from saeima.lv, the agendas, bill pages and explanatory memos from Titania, then re-parses, re-labels, rebuilds the database, adds new speeches to the meaning search and refreshes the promise tracker. Requests are spaced a second apart; a run takes 20–40 minutes (Titania is slow). The very first run after installing also downloads the language model (~220 MB) and embeds the whole archive, about an hour. The app keeps working meanwhile.`}</p>
+    <p><button class="chip" id="updGo" ${running || !u.writable ? 'disabled' : ''}>${running ? L`Updating…` : L`Fetch the newest sittings`}</button>
        <span class="small" role="status">${status}</span></p>
-    ${u.writable ? '' : '<p class="small">The data folder is read-only for this server, so updates are off. Mount <code>./data</code> without <code>:ro</code>, or run <code>launch.cmd --update</code>.</p>'}
+    ${u.writable ? '' : `<p class="small">${L`The data folder is read-only for this server, so updates are off. Mount <code>./data</code> without <code>:ro</code>, or run <code>launch.cmd --update</code>.`}</p>`}
     ${u.log.length ? `<pre class="log" style="max-height:260px;overflow:auto">${esc(u.log.join('\n'))}</pre>` : ''}`;
   const pre = el.querySelector('pre');
   if (pre && atBottom) pre.scrollTop = pre.scrollHeight;
   $('#updGo').onclick = async () => {
     $('#updGo').disabled = true;
     const r = await fetch('/api/update?terms=15', {method: 'POST', headers: {'X-SaeimaRead': '1'}});
-    if (!r.ok) { const d = await r.json().catch(() => ({})); alert('Could not start the update: ' + (d.detail || r.status)); }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(`${L`Could not start the update:`} ` + (d.detail || r.status)); }
     updateCard();
   };
   if (running && !updTimer) updTimer = setInterval(updateCard, 2000);
   if (!running && updTimer) { clearInterval(updTimer); updTimer = null; }
 }
 const CAVEATS = [
-  ['Who is "new"', 'A 15th-Saeima deputy is new when their Saeima profile lists no other term ("Darbība citos sasaukumos"). Substitute deputies who joined after 3 November 2026 count as new too.'],
-  ['Party on the day', 'Each speech carries the faction printed next to the speaker in the transcript, or in the day\'s vote records. Deputy lists only show today\'s faction.'],
-  ['Chair and procedure', 'The chair\'s turns, deadline settings and announcements are left out of every topic, position and heat figure.'],
-  ['Edited vs unedited', 'The Saeima corrects transcripts for a few days. The newest sittings may still use the unedited text; rerun the crawler to pick up edited versions.'],
-  ['Votes', '“Votes cast” counts real votes only; attendance checks are left out. Per-deputy votes are loaded for the 15th Saeima only (a whole term is ~10 000 pages; <code>crawl --votes-14</code> adds them). Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.'],
-  ['Seat map', 'Seats come from the Saeima\'s own seating chart for the current chamber; older terms have no published seating, so their members are drawn in the same shape grouped by party, not where they sat.'],
-  ['Terms covered', 'Transcripts of the 12th–15th Saeima (2014–) are loaded from saeima.lv. Earlier terms exist as transcripts too and can be added with <code>crawl --terms 11 10 …</code>.'],
-  ['Ages', 'Birth years of 15th-Saeima deputies come from the Central Election Commission\'s 2026 candidate data (self-declared). For people who served only earlier, Wikidata is used, marked as such; some have none (about half of those who sat only in the 14th Saeima). Ages are "this year minus birth year", so may be one too high.'],
-  ['Words per year in the Saeima', 'Debate words in the 12th–15th Saeima divided by the time the person served in those terms (exact dates from the Saeima profile; own latest term from mandate date or term start). Years in the Saeima counts all terms since 1993. Members of a few weeks extrapolate wildly; ranks only include people with six months or more.'],
-  ['Bills', 'Speeches are linked to bill numbers by matching the title the chair reads out to the sitting\'s Titania agenda. Several bills often share a title; they are told apart by the number, if the chair read it, then by the vote result, the reading and who submitted the bill. Tested on 1,270 speeches where the number was read but hidden from the method, this found the right bill for 96%. When a bill is debated together with a committee\'s alternative to it, the speeches are listed under the alternative. The explanatory memo is taken from the bill\'s first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported.'],
-  ['Promise tracker', 'Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party\'s own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.'],
-  ['Search by meaning', 'Every debate speech is cut into ~60-word passages and embedded with <i>paraphrase-multilingual-MiniLM-L12-v2</i> (Apache-2.0), run on this computer with ONNX. It knows Latvian less well than English and misses rare terms; use word search for names and exact phrases.'],
-  ['AI context', 'Imported LLM answers are checked for format, known speech ids and bill numbers, quotes that appear word for word, and a source for every judged claim. They are not checked for truth: open the sources. Exports put the official memo first and ask the model to cite everything and use the same standard for every party. When several AIs answered, compare them: agreement is no proof, but disagreement shows where to look closer.'],
-  ['Audio', 'Voice intensity exists only for sittings pinned with audio (10 December). It is approximate: no per-speech timestamps.'],
+  [L`Who is "new"`, L`A 15th-Saeima deputy is new when their Saeima profile lists no other term ("Darbība citos sasaukumos"). Substitute deputies who joined after 3 November 2026 count as new too.`],
+  [L`Party on the day`, L`Each speech carries the faction printed next to the speaker in the transcript, or in the day's vote records. Deputy lists only show today's faction.`],
+  [L`Chair and procedure`, L`The chair's turns, deadline settings and announcements are left out of every topic, position and heat figure.`],
+  [L`Edited vs unedited`, L`The Saeima corrects transcripts for a few days. The newest sittings may still use the unedited text; rerun the crawler to pick up edited versions.`],
+  [L`Votes`, L`Every roll-call vote is a page in Titania listing each deputy. “Votes cast” counts real votes only; attendance checks are left out. The 15th Saeima's votes come with every update; those of the 12th–14th are a long download of their own (<code>python -m saeimaread.votes</code>, about 25,000 pages, one a second) and join at the next rebuild. A party's line is what most of its deputies who voted chose; a tie is no line. Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.`],
+  [L`Ask the archive`, L`Claude first turns the question into search terms; the search itself runs on this computer, over the speeches of all terms loaded here. Claude then answers only from the passages found, without the web. Every quote is compared with the speech word for word, and a statement without a matching quote is deleted. What the search did not find, the answer cannot know: treat it as a guide to the speeches, not as a complete record.`],
+  [L`Seat map`, L`Seats come from the Saeima's own seating chart for the current chamber; older terms have no published seating, so their members are drawn in the same shape grouped by party, not where they sat.`],
+  [L`Terms covered`, L`Transcripts of the 12th–15th Saeima (2014–) are loaded from saeima.lv. Earlier terms exist as transcripts too and can be added with <code>crawl --terms 11 10 …</code>.`],
+  [L`Ages`, L`Birth years of 15th-Saeima deputies come from the Central Election Commission's 2026 candidate data (self-declared). For people who served only earlier, Wikidata is used, marked as such; some have none (about half of those who sat only in the 14th Saeima). Ages are "this year minus birth year", so may be one too high.`],
+  [L`Words per year in the Saeima`, L`Debate words in the 12th–15th Saeima divided by the time the person served in those terms (exact dates from the Saeima profile; own latest term from mandate date or term start). Years in the Saeima counts all terms since 1993. Members of a few weeks extrapolate wildly; ranks only include people with six months or more.`],
+  [L`Bills`, L`Speeches are linked to bill numbers by matching the title the chair reads out to the sitting's Titania agenda. Several bills often share a title; they are told apart by the number, if the chair read it, then by the vote result, the reading and who submitted the bill. Tested on 1,270 speeches where the number was read but hidden from the method, this found the right bill for 96%. When a bill is debated together with a committee's alternative to it, the speeches are listed under the alternative. The explanatory memo is taken from the bill's first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported.`],
+  [L`Promise tracker`, L`Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party's own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.`],
+  [L`Search by meaning`, L`Every debate speech is cut into ~60-word passages and embedded with <i>paraphrase-multilingual-MiniLM-L12-v2</i> (Apache-2.0), run on this computer with ONNX. It knows Latvian less well than English and misses rare terms; use word search for names and exact phrases.`],
+  [L`AI context`, L`Imported LLM answers are checked for format, known speech ids and bill numbers, quotes that appear word for word, and a source for every judged claim. They are not checked for truth: open the sources. Exports put the official memo first and ask the model to cite everything and use the same standard for every party. When several AIs answered, compare them: agreement is no proof, but disagreement shows where to look closer.`],
+  [L`Audio`, L`Voice intensity exists only for sittings pinned with audio (10 December). It is approximate: no per-speech timestamps.`],
 ];
 }

@@ -37,7 +37,7 @@ select:focus,input:focus{outline:none;border-color:var(--carmine);box-shadow:0 0
 input[type=search]{border-radius:var(--r-full);min-height:44px;padding:0 20px;border-color:transparent;box-shadow:var(--e1-shadow)}
 input[type=search]:hover,input[type=search]:focus{box-shadow:var(--e2-shadow);border-color:transparent}
 .tabs{display:flex;gap:0;overflow-x:auto;padding-bottom:0;scrollbar-width:none}
-.tabs a{flex:none;position:relative;color:var(--oncm);text-decoration:none;padding:12px 16px 14px;white-space:nowrap;font-weight:500;font-size:14px;letter-spacing:.01em;border-radius:var(--r-s) var(--r-s) 0 0;transition:background .15s,color .15s}
+.tabs a{flex:none;position:relative;color:var(--oncm);text-decoration:none;padding:12px 12px 14px;white-space:nowrap;font-weight:500;font-size:14px;letter-spacing:.01em;border-radius:var(--r-s) var(--r-s) 0 0;transition:background .15s,color .15s}
 .tabs a:hover{background:rgba(255,255,255,.08);color:#fff}
 .tabs a[aria-current=page]{color:#fff}
 .tabs a[aria-current=page]::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:#fff}
@@ -71,7 +71,7 @@ td{padding:10px;border-bottom:1px solid var(--line);font-size:14px;vertical-alig
 tbody tr:last-child td{border-bottom:0}
 tr.click{cursor:pointer}tr.click:hover{background:var(--state)}
 .num{text-align:right;font-variant-numeric:tabular-nums}
-.heat td.c{text-align:center;font-size:12px;font-variant-numeric:tabular-nums;border:2px solid var(--card);border-radius:4px;padding:6px 2px}
+.heat td.c{vertical-align:middle;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;border:2px solid var(--card);border-radius:4px;padding:6px 2px}
 .badge{display:inline-block;font-size:11px;font-weight:500;letter-spacing:.02em;border-radius:var(--r-full);padding:2px 8px;background:light-dark(#fff3d6,#3a2c08);color:light-dark(#7a5300,#fbb315);white-space:nowrap}
 .badge.ret{background:var(--plane);color:var(--mute)}
 .badge.src{background:var(--plane);color:var(--mute);font-weight:500}
@@ -257,3 +257,28 @@ tr.click:hover{background:color-mix(in oklab,var(--card),var(--carmine) 8%)}
  .stack td:nth-child(2){order:-1;flex:0 0 100%;font-size:15px;color:var(--ink)}
 }
 .moved{border-left:3px solid var(--warn);padding:8px 12px;background:light-dark(#fff4e0,#3a2c12);border-radius:0 8px 8px 0}
+
+/* language button */
+.tools{display:flex;align-items:center;gap:12px}
+.lang{font:500 14px var(--font);min-height:36px;padding:0 14px;border:0;border-radius:var(--r-full);background:rgba(255,255,255,.14);color:#fff;cursor:pointer}
+.lang:hover{background:rgba(255,255,255,.24)}
+.lang:focus-visible{outline-color:#fff}
+/* ask the archive */
+.askbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;max-width:900px}
+.askbox textarea{flex:1 1 320px;font:16px/1.45 var(--font);padding:12px 18px;border-radius:24px;border:1px solid transparent;background:var(--card);color:var(--ink);box-shadow:var(--e1-shadow);resize:vertical}
+.askbox textarea:focus{outline:none;box-shadow:var(--e2-shadow);border-color:var(--carmine)}
+.head p#ajob{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.head p#ajob:empty{display:none}
+.head p#ajob.errtext{color:var(--bad)}
+.answer{max-width:900px}.answer>h2{margin:0 0 8px}
+.answer .short{font-size:17px;line-height:1.55}
+.points{padding-left:22px}.points>li{margin:18px 0}.points>li>p{margin:0 0 6px;font-weight:500}
+.aq{margin:8px 0;padding:4px 0 4px 14px;border-left:3px solid light-dark(#d9d2ff,#3a3166)}
+.aq p{margin:0 0 4px}.aq .meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--mute);align-items:center}
+.asked{padding-left:18px;margin:8px 0}.asked li{margin:6px 0}
+/* who voted how */
+dialog.dlg.wide{width:min(1000px,94vw);max-height:86vh;overflow:auto}
+table.who td{min-width:120px}table.who a{text-decoration:none}table.who a:hover{text-decoration:underline}
+table.who a.rebel{text-decoration:underline;text-decoration-thickness:2px;text-decoration-color:var(--warn);font-weight:600;color:var(--ink)}
+td button.link{text-align:left;text-decoration:none}tr.click:hover button.link{text-decoration:underline}
+@media(max-width:700px){.tools{gap:8px}.term select{max-width:150px}.lang{padding:0 12px}.askbox textarea{flex-basis:100%}}
+button[data-ex]{text-align:left}

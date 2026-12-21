@@ -2,9 +2,8 @@
 
   15th Saeima: every sitting page -> edited transcript(s) or the unedited live
                transcript, Titania agenda with per-deputy votes.
-  14th Saeima: every edited transcript in the term's transcript list (text only;
-               per-deputy votes for a whole term are ~10 000 requests, so off by
-               default: --votes-14).
+  12th-14th:   every edited transcript in the term's transcript list (text only;
+               the per-deputy votes are a long download of their own: see votes.py).
   Deputies:    term lists for 15 and 14, plus each 15th-Saeima deputy's profile
                (it lists the other terms they served in -> new vs returning).
 
@@ -282,7 +281,6 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--terms", nargs="+", type=int, default=[15, 14])
     ap.add_argument("--limit", type=int, default=None, help="max sittings per term (testing)")
-    ap.add_argument("--votes-14", action="store_true", help="also fetch 14th-Saeima per-deputy votes (slow)")
     ap.add_argument("--audio", action="store_true", help="download audio for sittings marked audio:true in sittings.json")
     args = ap.parse_args(argv)
 
@@ -313,7 +311,7 @@ def main(argv: list[str] | None = None) -> None:
         s["id"] = f"{s['term']}-{s['date']}-{s['kind'][:3]}"
         if s["source"] == "unedited":
             s["id"] += "-u"
-        if s["term"] == 15 or args.votes_14:
+        if s["term"] == 15:
             try:
                 fetch_votes(s)
             except Exception as e:

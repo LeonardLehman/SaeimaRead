@@ -25,6 +25,7 @@ VERDICTS = {"supported", "disputed", "false", "unverifiable"}
 STATUSES = {"kept", "partly_kept", "in_progress", "not_kept", "broken", "no_action", "unclear"}
 SOURCE_TYPES = {"official", "media", "other"}
 
+LANG = {"en": "English", "lv": "Latvian"}  # the language of the answer: that of the interface
 SOURCE_RULES = """\
 ## Rules for sources (read before you search)
 1. The OFFICIAL CONTEXT section below is the primary source: the Saeima's own records{memo}. Summarise
@@ -39,7 +40,7 @@ SOURCE_RULES = """\
    publisher and date. Never invent or guess a URL: if you cannot find a source, say "unverifiable".
 5. A speech is cited as "SPEECH:<id>" using the ids below. Quotes must be copied exactly from the speech text.
 6. Use neutral language and the same standard for every party and person. Separate facts from claims.
-7. Write in English. Keep Latvian names, party names and law titles as they are.
+7. Write in {lang}. Keep Latvian names, party names and law titles as they are.
 8. Put citations only in the "sources" lists of the JSON, never inside the text: no [1], no links, no URLs in
    any "text", "event", "claim" or "explanation". Give each source's final address (the page itself), not a
    redirect from a search tool such as vertexaisearch.cloud.google.com or google.com/url.
@@ -92,15 +93,17 @@ BILL_TEMPLATE = {
 }
 
 
-def export_bill(term: int, bill: str, db: Path, context: dict | None, max_words: int = 60000) -> str:
+def export_bill(term: int, bill: str, db: Path, context: dict | None, max_words: int = 60000,
+                lang: str = "en") -> str:
     con = _con(db)
     b = con.execute("SELECT * FROM bills WHERE term=? AND bill=?", (term, bill)).fetchone()
     if not b:
         raise KeyError(f"{bill} is not in the database")
     sp = con.execute("""SELECT id, date, speaker, faction, role, position, words, text, vote_cast FROM speeches
                         WHERE term=? AND bill=? AND kind='member' ORDER BY date, seq""", (term, bill)).fetchall()
-    votes = con.execute("""SELECT DISTINCT v.time, v.motive, v.par, v.pret, v.atturas FROM votes v JOIN speeches s ON s.vote_id=v.id
-                           WHERE s.term=? AND s.bill=? ORDER BY v.time""", (term, bill)).fetchall()
+    votes = con.execute("""SELECT v.time, v.motive, v.par, v.pret, v.atturas FROM votes v
+                           WHERE v.id IN (SELECT vote_id FROM speeches WHERE term=? AND bill=?) OR (v.term=? AND v.doc_nr=?)
+                           ORDER BY v.time""", (term, bill, term, bill)).fetchall()
     con.close()
     template = {**BILL_TEMPLATE, "term": term, "bill": bill}
     memo = (context or {}).get("memo") or {}
@@ -111,7 +114,7 @@ def export_bill(term: int, bill: str, db: Path, context: dict | None, max_words:
            "context and the speeches below, plus web search where the rules allow, explain what this bill does, the",
            "main arguments for and against and who made them, each deputy's stance, whether checkable factual claims",
            "hold up, and what became of the bill. Then return ONE JSON object in the format at the end, and nothing else.", "",
-           SOURCE_RULES.format(memo=", above all the explanatory memo (anotācija) written by whoever proposed the bill"
+           SOURCE_RULES.format(lang=LANG.get(lang, "English"), memo=", above all the explanatory memo (anotācija) written by whoever proposed the bill"
                                if memo.get("kind") == "memo" else ""),
            *([f"Note: {', '.join(twins[:8])} {'have' if len(twins) > 1 else 'has'} the same title as {bill}. Keep them apart, above all in web",
               "sources that give only the title; if a speech below is about one of those instead, say so and mark its stance unclear.", ""]
@@ -172,7 +175,7 @@ unclear = the promise is too vague to judge. Remember that a party in opposition
 say in the explanation whether it was in government, and judge what it did (proposals, votes, speeches)."""
 
 
-def export_promises(term: int, party: str, promises: list[dict], db: Path) -> str:
+def export_promises(term: int, party: str, promises: list[dict], db: Path, lang: str = "en") -> str:
     mine = [p for p in promises if p["term"] == term and p["code"] == party]
     if not mine:
         raise KeyError(f"no promises for {party} in the {term}th Saeima")
@@ -187,7 +190,7 @@ def export_promises(term: int, party: str, promises: list[dict], db: Path) -> st
            "Most promises are kept or broken by the government and the ministries, not in debates: search the web for",
            "laws adopted (likumi.lv), cabinet decisions (mk.gov.lv, tapportals.mk.gov.lv) and reliable reporting.",
            "Then return ONE JSON object in the format at the end, and nothing else.", "",
-           SOURCE_RULES.format(memo=""), STATUS_HELP, "", "## PROMISES"]
+           SOURCE_RULES.format(lang=LANG.get(lang, "English"), memo=""), STATUS_HELP, "", "## PROMISES"]
     for p in mine:
         out += [f"### {p['id']} · topic: {p['topic']}", p["text"]]
         for h in p.get("own", [])[:4]:
@@ -489,7 +492,7 @@ def listing() -> list[dict]:
         if not d:
             continue
         out.append({"path": d["_id"], "kind": d.get("kind"), "key": d.get("_key"), "term": d.get("term"),
-                    "bill": d.get("bill"), "party": d.get("party"), "model": d.get("model"), "imported": d.get("_imported"),
+                    "bill": d.get("bill"), "party": d.get("party"), "question": d.get("question"), "lang": d.get("lang"), "model": d.get("model"), "imported": d.get("_imported"),
                     "file": d.get("_file"), "source": d["_source"], "cost": (d.get("_usage") or {}).get("cost"),
                     "warnings": len(d.get("_warnings") or [])})
     return out

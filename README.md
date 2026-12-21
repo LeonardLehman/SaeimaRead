@@ -1,8 +1,8 @@
 # SaeimaRead
 
 A web app showing what the Latvian parliament (Saeima) discusses, member by member:
-the newly elected 15th Saeima in full (speeches and per-deputy votes), and the 12th–14th
-Saeima (2014–2026) for comparison. Video is not used.
+the newly elected 15th Saeima, and the 12th–14th Saeima (2014–2026) for comparison: speeches and
+per-deputy votes. Video is not used. The interface is in Latvian and English (button at the top right).
 
 ## Launch
 
@@ -46,6 +46,8 @@ of their own; add names with the `SAEIMA_HOSTS` variable (comma-separated) if yo
 | Members | newly elected first; sortable; names match without diacritics; per member: age, years in the Saeima, words per year in the Saeima, topics, activity, positions, votes cast, loyalty to party, closest voters in other parties, distinctive words, earlier terms, every speech with its key quote highlighted |
 | Seat map | the real seating plan (saeima.lv seat chart) with each seat labelled "A. Surname"; find a seat by name; colour by party, new vs returning, words, words per year, age, years in the Saeima, heat, loyalty |
 | Bills | every debated bill and draft decision with its Titania number; per bill: stages and results, the explanatory memo (anotācija), who argued what, how each party voted, every speech, and AI context imported from an LLM |
+| Votes | which parties vote together (whole term or by year), how united each party is, who breaks the party line, the votes that split parties most; click a vote for every deputy's choice |
+| Ask the archive | a question in your own words, answered by Claude only from the speeches found, with a word-for-word quote and a link for every statement |
 | Promises | each party's election programme (2018, 2022, 2026) cut into promises; the closest passages from the party's own deputies and from others, found by meaning; related bills and the party's vote; AI verdicts (kept, broken…) with sources once imported |
 | Search speeches | **Words**: full-text search across all terms; **Meaning**: passages close in meaning, found by a local language model; term/party/topic filters; key quotes highlighted |
 | Sessions | every downloaded sitting: transcript type, counts, votes linked, label source, failures |
@@ -98,6 +100,27 @@ vote), the summaries and outcomes, and which web sites each used; under each spe
 both sets of fact-checks. For promises, how often the verdicts agree, a table of verdict A against
 verdict B, and a filter for the promises where they disagree, with both reasons.
 
+## Ask the archive
+
+Claude turns the question into search terms, the app searches the speeches on this computer (by meaning and by
+word), and Claude answers from the passages found, without the web. The app then compares every quote with the
+speech and deletes statements whose quote is not there word for word. The search can miss speeches.
+
+## Votes of the 12th–14th Saeima
+
+```
+python -m saeimaread.votes            # about 25,000 Titania pages, one a second: ~7 hours, once
+python -m saeimaread.votes --status   # how many are in
+```
+
+It can be stopped and started again; what is there is kept. The votes join the app at the next update
+(**Methods → Update the data**).
+
+## Languages
+
+Texts stand in `app/static/app.js` as ``L`English text` ``; `lv.js` holds the Latvian ones, and a test checks that
+none is missing. Speeches, titles and stored AI answers stay in the language they were written in.
+
 ## Meaning search and the promise tracker
 
 Every debate speech is cut into ~60-word passages and embedded with
@@ -121,6 +144,7 @@ python -m venv .venv
 |---|---|
 | `crawl` | 15th Saeima sitting pages (edited or unedited transcript, Titania agenda + per-deputy votes); 12th–14th Saeima transcript lists; deputy lists and profiles (terms served with dates → new/returning, years in the Saeima); seating chart; birth years (CVK 2026 candidate data, Wikidata for earlier members) |
 | `context` | CVK election programmes (2018, 2022, 2026); every sitting's Titania agenda (bill numbers; `bills.py` uses them to tell bills with the same title apart); the 15th Saeima's bill pages and explanatory memos (older terms: fetched when a bill is opened) |
+| `votes` | the individual votes of the 12th–14th Saeima (run by hand, resumable) |
 | `parse` | speaker turns from both transcript formats, chair separated, agenda items, vote results in the text, faction on the day |
 | `label` | topic / role / position / heat / key quote by keyword and phrase rules, or hand/Claude labels where present; links each speech to the vote it argued about |
 | `analyze` | optional: label a sitting with Claude (`--sitting ID`, needs `ant auth login` or `ANTHROPIC_API_KEY`) |
@@ -128,6 +152,7 @@ python -m venv .venv
 | `db` | `data/saeima.db`: SQLite with an FTS5 index, word counts for trends, voting statistics, bills and the speeches about each |
 | `embed` | passage vectors for the meaning search (`data/embeddings/`), incremental |
 | `promises` | promises from the programmes, with debate evidence and related bills (`data/index/promises.json`) |
+| `archive` | Ask the archive: search plan, search, checks on the answer |
 | `llm` | the export files and the import checks for the LLM round trip |
 
 `sittings.json` pins per-sitting settings. 10 December 2026 stays on the unedited transcript
@@ -147,7 +172,7 @@ itself, so pages make no requests to Google.
 ## Caveats
 
 See the Methods tab. In short: the automatic labels are approximate (accuracy shown in the
-app); per-deputy votes are loaded for the 15th Saeima only; the seating plan exists only for
+app); per-deputy votes of the 12th–14th Saeima are there only as far as they were downloaded; the seating plan exists only for
 the current chamber; birth years before 2026 come from Wikidata and are missing for some
 former deputies; two different people with exactly the same name would be merged; the CVK archive has
 no programmes for 2014, so the promise tracker starts with the 13th Saeima; meaning search is weaker on

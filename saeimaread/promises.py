@@ -100,11 +100,12 @@ def evidence(promises: list[dict], db=ROOT / "data" / "saeima.db") -> None:
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     meta = {r[0]: r[1:] for r in con.execute(
         "SELECT id, term, faction, speaker, date, bill, agenda, text FROM speeches WHERE kind='member' AND role!='procedural'")}
-    # the party's majority vote on each bill's last recorded vote (15th Saeima only)
+    # the party's vote on each bill: its majority position in most of the votes linked to the debate
     party_vote: dict[tuple, str] = {}
-    for bill, faction, vote, n in con.execute("""
-            SELECT s.bill, c.faction, c.vote, COUNT(*) FROM vote_casts c JOIN speeches s ON s.vote_id=c.vote_id
-            WHERE s.bill IS NOT NULL AND c.vote IN ('Par','Pret','Atturas') GROUP BY s.bill, c.faction, c.vote ORDER BY 4"""):
+    for bill, faction, vote, _ in con.execute("""
+            SELECT s.bill, p.faction, p.majority, COUNT(*) FROM (SELECT DISTINCT bill, vote_id FROM speeches WHERE bill IS NOT NULL) s
+            JOIN votes v ON v.id=s.vote_id JOIN party_votes p ON p.nr=v.nr
+            WHERE p.majority IS NOT NULL GROUP BY s.bill, p.faction, p.majority ORDER BY 4"""):
         party_vote[(bill, faction)] = vote  # ascending count, so the majority is written last
     bill_titles = {(r[0], r[1]): r[2] for r in con.execute("SELECT term, bill, title FROM bills")}
     con.close()

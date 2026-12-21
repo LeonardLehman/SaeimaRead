@@ -336,12 +336,16 @@ class AskClaude(unittest.TestCase):
         from saeimaread import ask, llm
         with tempfile.TemporaryDirectory() as d, mock.patch.object(llm, "STORE", Path(d)), \
                 mock.patch.object(ask, "_client", return_value=self.fake_client(replies)):
-            job = {"kind": "bill", "key": key, "started": 0, "searches": 0, "chars": 0, "phase": "", "_cancel": cancel}
+            job = {"kind": "bill", "key": key, "engine": "api", "cost": None, "started": 0, "searches": 0, "chars": 0, "phase": "", "_cancel": cancel}
 
             def check(data):
                 data["_key"] = f"{data['term']}-{data['bill'].replace('/', '_')}"
                 return data, []
-            ask._run(job, "export", check)
+
+            def work(j):
+                texts, model_id, usage = ask._call(j, "export")
+                ask._finish(j, texts, check, model_id, usage)
+            ask._work(job, work)
             stored = [json.loads(f.read_text(encoding="utf-8")) for f in Path(d).glob("*/*/*.json")]
         return job, stored
 
@@ -525,6 +529,134 @@ class DataFixes(unittest.TestCase):
         from saeimaread import db
         self.assertEqual(db.person_key("Regīna Ločmele-Luņova"), db.person_key("Regīna Ločmele"))
         self.assertNotEqual(db.person_key("Janīna Kursīte-Pakule"), db.person_key("Janīna Kursīte"))
+
+
+class Votes(unittest.TestCase):
+    def db_with(self, *votes):
+        """votes: (kind of vote, {deputy: (faction, choice)})"""
+        import sqlite3
+
+        from saeimaread import db
+        con = sqlite3.connect(":memory:")
+        con.executescript(db.SCHEMA)
+        for nr, casts in enumerate(votes, 1):
+            con.execute("INSERT INTO votes VALUES(?,?,?,14,?,?,?,0,0,0,0)", (nr, str(nr), "s", "2023-01-01T10:00:00", "m", None))
+            con.executemany("INSERT INTO vote_casts VALUES(?,?,?,?)", [(nr, p, f, v) for p, (f, v) in casts.items()])
+        db.voting(con)
+        return con
+
+    def test_majority_rebels_and_agreement(self):
+        con = self.db_with(
+            {"a": ("JV", "Par"), "b": ("JV", "Par"), "c": ("JV", "Pret"), "d": ("NA", "Pret"), "e": ("NA", "Nebalsoja")},
+            {"a": ("JV", "Par"), "b": ("JV", "Pret"), "c": ("JV", "Nebalsoja"), "d": ("NA", "Par"), "e": ("NA", "Par")})
+        self.assertEqual(con.execute("SELECT person, nr, vote, party_vote FROM rebels").fetchall(), [("c", 1, "Pret", "Par")])
+        self.assertEqual(con.execute("SELECT majority FROM party_votes WHERE nr=2 AND faction='JV'").fetchone(), (None,))  # a tie is no line
+        self.assertEqual(con.execute("SELECT n, same FROM agreement WHERE a='a' AND b='d'").fetchone(), (2, 1))
+        self.assertEqual(con.execute("SELECT votes, \"cast\" FROM voting_stats WHERE person='e'").fetchone(), (2, 1))
+
+    def test_attendance_checks_are_no_votes(self):
+        con = self.db_with({"a": ("JV", "Reģistrējies"), "b": ("JV", "Nereģistrējies")})
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM party_votes").fetchone(), (0,))
+
+    def test_bill_number_in_the_title(self):
+        from saeimaread.db import bill_in
+        self.assertEqual(bill_in("Par priekšlikumu Nr.4. Grozījumi Saeimas kārtības rullī (1588/Lp14), 2.lasījums"), "1588/Lp14")
+        self.assertIsNone(bill_in("Par A (1/Lp14) un B (2/Lp14)"))
+        self.assertIsNone(bill_in("Deputātu klātbūtnes reģistrācija"))
+
+
+class Archive(unittest.TestCase):
+    PLAN = {"phrases": ["x"], "words": [], "people_names": [], "parties": [], "from": None, "to": None, "unknown_people": []}
+
+    def check(self, answer):
+        import sqlite3
+        import tempfile
+
+        from saeimaread import archive
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.db"
+            con = sqlite3.connect(path)
+            con.execute("CREATE TABLE speeches(id TEXT, text TEXT)")
+            con.execute("INSERT INTO speeches VALUES('s1', 'Kolēģi! Latvijai ir vajadzīga nacionālā aviokompānija. Paldies.')")
+            con.commit()
+            con.close()
+            return archive.check({"kind": "archive", **answer}, "Kas?", "lv", self.PLAN, [{"id": "s1", "passage": "Latvijai"}], path)
+
+    def test_statement_without_a_real_quote_is_deleted(self):
+        good = {"text": "Vajag.", "quotes": [{"speech": "s1", "quote": "Latvijai ir vajadzīga nacionālā aviokompānija"}]}
+        data, warnings = self.check({"answered": "yes", "short": "Jā.", "points": [
+            good, {"text": "Nevajag.", "quotes": [{"speech": "s1", "quote": "Latvijai nav vajadzīga aviokompānija"}]},
+            {"text": "Cits.", "quotes": [{"speech": "s9", "quote": "Latvijai ir vajadzīga nacionālā aviokompānija"}]}]})
+        self.assertEqual([p["text"] for p in data["points"]], ["Vajag."])
+        self.assertEqual(sum(w.startswith("dropped") for w in warnings), 2)
+        self.assertTrue(data["read"][0]["used"])
+
+    def test_answer_with_no_real_quote_is_refused(self):
+        from saeimaread.llm import ImportError_
+        with self.assertRaises(ImportError_):
+            self.check({"answered": "yes", "points": [{"text": "Nevajag.", "quotes": [{"speech": "s1", "quote": "tā nav teikts nekur"}]}]})
+
+    def test_question_key_keeps_the_languages_apart(self):
+        from saeimaread.archive import key_of
+        self.assertEqual(key_of("Kas ir airBaltic?", "lv"), key_of("kas ir airbaltic", "lv"))
+        self.assertNotEqual(key_of("Kas ir airBaltic?", "lv"), key_of("Kas ir airBaltic?", "en"))
+
+
+class Latvian(unittest.TestCase):
+    STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
+
+    def texts(self, src):
+        """The keys of every L`…` in app.js, as i18n.js builds them."""
+        import re
+        keys = []
+
+        def template(i):  # i: just after the opening backtick
+            out, n = "", 0
+            while src[i] != "`":
+                if src.startswith("${", i):
+                    out, i, n = out + "{%d}" % n, code(i + 2), n + 1
+                else:
+                    step = 2 if src[i] == "\\" else 1
+                    out, i = out + src[i:i + step], i + step
+            return out, i + 1
+
+        def code(i):  # to just after the } that ends a template's value
+            depth = 0
+            while True:
+                c = src[i]
+                if c == "`":
+                    tagged = re.search(r"(?<![\w.$])L$", src[max(0, i - 3):i])
+                    text, i = template(i + 1)
+                    if tagged:
+                        keys.append(re.sub(r"\s+", " ", text))
+                    continue
+                if c in "'\"":
+                    i += 1
+                    while src[i] != c:
+                        i += 2 if src[i] == "\\" else 1
+                elif c == "{":
+                    depth += 1
+                elif c == "}":
+                    if not depth:
+                        return i + 1
+                    depth -= 1
+                i += 1
+
+        for m in re.finditer(r"(?<![\w.$])L`", src):
+            text, _ = template(m.end())
+            keys.append(re.sub(r"\s+", " ", text))
+        return set(keys)
+
+    def test_every_text_has_a_latvian_version(self):
+        import json
+        import re
+        lv = {json.loads(a): json.loads(b) for a, b in re.findall(
+            r'^ ("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*"),$', (self.STATIC / "lv.js").read_text(encoding="utf-8"), re.M)}
+        keys = self.texts((self.STATIC / "app.js").read_text(encoding="utf-8"))
+        self.assertGreater(len(keys), 500)
+        self.assertEqual(sorted(keys - set(lv)), [])
+        for k in keys:  # a value the English text does not have would show as "undefined"
+            self.assertLessEqual(set(re.findall(r"\{(\d+)", lv[k])), set(re.findall(r"\{(\d+)", k)), k)
 
 
 class Server(unittest.TestCase):

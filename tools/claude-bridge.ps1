@@ -70,9 +70,10 @@ while (Get-Process -Id $Watch -ErrorAction SilentlyContinue) {
             foreach ($v in @($r.model, $r.fallback)) { if ("$v" -notmatch '^claude-[a-z0-9.\-]+$') { throw "bad model name" } }
             if ("$($r.effort)" -notmatch '^(low|medium|high|xhigh|max)$') { throw "bad effort" }
             $sys = Join-Path $queue "$id.system.txt"
-            $argv = @('-p', '--output-format', 'stream-json', '--verbose', '--model', $r.model, '--fallback-model', $r.fallback,
-                      '--effort', $r.effort, '--restricted', '--tools', 'WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch',
-                      '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--system-prompt-file', "`"$sys`"") -join ' '
+            # questions to the speech archive run without any tool, so the answer can only come from the file
+            $tools = if ("$($r.tools)" -eq 'none') { @('--tools', '""') } else { @('--tools', 'WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch') }
+            $argv = (@('-p', '--output-format', 'stream-json', '--verbose', '--model', $r.model, '--fallback-model', $r.fallback,
+                      '--effort', $r.effort, '--restricted') + $tools + @('--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--system-prompt-file', "`"$sys`"")) -join ' '
             $p = Start-Process -FilePath $claude -ArgumentList $argv -WorkingDirectory $work -NoNewWindow -PassThru `
                  -RedirectStandardInput (Join-Path $queue "$id.prompt.md") -RedirectStandardOutput $out -RedirectStandardError $err
             $null = $p.Handle  # keeps the exit code readable after the process ends

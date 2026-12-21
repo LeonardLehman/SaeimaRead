@@ -10,17 +10,29 @@
 <body>
 <header class="top">
  <div class="wrap bar">
-  <div><b class="brand">SaeimaRead</b> <span class="sub">What the Latvian parliament discusses, member by member</span></div>
-  <label class="term">Term <select id="term"><option value="15">15th Saeima (2026–)</option><option value="14">14th Saeima (2022–2026)</option></select></label>
+  <div><b class="brand">SaeimaRead</b> <span class="sub" data-l>What the Latvian parliament discusses, member by member</span></div>
+  <div class="tools"><label class="term"><span data-l>Term</span> <select id="term"></select></label>
+  <button class="lang" id="lang" type="button"></button></div>
  </div>
  <nav class="wrap tabs" id="tabs" aria-label="Sections">
-  <a href="#overview">Overview</a><a href="#trending">Trending</a><a href="#topics">Topics</a><a href="#members">Members</a>
-  <a href="#seats">Seat map</a><a href="#bills">Bills</a><a href="#promises">Promises</a><a href="#search">Search speeches</a>
-  <a href="#sessions">Sessions</a><a href="#methods">Methods</a>
+  <a href="#overview" data-l>Overview</a>
+  <a href="#trending" data-l>Trending</a>
+  <a href="#topics" data-l>Topics</a>
+  <a href="#members" data-l>Members</a>
+  <a href="#seats" data-l>Seat map</a>
+  <a href="#bills" data-l>Bills</a>
+  <a href="#votes" data-l>Votes</a>
+  <a href="#promises" data-l>Promises</a>
+  <a href="#ask" data-l>Ask the archive</a>
+  <a href="#search" data-l>Search speeches</a>
+  <a href="#sessions" data-l>Sessions</a>
+  <a href="#methods" data-l>Methods</a>
  </nav>
 </header>
-<main class="wrap" id="view"><p class="muted">Loading…</p></main>
+<main class="wrap" id="view"><p class="muted" data-l>Loading…</p></main>
 <div id="tip" role="tooltip"></div>
+<script src="/static/lv.js"></script>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

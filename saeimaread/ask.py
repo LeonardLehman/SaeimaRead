@@ -18,7 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import claude_code, llm
+from . import archive, claude_code, llm
 from .common import ROOT
 
 MODEL = "claude-opus-5-5"
@@ -131,10 +131,10 @@ def forget_key() -> dict:
     return configured()
 
 
-def _request(text: str) -> dict:
-    return dict(model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, tools=TOOLS,
+def _request(text: str, system: str = SYSTEM, effort: str = "high", web: bool = True) -> dict:
+    return dict(model=MODEL, max_tokens=MAX_TOKENS, system=system, **({"tools": TOOLS} if web else {}),
                 messages=[{"role": "user", "content": [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]}],
-                output_config={"effort": "high"})
+                output_config={"effort": effort})
 
 
 def estimate(text: str) -> dict:
@@ -169,6 +169,8 @@ def _explain(e: Exception) -> str:
     msg = getattr(e, "message", None) or str(e)
     if "resolve authentication" in msg:  # no credentials at all
         return "no API key or sign-in is set up on the server"
+    if type(e) is RuntimeError:  # the app's own message
+        return msg[:400]
     if isinstance(e, anthropic.AuthenticationError):
         return "the API key was refused (401): it is wrong, revoked or from another account"
     if isinstance(e, anthropic.PermissionDeniedError):
@@ -208,6 +210,55 @@ def cancel(job_id: str) -> bool:
 
 def start(kind: str, key: str, label: str, text: str, check) -> dict:
     """Run in a background thread; `check(data)` validates the parsed answer and returns (data, warnings)."""
+    def work(job):
+        texts, model_id, usage = _call(job, text)
+        _finish(job, texts, check, model_id, usage)
+
+    return _launch(kind, key, label, "sending the file", work)
+
+
+def start_archive(question: str, lang: str, db: Path, index, embed_texts) -> dict:
+    """Ask the archive (see archive.py): plan the search with Claude, search here, answer with Claude."""
+    question = archive.clean_question(question)
+    key = archive.key_of(question, lang)
+
+    def work(job):
+        spent: dict = {}
+        job["step"] = "working out what to search for"
+        try:
+            texts, _, used = _call(job, archive.plan_prompt(question, db), archive.PLAN_SYSTEM, "low", web=False)
+            _sum(spent, used)
+            raw = llm.parse_answer(texts[-1])
+        except llm.ImportError_:
+            raw = archive.local_plan(question, db)
+        plan = archive.read_plan(raw if isinstance(raw, dict) else {}, question, db)
+        job["step"] = job["phase"] = "searching the speeches"
+        found = archive.find(plan, db, index(), embed_texts)
+        if not found:
+            raise RuntimeError("no speeches match the question" + (f" (not a deputy of the 12th–15th Saeima: {', '.join(plan['unknown_people'])})"
+                                                                   if plan["unknown_people"] else ""))
+        if job.get("_cancel"):
+            raise InterruptedError
+        job["passages"] = len(found)
+        job["step"] = f"reading {len(found)} passages"
+        texts, model_id, used = _call(job, archive.prompt(question, plan, found, lang), archive.ANSWER_SYSTEM, "medium", web=False)
+        _sum(spent, used)
+        _finish(job, texts, lambda data: archive.check(data, question, lang, plan, found, db), model_id, spent)
+
+    return _launch("archive", key, question, "working out what to search for", work)
+
+
+def _sum(total: dict, u: dict) -> None:
+    for k, v in u.items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            total[k] = (total.get(k) or 0) + v
+        elif isinstance(v, list):
+            total[k] = sorted({*total.get(k, []), *v})
+        else:
+            total[k] = v
+
+
+def _launch(kind: str, key: str, label: str, phase: str, work) -> dict:
     with _lock:
         if any(j["status"] == "running" and j["kind"] == kind and j["key"] == key for j in _jobs.values()):
             raise ValueError("Claude is already working on this one")
@@ -219,11 +270,29 @@ def start(kind: str, key: str, label: str, text: str, check) -> dict:
         eng = engine()
         job = {"id": uuid.uuid4().hex[:12], "kind": kind, "key": key, "label": label, "engine": eng,
                "model": NAMES[MODEL] + (" in Claude Code" if eng == "code" else ""),
-               "status": "running", "phase": "sending the file", "started": time.time(), "finished": None,
-               "searches": 0, "chars": 0, "error": None, "answer": None, "warnings": [], "cost": None}
+               "status": "running", "phase": phase, "step": None, "started": time.time(), "finished": None,
+               "searches": 0, "passages": None, "chars": 0, "error": None, "answer": None, "warnings": [], "cost": None}
         _jobs[job["id"]] = job
-    threading.Thread(target=_run_code if job["engine"] == "code" else _run, args=(job, text, check), daemon=True).start()
+    threading.Thread(target=_work, args=(job, work), daemon=True).start()
     return {k: v for k, v in job.items() if not k.startswith("_")}
+
+
+def _work(job: dict, work) -> None:
+    try:
+        work(job)
+    except (Cancelled, InterruptedError):
+        job.update(status="cancelled", phase="stopped")
+    except llm.ImportError_ as e:
+        job.update(status="error", phase="failed", error=f"the answer did not pass the checks: {e}")
+    except Exception as e:
+        job.update(status="error", phase="failed", error=_explain(e) if job["engine"] == "api" else str(e)[:400])
+    finally:
+        job["finished"] = time.time()
+
+
+def _call(job: dict, text: str, system: str = SYSTEM, effort: str = "high", web: bool = True) -> tuple[list[str], str, dict]:
+    """One request with the job's engine: (texts of the answer, the model that wrote it, usage)."""
+    return (_call_code if job["engine"] == "code" else _call_api)(job, text, system, effort, web)
 
 
 def cost(u: dict) -> float:
@@ -240,11 +309,12 @@ def _add_usage(total: dict, usage) -> None:
     total["web_search_requests"] += getattr(stu, "web_search_requests", None) or 0
 
 
-def _run(job: dict, text: str, check) -> None:
+def _call_api(job: dict, text: str, system: str, effort: str, web: bool) -> tuple[list[str], str, dict]:
     usage = dict.fromkeys(("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "web_search_requests"), 0)
+    before = job["cost"] or 0
     try:
         client = _client()
-        req = _request(text)
+        req = _request(text, system, effort, web)
         messages = req.pop("messages")
         extra: dict = {}
         msg, texts = None, []
@@ -273,43 +343,38 @@ def _run(job: dict, text: str, check) -> None:
             messages = messages + [{"role": "assistant", "content": msg.content}]
             if getattr(msg, "container", None):
                 extra["container"] = msg.container.id
-        job["cost"] = cost(usage)
         if msg.stop_reason == "refusal":
             raise RuntimeError("Claude declined to answer this request")
         if msg.stop_reason == "max_tokens":
             raise RuntimeError("the answer was cut off at the length limit")
-        _finish(job, texts, check, msg.model, "api", {**usage, "cost": job["cost"]})
-    except Cancelled:
-        job.update(status="cancelled", phase="stopped", cost=cost(usage))
-    except llm.ImportError_ as e:
-        job.update(status="error", phase="failed", error=f"the answer did not pass the checks: {e}", cost=cost(usage))
-    except Exception as e:
-        job.update(status="error", phase="failed", error=_explain(e), cost=cost(usage))
+        return [texts[-1], "".join(texts)], msg.model, {**usage, "cost": cost(usage)}
     finally:
-        job["finished"] = time.time()
+        job["cost"] = round(before + cost(usage), 4)  # also when it failed or was stopped
 
 
-def _finish(job: dict, texts: list[str], check, model_id: str, source: str, usage: dict) -> None:
+def _finish(job: dict, texts: list[str], check, model_id: str, usage: dict) -> None:
     """Parse, check and store the answer, like an import."""
     job["phase"] = "checking the answer"
     try:
-        data = llm.parse_answer(texts[-1])
+        data = llm.parse_answer(texts[0])
     except llm.ImportError_:
-        data = llm.parse_answer("".join(texts))
+        data = llm.parse_answer(texts[-1])
     data, warnings = check(data)
     if data["kind"] != job["kind"] or data["_key"] != job["key"]:
         raise RuntimeError(f"Claude answered for {data['_key']}, not {job['key']}")
     base = re.sub(r"\[.*\]$", "", model_id)  # "claude-opus-5-5[1m]" → "claude-opus-5-5"
     data["model"] = NAMES.get(base, model_id)
-    data["_source"] = source
+    data["_source"] = job["engine"]
     data["_model_id"] = model_id
     data["_usage"] = {**usage, "seconds": round(time.time() - job["started"])}
-    path = llm.store(data, warnings, ("Claude Code" if source == "code" else "Claude API") + f" ({model_id})")
+    path = llm.store(data, warnings, ("Claude Code" if job["engine"] == "code" else "Claude API") + f" ({model_id})")
     job.update(status="done", phase="done", answer=path.relative_to(llm.STORE).as_posix(), warnings=warnings)
 
 
-def _run_code(job: dict, text: str, check) -> None:
+def _call_code(job: dict, text: str, system: str, effort: str, web: bool) -> tuple[list[str], str, dict]:
     """The same request through Claude Code on this computer: the Claude plan, no API tokens."""
+    looked = job["searches"]
+
     def on_event(ev):
         calls = claude_code.web_calls(ev)
         if calls:
@@ -324,26 +389,18 @@ def _run_code(job: dict, text: str, check) -> None:
                     job["phase"] = "thinking"
         elif ev.get("type") == "system" and ev.get("subtype") == "init":
             job["phase"] = "reading the file"
-    try:
-        job["phase"] = "waiting for Claude Code on this computer"
-        res = claude_code.call(text, SYSTEM, "high", on_event, lambda: job.get("_cancel"))
-        u = res.get("usage") or {}
-        stu = u.get("server_tool_use") or {}
-        usage = {"input_tokens": u.get("input_tokens", 0), "output_tokens": u.get("output_tokens", 0),
-                 "cache_creation_input_tokens": u.get("cache_creation_input_tokens", 0),
-                 "cache_read_input_tokens": u.get("cache_read_input_tokens", 0),
-                 "web_search_requests": stu.get("web_search_requests", 0), "web_fetch_requests": stu.get("web_fetch_requests", 0),
-                 "web_lookups": job["searches"],  # counted from the stream; Claude Code's usage does not include them
-                 "models": sorted(res.get("modelUsage") or {}), "cost": None, "plan": True, "api_value": res.get("total_cost_usd")}
-        _finish(job, [str(res.get("result") or "")], check, claude_code.model_of(res), "code", usage)
-    except InterruptedError:
-        job.update(status="cancelled", phase="stopped")
-    except llm.ImportError_ as e:
-        job.update(status="error", phase="failed", error=f"the answer did not pass the checks: {e}")
-    except Exception as e:
-        job.update(status="error", phase="failed", error=str(e)[:400])
-    finally:
-        job["finished"] = time.time()
+
+    job["phase"] = "waiting for Claude Code on this computer"
+    res = claude_code.call(text, system, effort, on_event, lambda: job.get("_cancel"), web=web)
+    u = res.get("usage") or {}
+    stu = u.get("server_tool_use") or {}
+    usage = {"input_tokens": u.get("input_tokens", 0), "output_tokens": u.get("output_tokens", 0),
+             "cache_creation_input_tokens": u.get("cache_creation_input_tokens", 0),
+             "cache_read_input_tokens": u.get("cache_read_input_tokens", 0),
+             "web_search_requests": stu.get("web_search_requests", 0), "web_fetch_requests": stu.get("web_fetch_requests", 0),
+             "web_lookups": job["searches"] - looked,  # counted from the stream; Claude Code's usage does not include them
+             "models": sorted(res.get("modelUsage") or {}), "cost": None, "plan": True, "api_value": res.get("total_cost_usd")}
+    return [str(res.get("result") or "")], claude_code.model_of(res), usage
 
 
 def test_code() -> dict:

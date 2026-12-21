@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 from .common import PROCESSED, ROOT
 from .label import TOPIC_LABELS
-from .parse import RIGA, fold, load_index
+from .parse import RIGA, fold, load_index, norm_faction
 
 DB = ROOT / "data" / "saeima.db"
 
@@ -35,11 +35,17 @@ CREATE INDEX sp_person ON speeches(person, term);
 CREATE INDEX sp_sitting ON speeches(sitting_id);
 CREATE VIRTUAL TABLE speeches_fts USING fts5(text, speaker, agenda, content='speeches', content_rowid='rowid',
   tokenize='unicode61 remove_diacritics 2');
-CREATE TABLE votes(id TEXT PRIMARY KEY, sitting_id TEXT, term INT, time TEXT, motive TEXT, doc_nr TEXT,
+CREATE TABLE votes(nr INTEGER PRIMARY KEY, id TEXT UNIQUE, sitting_id TEXT, term INT, time TEXT, motive TEXT, doc_nr TEXT,
   par INT, pret INT, atturas INT, nebalsoja INT);
-CREATE TABLE vote_casts(vote_id TEXT, person TEXT, name TEXT, faction TEXT, vote TEXT);
-CREATE INDEX vc_person ON vote_casts(person);
-CREATE INDEX vc_vote ON vote_casts(vote_id);
+CREATE INDEX v_doc ON votes(term, doc_nr);
+CREATE TABLE voters(person TEXT PRIMARY KEY, name TEXT);
+CREATE TABLE vote_casts(nr INT, person TEXT, faction TEXT, vote TEXT, PRIMARY KEY(nr, person)) WITHOUT ROWID;
+-- made from vote_casts, attendance checks left out: how each party split, who voted against their own party's
+-- majority, and how often each two deputies of a term voted the same way (both cast a vote)
+CREATE TABLE party_votes(nr INT, faction TEXT, par INT, pret INT, atturas INT, other INT, majority TEXT, PRIMARY KEY(nr, faction)) WITHOUT ROWID;
+CREATE TABLE rebels(person TEXT, term INT, nr INT, faction TEXT, vote TEXT, party_vote TEXT);
+CREATE INDEX rb_person ON rebels(person, term);
+CREATE TABLE agreement(term INT, a TEXT, b TEXT, n INT, same INT, PRIMARY KEY(term, a, b)) WITHOUT ROWID;
 CREATE TABLE word_counts(sitting_id TEXT, term INT, stem TEXT, form TEXT, n INT);
 CREATE INDEX wc_stem ON word_counts(stem);
 CREATE INDEX wc_sit ON word_counts(sitting_id);
@@ -185,6 +191,67 @@ def build_bills(con) -> None:
     print("  settled by: " + ", ".join(f"{how} {n}" for how, n in settled.most_common()), flush=True)
 
 
+CAST = ("Par", "Pret", "Atturas")
+NO_PARTY = {"", "IND"}  # deputies outside the factions have no party line to follow
+
+
+def bill_in(motive: str | None) -> str | None:
+    """The bill a vote on a proposal or on urgency belongs to: Titania gives its number only inside the title."""
+    nrs = set(re.findall(r"\((\d+/L[a-z]\d+)\)", motive or ""))
+    return nrs.pop() if len(nrs) == 1 else None
+
+
+def voting(con) -> None:
+    """Party majorities, votes against them, participation, and agreement between every two deputies, per term."""
+    import numpy as np
+
+    for (term,) in con.execute("SELECT DISTINCT term FROM votes ORDER BY term").fetchall():
+        by_vote: dict[int, list] = defaultdict(list)
+        for nr, person, f, vote in con.execute("""SELECT c.nr, c.person, c.faction, c.vote FROM vote_casts c
+                                                  JOIN votes v ON v.nr=c.nr WHERE v.term=?""", (term,)):
+            by_vote[nr].append((person, f, vote))
+        # counted as votes, attendance checks made everyone look absent from one vote in seven
+        by_vote = {nr: rs for nr, rs in by_vote.items() if not is_registration([r[2] for r in rs])}
+        people = {p: i for i, p in enumerate(sorted({r[0] for rs in by_vote.values() for r in rs}))}
+        grid = np.zeros((len(people), len(by_vote)), dtype=np.int8)  # 0 = cast no vote, else 1, 2, 3
+        stats = defaultdict(lambda: {"votes": 0, "cast": 0, "with": 0, "n": 0, "faction": Counter()})
+        parties, rebels = [], []
+        for k, (nr, rs) in enumerate(by_vote.items()):
+            split: dict[str, Counter] = defaultdict(Counter)
+            for _, f, vote in rs:
+                split[f][vote if vote in CAST else "other"] += 1
+            line = {}
+            for f, c in split.items():
+                top = sorted((c[x] for x in CAST), reverse=True)
+                if f not in NO_PARTY and top[0] > top[1]:  # a tie is no majority
+                    line[f] = max(CAST, key=lambda x: c[x])
+                parties.append((nr, f, c["Par"], c["Pret"], c["Atturas"], c["other"], line.get(f)))
+            for person, f, vote in rs:
+                st = stats[person]
+                st["votes"] += 1
+                st["faction"][f] += 1
+                if vote in CAST:
+                    grid[people[person], k] = CAST.index(vote) + 1
+                    st["cast"] += 1
+                    if f in line:
+                        st["n"] += 1
+                        st["with"] += vote == line[f]
+                        if vote != line[f]:
+                            rebels.append((person, term, nr, f, vote, line[f]))
+        con.executemany("INSERT INTO party_votes VALUES(?,?,?,?,?,?,?)", parties)
+        con.executemany("INSERT INTO rebels VALUES(?,?,?,?,?,?)", rebels)
+        con.executemany("INSERT INTO voting_stats VALUES(?,?,?,?,?,?)", [
+            (p, term, st["faction"].most_common(1)[0][0], st["votes"], st["cast"], round(st["with"] / st["n"], 4) if st["n"] else None)
+            for p, st in stats.items()])
+        both = (grid > 0).astype(np.float32)
+        n = (both @ both.T).astype(int)
+        same = sum((g @ g.T) for g in ((grid == x).astype(np.float32) for x in (1, 2, 3))).astype(int)
+        names = list(people)
+        con.executemany("INSERT INTO agreement VALUES(?,?,?,?,?)", [
+            (term, names[i], names[j], int(n[i, j]), int(same[i, j]))
+            for i in range(len(names)) for j in range(len(names)) if i != j and n[i, j]])
+
+
 def build() -> None:
     # build next to the live file and swap it in at the end, so a running app never reads a half-built database
     tmp = DB.with_name(DB.name + ".new")
@@ -244,14 +311,16 @@ def build() -> None:
         day = [v for v in votes if v["time"] and datetime.fromisoformat(v["time"]).astimezone(RIGA).date().isoformat() == s["date"]]
         stored = 0
         for v in day if day or not votes else votes:
-            new = con.execute("INSERT OR IGNORE INTO votes VALUES(?,?,?,?,?,?,?,?,?,?)", (
-                v["id"], s["id"], s["term"], v["time"], v["motive"], v.get("doc_nr"),
-                v["totals"]["Par"], v["totals"]["Pret"], v["totals"]["Atturas"], v["totals"]["Nebalsoja"])).rowcount
-            if new:
+            new = con.execute("INSERT OR IGNORE INTO votes VALUES(NULL,?,?,?,?,?,?,?,?,?,?)", (
+                v["id"], s["id"], s["term"], v["time"], v["motive"], v.get("doc_nr") or bill_in(v["motive"]),
+                v["totals"]["Par"], v["totals"]["Pret"], v["totals"]["Atturas"], v["totals"]["Nebalsoja"]))
+            if new.rowcount:
                 cast = [html.unescape(r["vote"]) for r in v["votes"]]  # Titania encodes some values twice
                 stored += not is_registration(cast)
-                con.executemany("INSERT INTO vote_casts VALUES(?,?,?,?,?)",
-                                [(v["id"], person_key(r["name"]), r["name"], (r["faction"] or "").strip(), c) for r, c in zip(v["votes"], cast)])
+                who = [person_key(r["name"]) for r in v["votes"]]
+                con.executemany("INSERT OR IGNORE INTO voters VALUES(?,?)", [(k, r["name"]) for k, r in zip(who, v["votes"])])
+                con.executemany("INSERT OR IGNORE INTO vote_casts VALUES(?,?,?,?)",
+                                [(new.lastrowid, k, norm_faction(r["faction"]) or "", c) for k, r, c in zip(who, v["votes"], cast)])
         members = [x for x in sp if x["kind"] == "member"]
         con.execute("INSERT INTO sittings VALUES(" + ",".join("?" * 22) + ")", (
             s["id"], s["term"], s["date"], s["kind"], s.get("title"), s["source"], s["transcript"], s.get("sitting_page"),
@@ -280,39 +349,17 @@ def build() -> None:
             con.execute("INSERT INTO seats VALUES(?,?,?,?,?,?,?,?)", (st["row"], st["nr"], st["x"], st["y"], st["angle"],
                         person_key(st["name"]) if st["name"] else None, st["name"], st["label"]))
 
-    # voting statistics per deputy and term: participation and agreement with own faction's majority
-    rows = con.execute("SELECT vote_id, person, faction, vote FROM vote_casts").fetchall()
-    by_vote = defaultdict(list)
-    for r in rows:
-        by_vote[r[0]].append(r)
-    stats = defaultdict(lambda: {"votes": 0, "cast": 0, "with": 0, "n": 0, "faction": Counter()})
-    for vid, rs in by_vote.items():
-        if is_registration([r[3] for r in rs]):
-            continue  # counted as votes, attendance checks made everyone look absent from one vote in seven
-        maj = {}
-        for f in {r[2] for r in rs}:
-            c = Counter(r[3] for r in rs if r[2] == f and r[3] in ("Par", "Pret", "Atturas"))
-            if c:
-                maj[f] = c.most_common(1)[0][0]
-        for _, person, f, vote in rs:
-            st = stats[person]
-            st["votes"] += 1
-            st["faction"][f] += 1
-            if vote in ("Par", "Pret", "Atturas"):
-                st["cast"] += 1
-                if f in maj:
-                    st["n"] += 1
-                    st["with"] += vote == maj[f]
-    for person, st in stats.items():
-        con.execute("INSERT INTO voting_stats VALUES(?,?,?,?,?,?)", (person, 15, st["faction"].most_common(1)[0][0],
-                    st["votes"], st["cast"], round(st["with"] / st["n"], 4) if st["n"] else None))
+    voting(con)
 
     # short replies ("A. Vīksna. …") carry no faction: use the deputy's most frequent faction that term
     con.execute("""UPDATE speeches SET faction=(SELECT s2.faction FROM speeches s2 WHERE s2.person=speeches.person
                    AND s2.term=speeches.term AND s2.faction IS NOT NULL GROUP BY s2.faction ORDER BY COUNT(*) DESC LIMIT 1)
                    WHERE faction IS NULL AND kind='member'""")
     con.execute("INSERT INTO speeches_fts(speeches_fts) VALUES('rebuild')")
+    from . import votes as older
+
     meta = {
+        "vote_coverage": {str(t): c for t, c in older.status().items() if c["total"]},  # downloaded votes of earlier terms
         "built": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "topics": TOPIC_LABELS,
         "label_eval": json.loads((PROCESSED / "label_eval.json").read_text(encoding="utf-8")) if (PROCESSED / "label_eval.json").exists() else {},

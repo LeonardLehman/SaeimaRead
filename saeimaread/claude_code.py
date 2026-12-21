@@ -3,7 +3,7 @@
 The container cannot start programs on the host, so the two share a folder, data/claude-queue/:
   the app writes   <id>.system.txt, <id>.prompt.md, then <id>.request.json (last, so it is complete)
   the bridge       (tools/claude-bridge.ps1, started by launch.cmd) renames the request to <id>.started.json,
-                   runs `claude -p` with only the web tools, streams its output to <id>.out.jsonl and
+                   runs `claude -p` with only the web tools (or none), streams its output to <id>.out.jsonl and
                    errors to <id>.err.txt, and writes <id>.done.json when the process ends
   to stop a run    the app writes <id>.cancel
 The bridge also writes bridge.json every second (time, Claude Code version), so the app knows it runs.
@@ -61,8 +61,10 @@ def _cleanup(jid: str) -> None:
             pass
 
 
-def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelled=lambda: False, timeout: int = 2400) -> dict:
+def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelled=lambda: False, timeout: int = 2400,
+         web: bool = True) -> dict:
     """Run one `claude -p` through the bridge; returns the final "result" event of the stream.
+    web=False runs without any tool: the answer can only come from the prompt.
     on_event(event) gets every streamed event (assistant messages with their tool calls and text)."""
     b = bridge()
     if not b["running"]:
@@ -75,7 +77,7 @@ def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelle
     f("system.txt").write_text(system, encoding="utf-8")
     f("prompt.md").write_text(prompt, encoding="utf-8")
     tmp = f("tmp")
-    tmp.write_text(json.dumps({"id": jid, "model": MODEL, "fallback": FALLBACK, "effort": effort}), encoding="utf-8")
+    tmp.write_text(json.dumps({"id": jid, "model": MODEL, "fallback": FALLBACK, "effort": effort, "tools": "web" if web else "none"}), encoding="utf-8")
     os.replace(tmp, f("request.json"))
     t0, pos, buf, result, gone = time.time(), 0, b"", None, None
     try:

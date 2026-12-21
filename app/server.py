@@ -71,7 +71,7 @@ def api_meta():
     terms = q("SELECT term, COUNT(*) sittings, MIN(date) first, MAX(date) last FROM sittings WHERE error IS NULL GROUP BY term ORDER BY term DESC")
     factions = q(f"SELECT term, faction, COUNT(DISTINCT person) speakers, SUM(words) words FROM speeches WHERE {DEBATE} AND faction IS NOT NULL GROUP BY term, faction ORDER BY words DESC")
     return {"built": meta("built"), "topics": meta("topics"), "terms": terms, "factions": factions,
-            "label_eval": meta("label_eval")}
+            "label_eval": meta("label_eval"), "vote_coverage": meta("vote_coverage") or {}}
 
 
 @app.get("/api/sessions")
@@ -211,11 +211,15 @@ def api_deputy(person: str, term: int = 15):
     for sp in speeches:
         sp.update(quote_context(sp.pop("text"), sp["quote"]))
     vstats = q("SELECT * FROM voting_stats WHERE person=? AND term=?", person, term)
-    # vote agreement with every other deputy (Par/Pret/Atturas only)
-    similar = q("""SELECT b.person, b.name, b.faction, COUNT(*) n, AVG(a.vote=b.vote) agree
-                   FROM vote_casts a JOIN vote_casts b ON a.vote_id=b.vote_id AND b.person<>a.person
-                   WHERE a.person=? AND a.vote IN ('Par','Pret','Atturas') AND b.vote IN ('Par','Pret','Atturas')
-                   GROUP BY b.person HAVING n>=10 ORDER BY agree DESC""", person)
+    # vote agreement with every other deputy of the term (both voted for, against or abstained); 100% over a
+    # handful of shared votes says little, so they must share a quarter of this deputy's votes
+    enough = max(10, (vstats[0]["cast"] if vstats else 0) // 4)
+    similar = q("""SELECT a.b person, v.name, s.faction, a.n, 1.0*a.same/a.n agree FROM agreement a JOIN voters v ON v.person=a.b
+                   JOIN voting_stats s ON s.person=a.b AND s.term=a.term
+                   WHERE a.term=? AND a.a=? AND a.n>=? ORDER BY agree DESC""", term, person, enough)
+    rebels = q("""SELECT v.nr, v.time, v.motive, v.doc_nr, r.vote, r.party_vote, r.faction FROM rebels r JOIN votes v ON v.nr=r.nr
+                  WHERE r.person=? AND r.term=? ORDER BY v.time DESC LIMIT 25""", person, term)
+    rebels_total = q("SELECT COUNT(*) n FROM rebels WHERE person=? AND term=?", person, term)[0]["n"]
     own = vstats[0]["faction"] if vstats else (rec[0]["faction"])
     outside = [s for s in similar if s["faction"] != own]
     words = q(f"""SELECT text FROM speeches WHERE {DEBATE} AND person=? AND term=?""", person, term)
@@ -228,7 +232,7 @@ def api_deputy(person: str, term: int = 15):
         pp["wpy_rank"], pp["wpy_of"] = rank[0]["r"], rank[0]["n"]
     return {"person": pp, "records": rec, "terms": terms, "topics": topics, "timeline": timeline, "positions": positions,
             "consistency": consistency, "speeches": speeches, "speeches_total": speeches_total, "voting": vstats[0] if vstats else None,
-            "closest_outside": outside[:6], "furthest": similar[-6:][::-1] if similar else [],
+            "rebels": rebels, "rebels_total": rebels_total, "closest_outside": outside[:6], "furthest": similar[-6:][::-1] if similar else [],
             "words": distinctive_words(person, term, [w["text"] for w in words])}
 
 
@@ -390,18 +394,68 @@ def api_bill(term: int, bill: str):
     speeches = q("""SELECT id, date, speaker, person, faction, role, position, position_src, quote, quote_src, words, vote_cast, agenda
                     FROM speeches WHERE term=? AND bill=? AND kind='member' ORDER BY date, seq""", term, bill)
     # votes on the bill itself: procedural motions (continue the sitting, breaks, registration) are left out
-    votes = q("""SELECT DISTINCT v.id, v.time, v.motive, v.par, v.pret, v.atturas FROM votes v JOIN speeches s ON s.vote_id=v.id
-                 WHERE s.term=? AND s.bill=? AND v.motive NOT LIKE '%sēdes turpināšan%' AND v.motive NOT LIKE '%pārtraukum%'
-                 AND v.motive NOT LIKE '%reģistr%' ORDER BY v.time""", term, bill)
+    votes = q("""SELECT v.nr, v.time, v.motive, v.par, v.pret, v.atturas FROM votes v
+                 WHERE v.nr IN (SELECT v2.nr FROM speeches s JOIN votes v2 ON v2.id=s.vote_id WHERE s.term=? AND s.bill=?
+                                UNION SELECT nr FROM votes WHERE term=? AND doc_nr=?)
+                 AND v.par+v.pret+v.atturas>0 AND v.motive NOT LIKE '%sēdes turpināšan%' AND v.motive NOT LIKE '%pārtraukum%'
+                 AND v.motive NOT LIKE '%reģistr%' ORDER BY v.time""", term, bill, term, bill)
     for v in votes:
-        v["by_faction"] = q("""SELECT faction, SUM(vote='Par') par, SUM(vote='Pret') pret, SUM(vote='Atturas') atturas,
-                               SUM(vote NOT IN ('Par','Pret','Atturas')) other FROM vote_casts WHERE vote_id=? GROUP BY faction ORDER BY faction""", v["id"])
+        v["by_faction"] = q("SELECT faction, par, pret, atturas, other FROM party_votes WHERE nr=? ORDER BY faction", v["nr"])
     answers = llm.answers("bill", _bill_key(term, bill))
     here = {s["id"] for s in speeches}
     for a in answers:  # an answer can be older than a correction of which bill a speech is about
         gone = [s["id"] for s in a.get("speeches") or [] if s.get("id") not in here]
         a["_moved"] = q(f"SELECT id, bill, speaker, faction FROM speeches WHERE id IN ({','.join('?' * len(gone))})", *gone) if gone else []
     return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "same_title": llm.same_title(term, bill, DB)}
+
+
+# ------------------------------------------------------------------ votes
+@app.get("/api/vote/{nr}")
+def api_vote(nr: int):
+    """Who voted how in one vote, with the party's majority next to it."""
+    v = q("SELECT * FROM votes WHERE nr=?", nr)
+    if not v:
+        raise HTTPException(404, "unknown vote")
+    casts = q("""SELECT c.person, w.name, c.faction, c.vote, p.majority FROM vote_casts c JOIN voters w ON w.person=c.person
+                 LEFT JOIN party_votes p ON p.nr=c.nr AND p.faction=c.faction WHERE c.nr=? ORDER BY c.faction, w.name""", nr)
+    return {**v[0], "casts": casts}
+
+
+@app.get("/api/votes")
+def api_votes(term: int = 15, year: str = ""):
+    """How the parties voted: agreement between their majorities, cohesion, and who breaks the party line."""
+    where, args = "v.term=?", [term]
+    if year.isdigit():
+        where, args = where + " AND substr(v.time,1,4)=?", [term, year]
+    rows = q(f"""SELECT p.nr, p.faction, p.par, p.pret, p.atturas, p.majority FROM party_votes p JOIN votes v ON v.nr=p.nr
+                 WHERE {where} AND p.faction NOT IN ('', 'IND')""", *args)
+    line: dict[int, dict[str, str]] = defaultdict(dict)
+    coh = defaultdict(lambda: [0, 0, 0])  # votes with a party line, casts, casts along the line
+    for r in rows:
+        if r["majority"]:
+            line[r["nr"]][r["faction"]] = r["majority"]
+            c = coh[r["faction"]]
+            c[0] += 1
+            c[1] += r["par"] + r["pret"] + r["atturas"]
+            c[2] += {"Par": r["par"], "Pret": r["pret"], "Atturas": r["atturas"]}[r["majority"]]
+    pairs = defaultdict(lambda: [0, 0])
+    for d in line.values():
+        for a in d:
+            for b in d:
+                pairs[(a, b)][0] += 1
+                pairs[(a, b)][1] += d[a] == d[b]
+    split = q(f"""SELECT v.nr, v.time, v.motive, v.doc_nr, v.par, v.pret, v.atturas, COUNT(*) n, GROUP_CONCAT(DISTINCT r.faction) parties
+                  FROM rebels r JOIN votes v ON v.nr=r.nr WHERE {where} GROUP BY v.nr ORDER BY n DESC, v.time DESC LIMIT 15""", *args)
+    rebels = q(f"""SELECT r.person, w.name, COUNT(*) n, (SELECT s.faction FROM voting_stats s WHERE s.person=r.person AND s.term=r.term) faction,
+                   (SELECT COUNT(*) FROM vote_casts c JOIN votes v ON v.nr=c.nr JOIN party_votes p ON p.nr=c.nr AND p.faction=c.faction
+                    WHERE c.person=r.person AND {where} AND p.majority IS NOT NULL AND c.vote IN ('Par','Pret','Atturas')) of
+                   FROM rebels r JOIN votes v ON v.nr=r.nr JOIN voters w ON w.person=r.person WHERE {where} GROUP BY r.person""", *args, *args)
+    rebels = sorted((r for r in rebels if r["of"] >= 20), key=lambda r: -r["n"] / r["of"])[:20]
+    return {"votes": len({r["nr"] for r in rows}), "years": [r["y"] for r in q("SELECT DISTINCT substr(time,1,4) y FROM votes WHERE term=? ORDER BY y", term)],
+            "coverage": (meta("vote_coverage") or {}).get(str(term)),
+            "parties": [{"faction": f, "votes": c[0], "cohesion": c[2] / c[1] if c[1] else None} for f, c in sorted(coh.items(), key=lambda x: -x[1][1])],
+            "pairs": [{"a": a, "b": b, "n": n, "agree": k / n} for (a, b), (n, k) in pairs.items()],
+            "rebels": rebels, "split": split}
 
 
 _ctx_locks: dict[str, "threading.Lock"] = {}
@@ -434,19 +488,19 @@ def _download(text: str, name: str):
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-def _bill_export(term: int, bill: str, max_words: int = 60000) -> str:
+def _bill_export(term: int, bill: str, max_words: int = 60000, lang: str = "en") -> str:
     from saeimaread import llm
 
     ctx = _context(term, bill)
     try:
-        return llm.export_bill(term, bill, DB, None if ctx.get("error") else ctx, max_words)
+        return llm.export_bill(term, bill, DB, None if ctx.get("error") else ctx, max_words, lang)
     except KeyError as e:
         raise HTTPException(404, e.args[0]) from None
 
 
 @app.get("/api/export/bill")
-def api_export_bill(term: int, bill: str, max_words: int = Query(60000, ge=2000, le=400000)):
-    return _download(_bill_export(term, bill, max_words), f"saeimaread-{_bill_key(term, bill)}.md")
+def api_export_bill(term: int, bill: str, max_words: int = Query(60000, ge=2000, le=400000), lang: str = "en"):
+    return _download(_bill_export(term, bill, max_words, lang), f"saeimaread-{_bill_key(term, bill)}.md")
 
 
 # ------------------------------------------------------------------ promises
@@ -491,18 +545,18 @@ def api_promises(term: int = 15, party: str = ""):
             "promises": mine, "answers": answers}
 
 
-def _promises_export(term: int, party: str) -> str:
+def _promises_export(term: int, party: str, lang: str = "en") -> str:
     from saeimaread import llm
 
     try:
-        return llm.export_promises(term, party, promises_data(), DB)
+        return llm.export_promises(term, party, promises_data(), DB, lang)
     except KeyError as e:
         raise HTTPException(404, e.args[0]) from None
 
 
 @app.get("/api/export/promises")
-def api_export_promises(term: int, party: str):
-    return _download(_promises_export(term, party), f"saeimaread-promises-{_party_key(term, party)}.md")
+def api_export_promises(term: int, party: str, lang: str = "en"):
+    return _download(_promises_export(term, party, lang), f"saeimaread-promises-{_party_key(term, party)}.md")
 
 
 # ------------------------------------------------------------------ LLM imports
@@ -545,6 +599,53 @@ def api_enrichment_delete(request: Request, path: str):
 
 
 # ------------------------------------------------------------------ ask Claude
+def _lang(body: dict) -> str:
+    return "lv" if body.get("lang") == "lv" else "en"
+
+
+def _claude_ready() -> None:
+    from saeimaread import ask
+
+    st = ask.status()
+    if not st["configured"]:
+        raise HTTPException(400, "Claude Code is not ready: start the app with launch.cmd, which starts the bridge (see Claude settings)"
+                            if st["engine"] == "code" else "no Claude API key: add one in the Claude settings")
+
+
+@app.get("/api/archive")
+def api_archive(key: str = ""):
+    """Answers of Ask the archive: the list of questions, or every answer to one of them with its speeches."""
+    from saeimaread import llm
+
+    if not key:
+        seen, out = set(), []
+        for r in llm.listing():
+            if r["kind"] == "archive" and r["key"] not in seen:
+                seen.add(r["key"])
+                out.append({k: r[k] for k in ("key", "question", "lang", "model", "imported")})
+        return {"questions": out}
+    answers = llm.answers("archive", key)
+    if not answers:
+        raise HTTPException(404, "no answer to this question is stored")
+    ids = list({x["speech"] for a in answers for x in a.get("read") or []})
+    rows = q(f"""SELECT s.id, s.date, s.term, s.speaker, s.person, s.faction, s.agenda, s.bill, s.words, s.vote_cast, s.topic, t.transcript
+                 FROM speeches s JOIN sittings t ON t.id=s.sitting_id WHERE s.id IN ({','.join('?' * len(ids))})""", *ids) if ids else []
+    return {"answers": answers, "speeches": {r["id"]: r for r in rows}}
+
+
+@app.post("/api/archive/ask")
+async def api_archive_ask(request: Request):
+    from saeimaread import ask, embed
+
+    _check_header(request)
+    _claude_ready()
+    body = await request.json()
+    try:
+        return ask.start_archive(body.get("question"), _lang(body), DB, semantic_index, embed.embed_texts)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from None
+
+
 def _ask_target(body: dict) -> tuple[str, str, str, str]:
     """kind, storage key, label and export text for a {kind, term, bill|party} request."""
     kind = body.get("kind")
@@ -554,10 +655,10 @@ def _ask_target(body: dict) -> tuple[str, str, str, str]:
         raise HTTPException(400, "term must be a number") from None
     if kind == "bill":
         bill = str(body.get("bill") or "")
-        return kind, _bill_key(term, bill), bill, _bill_export(term, bill)
+        return kind, _bill_key(term, bill), bill, _bill_export(term, bill, lang=_lang(body))
     if kind == "promises":
         party = str(body.get("party") or "")
-        return kind, _party_key(term, party), f"promises {party}, {term}th Saeima", _promises_export(term, party)
+        return kind, _party_key(term, party), f"promises {party}, {term}th Saeima", _promises_export(term, party, _lang(body))
     raise HTTPException(400, "kind must be bill or promises")
 
 
@@ -623,10 +724,7 @@ async def api_claude_run(request: Request):
     from saeimaread import ask, llm
 
     _check_header(request)
-    st = ask.status()
-    if not st["configured"]:
-        raise HTTPException(400, "Claude Code is not ready: start the app with launch.cmd, which starts the bridge (see Claude settings)"
-                            if st["engine"] == "code" else "no Claude API key: add one in the Claude settings")
+    _claude_ready()
     kind, key, label, text = await run_in_threadpool(_ask_target, await request.json())
     try:
         return ask.start(kind, key, label, text, lambda data: llm.validate(data, DB, promises_data()))

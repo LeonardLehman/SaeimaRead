@@ -159,44 +159,52 @@ def _close(a: str, b: str) -> bool:
 
 
 # ---------------------------------------------------------------- votes
-def parse_votes(votes_dir) -> list[dict]:
-    d = ROOT / votes_dir
-    agenda = (d / "agenda.html").read_text(encoding="utf-8", errors="replace")
+def vote_items(agenda: str) -> dict[str, dict]:
+    """{vote page id: agenda item} from an agenda page."""
     vote_item = dict((v, i) for i, v in re.findall(r'addVotesLink\("([0-9A-F]{32})","([0-9A-F]{32})"', agenda))
     items = {}
     for call in re.findall(r"drawDKP_(?:Pr|UT)\((.*?)\);", agenda, re.S):
         args = next(csv.reader(io.StringIO(call), skipinitialspace=True))
         if len(args) > 5:
             items[args[5]] = {"title": unquote(args[2]).strip(), "doc_nr": args[3] or None}
-    out = []
-    for f in sorted(p for p in d.glob("*.html") if p.name != "agenda.html"):
-        raw = f.read_bytes().decode("latin-1")
-        m = re.search(r"voteFullListByNames=\[(.*?)\];", raw, re.S)
-        if not m:
+    return {v: items.get(i, {}) for v, i in vote_item.items()}
+
+
+def parse_vote(unid: str, raw: str, item: dict) -> dict | None:
+    """One Titania vote page (its bytes as latin-1 text): who voted how, when and on what."""
+    m = re.search(r"voteFullListByNames=\[(.*?)\];", raw, re.S)
+    if not m:
+        return None
+    rows = []
+    for entry in re.findall(r'"([^"]*)"', m.group(1)):
+        cells = [htmllib.unescape(unquote(x.encode("latin-1").decode("utf-8", "replace"))) for x in entry.split("\xa4")]
+        if len(cells) != 4:  # e.g. elections of officials use another layout
             continue
-        rows = []
-        for entry in re.findall(r'"([^"]*)"', m.group(1)):
-            cells = [unquote(x.encode("latin-1").decode("utf-8", "replace")) for x in entry.split("\xa4")]
-            if len(cells) != 4:  # e.g. elections of officials use another layout
-                continue
-            _, name, faction, vote = cells
-            last, _, first = name.partition(" ")
-            rows.append({"name": f"{first} {last}".strip(), "faction": faction, "vote": vote})
-        page = htmllib.unescape(raw.encode("latin-1").decode("utf-8", "replace"))
-        when = re.search(r"Datums:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([\d.]+ [\d:]+)", page)
-        motive = re.search(r"Balsošanas motīvs:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([^<]+)", page)
-        item = items.get(vote_item.get(f.stem, ""), {})
-        out.append(
-            {
-                "id": f.stem,
-                "time": datetime.strptime(when.group(1), "%d.%m.%Y %H:%M:%S").replace(tzinfo=RIGA).isoformat() if when else None,
-                "motive": motive.group(1).strip() if motive else item.get("title"),
-                "agenda_title": item.get("title"),
-                "doc_nr": item.get("doc_nr"),
-                "totals": {k: sum(r["vote"] == k for r in rows) for k in ("Par", "Pret", "Atturas", "Nebalsoja")},
-                "votes": rows,
-            }
-        )
+        _, name, faction, vote = cells
+        last, _, first = name.partition(" ")
+        rows.append({"name": f"{first} {last}".strip(), "faction": faction, "vote": vote})
+    page = htmllib.unescape(raw.encode("latin-1").decode("utf-8", "replace"))
+    when = re.search(r"Datums:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([\d.]+ [\d:]+)", page)
+    motive = re.search(r"Balsošanas motīvs:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([^<]+)", page)
+    return {
+        "id": unid,
+        "time": datetime.strptime(when.group(1), "%d.%m.%Y %H:%M:%S").replace(tzinfo=RIGA).isoformat() if when else None,
+        "motive": motive.group(1).strip() if motive else item.get("title"),
+        "agenda_title": item.get("title"),
+        "doc_nr": item.get("doc_nr"),
+        "totals": {k: sum(r["vote"] == k for r in rows) for k in ("Par", "Pret", "Atturas", "Nebalsoja")},
+        "votes": rows,
+    }
+
+
+def parse_votes(votes_dir) -> list[dict]:
+    """The votes of one agenda: one page per vote (15th Saeima), or votes.json.gz (earlier terms, see votes.py)."""
+    from .votes import read
+
+    d = ROOT / votes_dir
+    items = vote_items((d / "agenda.html").read_text(encoding="utf-8", errors="replace"))
+    pages = {f.stem: f.read_bytes().decode("latin-1") for f in d.glob("*.html") if f.name != "agenda.html"} or read(d)
+    out = [v for u in sorted(pages) if (v := parse_vote(u, pages[u], items.get(u, {})))]
     out.sort(key=lambda v: v["time"] or "")
     return out
 
@@ -407,13 +415,27 @@ def load_index() -> list[dict]:
     return json.loads((ROOT / "data" / "index" / "sittings.json").read_text(encoding="utf-8"))["sittings"]
 
 
-def parse_one(s: dict, directories: dict) -> dict:
+def day_of(v: dict) -> str | None:
+    return datetime.fromisoformat(v["time"]).astimezone(RIGA).date().isoformat() if v["time"] else None
+
+
+def share_votes(day: list[tuple[str, list[dict]]], groups: list[list[dict]]) -> dict[str, list[dict]]:
+    """Give each agenda's votes to the sitting of that day (id, results read out) whose transcript they match best."""
+    from .label import align_votes
+
+    out: dict[str, list[dict]] = {sid: [] for sid, _ in day}
+    for g in groups:
+        date = day_of(g[0])
+        best = max(day, key=lambda x: len(align_votes(x[1], g, date)))  # none match: the day's first sitting
+        out[best[0]] += g
+    return {sid: sorted(v, key=lambda x: x["time"]) for sid, v in out.items()}
+
+
+def write_one(s: dict, parsed: tuple, votes: list[dict], deputies: list[dict]) -> dict:
     sid = s["id"]
     out = PROCESSED / sid
     out.mkdir(parents=True, exist_ok=True)
-    directory, deputies = directories[s["term"]]
-    votes = parse_votes(s["votes_dir"]) if s.get("votes_dir") else []
-    speeches, tvotes, meta = parse_speeches(s, directory)
+    speeches, tvotes, meta = parsed
     fday = faction_on_day(votes)
     by_id = {d["id"]: d for d in deputies}
     for sp in speeches:
@@ -441,16 +463,29 @@ def main(argv: list[str] | None = None) -> None:
     for term in sorted({d["term"] for d in idx}):
         deps = [d for d in idx if d["term"] == term]
         directories[term] = (Directory(deps), deps)
+    from . import votes as older
+    from itertools import groupby
+
     report = []
-    for s in load_index():
-        if args.only and s["id"] != args.only:
+    key = lambda s: (s["term"], s["date"])  # noqa: E731
+    for (term, date), group in groupby(sorted(load_index(), key=key), key=key):
+        group = list(group)  # every sitting of the day: they share out its votes
+        if args.only and not any(s["id"] == args.only for s in group):
             continue
-        try:
-            r = parse_one(s, directories)
-        except Exception as e:
-            r = {"id": s["id"], "error": f"{type(e).__name__}: {e}"}
-            print("  !", r)
-        report.append(r)
+        parsed = {}
+        for s in group:
+            try:
+                own = parse_votes(s["votes_dir"]) if s.get("votes_dir") else []
+                parsed[s["id"]] = (parse_speeches(s, directories[term][0]), own)
+            except Exception as e:
+                report.append({"id": s["id"], "error": f"{type(e).__name__}: {e}"})
+                print("  !", report[-1])
+        found = older.on_day(term, date) if term in older.TERMS else []
+        shared = share_votes([(sid, p[1]) for sid, (p, _) in parsed.items()], found) if found and parsed else {}
+        for s in group:
+            if s["id"] in parsed:
+                p, own = parsed[s["id"]]
+                report.append(write_one(s, p, own or shared.get(s["id"], []), directories[term][1]))
     (PROCESSED / "parse_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     ok = [r for r in report if "error" not in r]
     print(f"parsed {len(ok)}/{len(report)} sittings, {sum(r['members'] for r in ok)} deputy turns")
