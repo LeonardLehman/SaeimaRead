@@ -45,7 +45,7 @@ of their own; add names with the `SAEIMA_HOSTS` variable (comma-separated) if yo
 | Topics | per topic: words by party, which side parties argued, over time, top members, agenda items |
 | Members | newly elected first; sortable; names match without diacritics; per member: age, years in the Saeima, words per year in the Saeima, topics, activity, positions, votes cast, loyalty to party, closest voters in other parties, distinctive words, earlier terms, every speech with its key quote highlighted |
 | Seat map | the real seating plan (saeima.lv seat chart) with each seat labelled "A. Surname"; find a seat by name; colour by party, new vs returning, words, words per year, age, years in the Saeima, heat, loyalty |
-| Bills | every debated bill and draft decision with its Titania number; per bill: stages and results, the explanatory memo (anotācija), who argued what, how each party voted, every speech, and AI context imported from an LLM |
+| Bills | every debated bill and draft decision with its Titania number, sortable by any column; per bill: stages and results, the explanatory memo (anotācija), who argued what, how each party voted, every speech, and AI context imported from an LLM |
 | Votes | which parties vote together (whole term or by year), how united each party is, who breaks the party line, the votes that split parties most; click a vote for every deputy's choice |
 | Ask the archive | a question in your own words, answered by Claude only from the speeches found, with a word-for-word quote and a link for every statement |
 | Promises | each party's election programme (2018, 2022, 2026) cut into promises; the closest passages from the party's own deputies and from others, found by meaning; related bills and the party's vote; AI verdicts (kept, broken…) with sources once imported |
@@ -57,7 +57,7 @@ of their own; add names with the `SAEIMA_HOSTS` variable (comma-separated) if yo
 
 Every bill (Bills tab) and every party's promises (Promises tab) has one row of AI tools.
 
-**Ask Claude** has Claude Opus 5.5 read the export, search the web and answer in the import format. A
+**Ask Claude** has Claude read the export, search the web and answer in the import format. A
 run takes a few minutes; you can leave the page, and you can stop it. The answer goes through the same
 checks as an import. The **⚙** next to it (or Methods → Claude settings) chooses how it runs:
 
@@ -76,6 +76,13 @@ checks as an import. The **⚙** next to it (or Methods → Claude settings) cho
   run it shows a rough cost; the real cost is stored with the answer. New API accounts have low rate
   limits that a large bill can exceed (error 429).
 
+**Model and effort.** Choose which Claude model answers and how hard it thinks: in the box that opens
+before a run, on the Ask the archive page, or in the Claude settings (⚙). The choice is kept for the next
+runs. Models: Fable 5.2, Opus 5.6 (the default), Opus 5.5, Sonnet 5.6 and Haiku 5.5. Effort: low, medium,
+high, very high, maximum, or automatic (high for bills and promises, medium for the archive). More effort
+takes longer and uses more of your plan, or costs more with an API key. Every answer shows its model and
+effort, so the same question can be asked twice and the answers compared.
+
 **Any other chat LLM** (Claude, ChatGPT, Gemini), by hand:
 
 1. **Export file** downloads one Markdown file; **Copy** puts the same text on the clipboard. It holds
@@ -93,7 +100,7 @@ word, a source for every judged claim, valid URLs. Problems are dropped or downg
 warnings. Answers are stored in `data/enrichments/` (kept out of git), shown as AI-written next to the
 Saeima's data, never replace it, and can be deleted in Methods.
 
-**Several AIs.** The newest answer of each AI (model, and whether it came from the API, a file or the
+**Several AIs.** The newest answer of each AI (model, effort, and whether it came from the API, a file or the
 clipboard) is kept. Buttons above the AI context choose which one to show; **Compare** puts two side by
 side: for a bill, the counts, where the speakers' stances differ (with the rules' reading and the recorded
 vote), the summaries and outcomes, and which web sites each used; under each speech, both stances and

@@ -543,6 +543,16 @@ function cite(refs, a, speeches = {}) {
 const billKey = (term, bill) => `${term}-${bill.replace('/', '_')}`;
 const partyKey = (term, party) => `${term}-${party.replace(/[^A-Za-z]/g, '').toLowerCase()}`;
 const SRC = {code: ['Claude Code', L`Asked through Claude Code on this computer, on your Claude plan`], api: ['API', L`Asked through the Claude API from this app`], paste: [L`pasted`, L`Pasted from the clipboard`], file: [L`file`, L`Imported from a file`]};
+const EFFORT = {auto: L`automatic`, low: L`low`, medium: L`medium`, high: L`high`, xhigh: L`very high`, max: L`maximum`};
+const effortOf = a => EFFORT[a?._effort || a?.effort] ? L`${EFFORT[a._effort || a.effort]} effort` : '';
+const MODEL_NOTE = {'claude-fable-5-2': L`The strongest and the most expensive model.`, 'claude-opus-5-6': L`The newest Opus: a good choice for most questions.`,
+  'claude-opus-5-5': L`The previous Opus.`, 'claude-sonnet-5-6': L`Faster than Opus and about half the price.`, 'claude-haiku-5-5': L`The fastest and cheapest, meant for simple tasks.`};
+// model and effort for the next Claude runs: one choice for the whole app, remembered on the server
+const runPick = (s, kind) => `<div class="runpick"><label>${L`Model`}<select data-pick="model">${s.models.map(m => `<option value="${esc(m.id)}" ${m.id === s.model_id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+  <label>${L`Effort`}<select data-pick="effort">${s.efforts.map(e => `<option value="${e}" ${e === s.effort ? 'selected' : ''}>${esc(EFFORT[e] || e)}${e === 'auto' && kind ? ` (${esc(EFFORT[s.auto_effort[kind]])})` : ''}</option>`).join('')}</select></label>
+  <p class="small">${MODEL_NOTE[s.model_id] || ''} ${L`With more effort Claude thinks and checks longer: slower, and more of your plan or budget.`}${kind ? '' : ' ' + L`Automatic: high for bills and promises, medium for the archive.`}</p></div>`;
+const picked = root => { const v = k => root?.querySelector(`[data-pick=${k}]`)?.value; return v('model') ? {model: v('model'), effort: v('effort')} : {}; };
+const wirePick = (root, change) => root.querySelectorAll('[data-pick]').forEach(el => el.onchange = () => change(picked(root), el.dataset.pick));
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)})
   .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d; });
 function dialog(html) {
@@ -555,7 +565,7 @@ function dialog(html) {
 const aiTools = t => `<div class="aitools">
   <span class="split"><a class="chip" href="${esc(t.href)}" download data-tip="${L`Download a Markdown file with instructions, the official context and the evidence, for a chat LLM with web search (Claude, ChatGPT, Gemini)`}">${L`⤓ Export file`}</a><button class="chip" data-act="copy" data-tip="${L`Copy the same text to the clipboard, to paste into a chat LLM`}">${L`⧉ Copy`}</button></span>
   <span class="split"><label class="chip" data-tip="${L`Import the JSON answer an LLM gave, from a file`}"><input type="file" data-act="file" accept=".json,.txt,.md" hidden><span class="lbl">${L`⤒ Import file`}</span></label><button class="chip" data-act="paste" data-tip="${L`Import the answer you copied from the chat`}">${L`⎘ Paste answer`}</button></span>
-  <span class="split claude"><button class="chip" data-act="ask" data-tip="${L`Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import`}">${L`✦ Ask Claude`}</button><button class="chip" data-act="cfg" aria-label="${L`Claude settings`}" data-tip="${L`Claude settings: API key`}">⚙</button></span>
+  <span class="split claude"><button class="chip" data-act="ask" data-tip="${L`Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import`}">${L`✦ Ask Claude`}</button><button class="chip" data-act="cfg" aria-label="${L`Claude settings`}" data-tip="${L`Claude settings: model, effort, sign-in`}">⚙</button></span>
   <span class="job small" id="aijob" data-key="${esc(t.key)}" aria-live="polite"></span></div>`;
 function wireAITools(t, done) {
   const root = $('.aitools'); if (!root) return;
@@ -642,7 +652,7 @@ async function claudeSettings(after) {
     const codeState = c.ready ? L`<span class="status good">Connected</span> Claude Code ${esc(c.version || '')} found; the bridge is running.`
       : !c.running ? L`<span class="status bad">Not running</span> The bridge starts with the app: close the app and start it again with <code>launch.cmd</code>.`
       : L`<span class="status bad">Not found</span> The <code>claude</code> command is not installed on this computer (claude.com/claude-code).`;
-    d.innerHTML = `<h3>${L`Claude settings`}</h3>
+    d.innerHTML = `<h3>${L`Claude settings`}</h3>${runPick(s)}
      <fieldset class="engines"><legend class="small">${L`Ask Claude runs with`}</legend>
       <label class="eng"><input type="radio" name="eng" value="code" ${s.engine === 'code' ? 'checked' : ''}><span>${L`<b>Claude Code on this computer</b> – your Claude login and plan (Pro, Max…): runs count toward the plan's usage limits, with no API tokens or cost.`}
         <span class="small">${codeState}</span></span></label>
@@ -661,6 +671,10 @@ async function claudeSettings(after) {
      </fieldset>
      <p class="small" id="cnote" aria-live="polite">${note}</p>
      <div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`;
+    wirePick(d, async (choice, which) => {
+      try { draw(await post('/api/claude/choice', choice), L`✓ Saved for the next runs.`); d.querySelector(`[data-pick=${which}]`)?.focus(); after?.(); }
+      catch (err) { d.querySelector('#cnote').innerHTML = `<span class="errtext">✗ ${esc(trMsg(err.message))}</span>`; }
+    });
     d.querySelectorAll('[name=eng]').forEach(r => r.onchange = async () => {
       try { await post('/api/claude/engine', {engine: r.value}); draw(await load(), L`Ask Claude now runs with ${r.value === 'code' ? L`Claude Code on this computer` : L`the API key`}.`); after?.(); }
       catch (err) { d.querySelector('#cnote').innerHTML = `<span class="errtext">✗ ${esc(trMsg(err.message))}</span>`; }
@@ -695,23 +709,34 @@ async function askClaude(t, done) {
   const s = await fetch('/api/claude').then(r => r.json()).catch(() => ({configured: false}));
   if (!s.configured) { claudeSettings(); return; }
   const d = dialog(`<h3>${L`Ask ${esc(s.model)}`}</h3><p class="muted">${L`Preparing the export…`}</p>`);
+  const what = {kind: t.kind, term: t.term, bill: t.bill, party: t.party, lang: LANG};
+  let n = 0;
+  const draw = async (choice = {}, focus) => {
+  const mine = ++n;
   let e;
-  try { e = await post('/api/claude/estimate', {kind: t.kind, term: t.term, bill: t.bill, party: t.party, lang: LANG}); }
-  catch (err) { d.innerHTML = `<h3>${L`Ask Claude`}</h3><p>${L`Could not prepare the export: ${esc(trMsg(err.message))}`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`; return; }
-  const code = e.engine === 'code';
+  try { e = await post('/api/claude/estimate', {...what, ...choice}); }
+  catch (err) { if (mine !== n) return; d.innerHTML = `<h3>${L`Ask Claude`}</h3><p>${L`Could not prepare the export: ${esc(trMsg(err.message))}`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`; return; }
+  if (mine !== n) return;  // the choice was changed again meanwhile
+  const code = e.engine === 'code', long = ['xhigh', 'max'].includes(e.effort);
   d.innerHTML = `<h3>${L`Ask ${esc(e.model)} about ${esc(e.label)}`}</h3>
    <p>${L`${code ? L`Claude Code on this computer` : L`Claude, through the API,`} reads the same file as the export – about ${num(e.tokens)} tokens${e.counted ? '' : L` (estimated)`} – searches the web, and answers in the import format. The answer is checked like an import and shown next to the other AIs' answers.`}</p>
+   ${runPick({...s, model_id: e.model_id, effort: e.effort}, t.kind)}
    <div class="adds">${code ? `<div><b>${L`Your Claude plan`}</b><span>${L`counts toward its usage limits; no API tokens or cost`}</span></div>`
       : `<div><b>$${e.low.toFixed(2)}–${e.high.toFixed(2)}</b><span>${L`rough cost at API list prices; the real cost is shown with the answer`}</span></div>`}
-    <div><b>${L`2–10 min`}</b><span>${L`usual time; you can leave this page meanwhile`}</span></div></div>
+    <div><b>${long ? L`over 10 min` : L`2–10 min`}</b><span>${L`usual time; you can leave this page meanwhile`}</span></div></div>
    ${e.error ? `<p class="small errtext">${code ? esc(trMsg(e.error)) : L`The API could not be reached to count tokens: ${esc(trMsg(e.error))}. The run will probably fail the same way.`}</p>` : ''}
    <p class="small">${L`The file holds only public Saeima records. ${code ? L`Change the engine in the Claude settings (⚙).` : L`It goes to Anthropic's API.`}`}</p>
    <div class="row end"><button class="chip" data-close>${L`Cancel`}</button><button class="chip" type="submit">${L`Ask Claude`}</button></div>`;
+  wirePick(d, (c, which) => { d.querySelector('[type=submit]').disabled = true; draw(c, which); });
+  if (focus) d.querySelector(`[data-pick=${focus}]`)?.focus();
   d.querySelector('[type=submit]').onclick = async () => {
+    const choice = picked(d);
     d.close();
-    try { const j = await post('/api/claude/run', {kind: t.kind, term: t.term, bill: t.bill, party: t.party, lang: LANG}); watchJob(j.id, t.key, done); }
+    try { const j = await post('/api/claude/run', {...what, ...choice}); watchJob(j.id, t.key, done); }
     catch (err) { const el = $('#aijob'); if (el) { el.className = 'job small err'; el.textContent = 'Claude: ' + trMsg(err.message); } flash(toolBtn('ask'), L`✗ Not started`, 'fail'); }
   };
+  };
+  await draw();
 }
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function watchJob(id, key, done) {
@@ -723,7 +748,7 @@ function watchJob(id, key, done) {
     if (!j) { el.className = 'job small err'; el.textContent = L`The Claude run was lost: the app restarted while it ran.`; return; }
     if (j.status === 'running') {
       el.className = 'job small';
-      el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(trMsg(j.model))}: ${esc(trMsg(j.phase))} · ${L`${j.searches} web lookups`} · ${mmss(Date.now() / 1000 - j.started)} <button class="link" id="aistop">${L`Stop`}</button>`;
+      el.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(trMsg(j.model))} (${effortOf(j)}): ${esc(trMsg(j.phase))} · ${L`${j.searches} web lookups`} · ${mmss(Date.now() / 1000 - j.started)} <button class="link" id="aistop">${L`Stop`}</button>`;
       $('#aistop').onclick = () => post('/api/claude/cancel?id=' + id, {});
       setTimeout(tick, 2500);
     } else if (j.status === 'done') {
@@ -749,11 +774,12 @@ const aiSel = (key, answers) => {
   return {mode: s.mode === 'compare' && b ? 'compare' : 'one', a, b};
 };
 const setAiSel = (key, s) => localStorage.setItem('ai:' + key, JSON.stringify(s));
-const aiName = a => `${a.model} · ${SRC[a._source || a.source]?.[0] || L`file`} · ${(a._imported || a.imported || '').slice(0, 10)}`;
+const byModel = a => a.model + (effortOf(a) ? ` (${effortOf(a)})` : '');
+const aiName = a => `${byModel(a)} · ${SRC[a._source || a.source]?.[0] || L`file`} · ${(a._imported || a.imported || '').slice(0, 10)}`;
 const AB = x => `<span class="ab ${x}" aria-label="${L`answer ${x.toUpperCase()}`}">${x.toUpperCase()}</span>`;
 function aiPicker(answers, sel) {
   const id = a => a._id || a.id;
-  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` ${L`· cost $${(a._usage || a.usage).cost.toFixed(2)}`}` : ''}">${esc(a.model)} <span class="small">${esc(SRC[a._source || a.source]?.[0] || L`file`)} · ${esc((a._imported || a.imported || '').slice(0, 10))}</span></button>`).join('');
+  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` ${L`· cost $${(a._usage || a.usage).cost.toFixed(2)}`}` : ''}">${esc(a.model)} <span class="small">${effortOf(a) ? esc(effortOf(a)) + ' · ' : ''}${esc(SRC[a._source || a.source]?.[0] || L`file`)} · ${esc((a._imported || a.imported || '').slice(0, 10))}</span></button>`).join('');
   const opts = cur => answers.map(a => `<option value="${esc(id(a))}" ${cur === id(a) ? 'selected' : ''}>${esc(aiName(a))}</option>`).join('');
   return `<div class="aipick" role="group" aria-label="${L`Which AI answer to show`}">${one}${answers.length > 1 ? `<button class="chip" data-ai="compare" aria-pressed="${sel.mode === 'compare'}" data-tip="${L`Two answers side by side, with where they disagree`}">${L`⇆ Compare`}</button>` : ''}</div>
    ${sel.mode === 'compare' && answers.length > 2 ? `<div class="row">${AB('a')}<select data-ab="a" aria-label="${L`Answer A`}">${opts(sel.a)}</select>${AB('b')}<select data-ab="b" aria-label="${L`Answer B`}">${opts(sel.b)}</select></div>` : ''}`;
@@ -781,29 +807,44 @@ function siteDiff(A, B) {
 }
 
 // ---------------------------------------------------------------- bills
+// the columns of the bills table: name, whether the first click puts the largest first, what it sorts by if not plain
+const BILL_COLS = {number: [L`Number`, false], title: [L`Title`, false], date: [L`Last sitting`, true],
+  result: [L`Latest result`, true, L`Sort by how clearly it passed: votes for minus against and abstained. Bills without a vote come last.`],
+  speeches: [L`Speeches`, true], parties: [L`Parties in the debate`, true, L`Sort by how many parties spoke`], ai: [L`AI`, true, L`Sort by the number of AI answers`]};
 async function bills(arg) {
   if (arg) return billView(arg);
   const st = {text: sessionStorage.getItem('bq') || ''};
   view.innerHTML = `<div class="head"><h1>${L`Bills and decisions`}</h1><p>${L`Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context: ask Claude from here, or export it to any chat LLM and import the answer.`}</p>
    <div class="row"><input id="bq" type="search" placeholder="${L`Filter by title or number, e.g. airBaltic, 22/Lp15`}" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="${L`Filter bills`}">
-   <select id="bk" aria-label="${L`Kind`}"><option value="">${L`All kinds`}</option><option value="bill">${L`Bills`}</option><option value="draft decision">${L`Draft decisions`}</option><option value="request">${L`Requests`}</option><option value="question">${L`Questions`}</option></select></div></div><div id="blist"><p class="muted">${L`Loading…`}</p></div>`;
-  let runs = 0;
+   <select id="bk" aria-label="${L`Kind`}"><option value="">${L`All kinds`}</option><option value="bill">${L`Bills`}</option><option value="draft decision">${L`Draft decisions`}</option><option value="request">${L`Requests`}</option><option value="question">${L`Questions`}</option></select>
+   <label class="only-phone">${L`Sort by`} <select id="bsort">${Object.entries(BILL_COLS).map(([k, [name, down]]) => [down, !down].map(d => `<option value="${k}:${+d}">${esc(name)} ${d ? '↓' : '↑'}</option>`).join('')).join('')}</select></label></div></div><div id="blist"><p class="muted">${L`Loading…`}</p></div>`;
+  let runs = 0, everything = false;
+  let [by, down] = (sessionStorage.getItem('bs') || 'date:1').split(':'); down = down === '1';
+  if (!BILL_COLS[by]) { by = 'date'; down = true; }
+  const sortBy = (k, d) => { by = k; down = d; sessionStorage.setItem('bs', `${k}:${+d}`); return run(everything); };
+  const head = k => { const [name, first, tip] = BILL_COLS[k], on = by === k;
+    return `<th ${k === 'speeches' ? 'class="num"' : ''} aria-sort="${on ? (down ? 'descending' : 'ascending') : 'none'}"><button class="sort" data-sort="${k}" data-tip="${esc(tip || L`Sort by this column; click again to reverse`)}">${esc(name)}<span aria-hidden="true">${on ? (down ? '▼' : '▲') : '↕'}</span></button></th>`; };
   const run = async (all = false) => {
+    everything = all;
     const mine = ++runs;
     sessionStorage.setItem('bq', $('#bq').value); sessionStorage.setItem('bk', $('#bk').value);
-    const d = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value, limit: all ? 5000 : 200});
+    const d = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value, limit: all ? 5000 : 200, sort: by, desc: down});
     if (mine !== runs) return;  // a slower answer to an earlier filter
     const rows = d.rows;
-    $('#blist').innerHTML = rows.length ? `<p class="small">${L`${num(d.total)} debated in the ${ord(term)} Saeima${d.total > rows.length ? L`, newest ${rows.length} shown – filter above or <button class="link" id="ball">show all</button>` : ''}. Results: votes for–against–abstained. Bars: debate speeches per party; striped part argued against.`}</p>
-     <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>${L`Number`}</th><th>${L`Title`}</th><th>${L`Last sitting`}</th><th>${L`Latest result`}</th><th class="num">${L`Speeches`}</th><th>${L`Parties in the debate`}</th><th></th></tr></thead><tbody>
+    $('#blist').innerHTML = rows.length ? `<p class="small">${L`${num(d.total)} debated in the ${ord(term)} Saeima${d.total > rows.length ? L`, the first ${rows.length} shown – filter above or <button class="link" id="ball">show all</button>` : ''}. Results: votes for–against–abstained. Bars: debate speeches per party; striped part argued against.`}</p>
+     <div class="card"><div class="scroll"><table class="stack"><thead><tr>${Object.keys(BILL_COLS).map(head).join('')}</tr></thead><tbody>
      ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td><a class="rowlink clamp" href="#bills/${encodeURIComponent(r.bill)}">${esc(r.title)}</a><div class="small">${esc(tr(r.kind || ''))}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
        <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${result(r.last_result)}</td><td class="num"><span class="only-phone">${L`speeches:`} </span>${r.speeches}</td>
-       <td>${sides(r.sides)}</td><td>${r.llm ? `<span class="badge ai" data-tip="${L`${r.llm} AI answer${r.llm > 1 ? L`s – open the bill to compare them` : ''}`}">AI${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
+       <td>${sides(r.sides)}</td><td>${r.llm ? `<span class="badge ai" data-tip="${L`${r.llm} AI answer${r.llm > 1 ? L`s – open the bill to compare them` : ''}`}">${L`AI`}${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
       : ($('#bq').value || $('#bk').value) ? `<p>${L`No bill of the ${ord(term)} Saeima matches.`}</p>` : `<p>${L`No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data).`}</p>`;
     $('#blist').querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
     if ($('#ball')) $('#ball').onclick = () => run(true);
+    $('#bsort').value = `${by}:${+down}`;
+    $('#blist').querySelectorAll('[data-sort]').forEach(b => b.onclick = async () => {
+      const k = b.dataset.sort; await sortBy(k, by === k ? !down : BILL_COLS[k][1]); $(`#blist [data-sort=${k}]`)?.focus(); });
   };
   let t; $('#bq').oninput = () => { clearTimeout(t); t = setTimeout(() => run(), 250); }; $('#bk').onchange = () => run();
+  $('#bsort').onchange = e => { const [k, d] = e.target.value.split(':'); sortBy(k, d === '1'); };
   $('#bk').value = sessionStorage.getItem('bk') || '';
   await run();
 }
@@ -899,7 +940,7 @@ function llmBill(a, who, nSpeeches) {
   const args = side => (a.arguments || []).filter(x => x.side === side);
   const timeline = a.timeline || [];
   const tl = t => `<li><b>${esc(t.date)}</b> ${esc(t.event)} ${origin(t.sources)}${cite(t.sources, a, who)}</li>`;
-  return `${movedNote(a)}<p class="small">${L`${esc(a.model)} read the exported file (the explanatory memo, the Titania page and ${a._moved?.length ? tr('the') : nSpeeches} speech${!a._moved?.length && nSpeeches === 1 ? '' : 'es'}) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.`}</p>
+  return `${movedNote(a)}<p class="small">${L`${esc(byModel(a))} read the exported file (the explanatory memo, the Titania page and ${a._moved?.length ? tr('the') : nSpeeches} speech${!a._moved?.length && nSpeeches === 1 ? '' : 'es'}) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.`}</p>
    <div class="adds">
     <div><b>${web}</b><span>${L`of ${points.length} points use web sources`}</span></div>
     <div><b>${claims.length}</b><span>${L`claims from the debate checked${claims.length ? `: ${[['supported', vc('supported')], ['disputed', vc('disputed')], ['false', vc('false')], ['unverifiable', vc('unverifiable')]].filter(x => x[1]).map(x => `${x[1]} ${tr(x[0])}`).join(', ')}` : ''}`}</span></div>
@@ -1061,6 +1102,7 @@ async function ask(arg) {
     <p>${L`Ask in your own words. Claude looks for what deputies said about it in the 12th–15th Saeima and answers only from those speeches, with a quote and a link for every statement.`}</p>
     <form id="af" class="askbox"><textarea id="aq" rows="2" maxlength="500" placeholder="${esc(EX[0])}" aria-label="${L`Your question`}">${esc(typed)}</textarea>
      <button class="chip primary" type="submit" id="ago">${L`✦ Ask`}</button><button class="chip" type="button" id="acfg" aria-label="${L`Claude settings`}">⚙</button></form>
+    <div id="apick"></div>
     <p class="small">${L`Try: ${EX.map(x => `<button class="link" data-ex="${esc(x)}">${esc(x)}</button>`).join(' · ')}`}</p>
     <p class="small" id="ajob" aria-live="polite"></p></div>
    <div id="ares">${key && !got ? `<p>${L`This question has no stored answer.`}</p>` : ''}</div>
@@ -1068,7 +1110,9 @@ async function ask(arg) {
   if (got) archiveAnswer(got, key);
   const box = $('#aq');
   view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { box.value = b.dataset.ex; box.focus(); });
-  $('#acfg').onclick = () => claudeSettings();
+  const showPick = s => { const el = $('#apick'); if (!el || !s.models) return; el.innerHTML = runPick(s, 'archive');
+    wirePick(el, (c, which) => post('/api/claude/choice', c).then(r => { showPick(r); $(`#apick [data-pick=${which}]`)?.focus(); }).catch(err => say(esc(trMsg(err.message)), true))); };
+  $('#acfg').onclick = () => claudeSettings(() => fetch('/api/claude').then(r => r.json()).then(showPick).catch(() => {}));
   box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#af').requestSubmit(); } };
   const say = (html, bad) => { const el = $('#ajob'); if (el) { el.className = 'small' + (bad ? ' errtext' : ''); el.innerHTML = html; } };
   $('#af').onsubmit = async e => {
@@ -1078,7 +1122,7 @@ async function ask(arg) {
     try {
       const s = await fetch('/api/claude').then(r => r.json());
       if (!s.configured) { $('#ago').disabled = false; claudeSettings(); return; }
-      const j = await post('/api/archive/ask', {question: box.value, lang: LANG});
+      const j = await post('/api/archive/ask', {question: box.value, lang: LANG, ...picked($('#apick'))});
       follow(j.id);
     } catch (err) { say(esc(trMsg(err.message)), true); if ($('#ago')) $('#ago').disabled = false; }
   };
@@ -1092,7 +1136,7 @@ async function ask(arg) {
     if (!j) { say(L`The Claude run was lost: the app restarted while it ran.`, true); $('#ago').disabled = false; return; }
     if (j.status === 'running') {
       $('#ago').disabled = true;
-      say(`<span class="spin" aria-hidden="true"></span>${esc(trMsg(j.model))}: ${esc(trMsg(j.step || j.phase))} · ${mmss(Date.now() / 1000 - j.started)} · ${L`usually 1–3 minutes`} <button class="link" id="astop">${L`Stop`}</button>`);
+      say(`<span class="spin" aria-hidden="true"></span>${esc(trMsg(j.model))} (${effortOf(j)}): ${esc(trMsg(j.step || j.phase))} · ${mmss(Date.now() / 1000 - j.started)}${['low', 'medium'].includes(j.effort) ? ` · ${L`usually 1–3 minutes`}` : ''} <button class="link" id="astop">${L`Stop`}</button>`);
       $('#astop').onclick = () => post('/api/claude/cancel?id=' + id, {});
       setTimeout(() => follow(id), 1500);
       return;
@@ -1103,6 +1147,8 @@ async function ask(arg) {
     say(j.status === 'cancelled' ? L`Stopped` : esc(trMsg(j.error)), j.status !== 'cancelled');
   };
   fetch('/api/claude').then(r => r.json()).then(s => {  // a question asked earlier may still be running
+    if (mine !== routeSeq) return;
+    showPick(s);
     const j = s.jobs.find(x => x.kind === 'archive' && x.status === 'running');
     if (j && mine === routeSeq) { if (!box.value) box.value = j.label; follow(j.id); }
   }).catch(() => {});
@@ -1123,7 +1169,7 @@ function archiveAnswer(got, key) {
     ${a.points.length ? `<ol class="points">${a.points.map(p => `<li><p>${esc(p.text)}</p>${p.quotes.map(quote).join('')}</li>`).join('')}</ol>` : ''}
     ${a.change ? `<h4>${L`Did it change?`}</h4><p>${esc(a.change.text)}</p>${a.change.quotes.map(quote).join('')}` : ''}
     ${a.missing ? `<h4>${L`What the speeches do not show`}</h4><p>${esc(a.missing)}</p>` : ''}
-    <p class="small">${L`Written by ${esc(a.model)} on ${esc((a._imported || '').slice(0, 10))} from ${read.length} passages${years.length ? ` (${years[0]}–${years.at(-1)})` : ''}. Every quote was checked word for word against the speech; whether what was said is true was not. The search can miss speeches.`}${dropped ? ' ' + L`${dropped} statements without a matching quote were deleted.` : ''}</p>
+    <p class="small">${L`Written by ${esc(byModel(a))} on ${esc((a._imported || '').slice(0, 10))} from ${read.length} passages${years.length ? ` (${years[0]}–${years.at(-1)})` : ''}. Every quote was checked word for word against the speech; whether what was said is true was not. The search can miss speeches.`}${dropped ? ' ' + L`${dropped} statements without a matching quote were deleted.` : ''}</p>
     <details><summary>${L`What was searched`}</summary><p class="small">${limits.length ? `<b>${L`Limited to:`}</b> ${esc(limits.join(' · '))}<br>` : ''}<b>${L`By meaning:`}</b> ${(P.phrases || []).map(esc).join(' · ')}${P.words?.length ? `<br><b>${L`By word:`}</b> ${P.words.map(esc).join(', ')}` : ''}${P.unknown_people?.length ? `<br><b>${L`Not found among deputies:`}</b> ${esc(P.unknown_people.join(', '))}` : ''}</p></details>
     <details><summary>${L`The ${read.length} passages Claude read, from ${new Set(read.map(r => r.speech)).size} speeches (${used} quoted)`}</summary>${read.map(r => { const s = sp[r.speech]; return s ? `<div class="evid"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span>${r.used ? `<span class="badge">${L`quoted`}</span>` : ''}</div><p>${esc(r.passage)}</p></div>` : ''; }).join('')}</details></div>`;
   $('#ares').querySelectorAll('[data-ai]').forEach(b => b.onclick = () => { setAiSel(sk, {mode: 'one', a: b.dataset.ai}); archiveAnswer(got, key); });
@@ -1210,7 +1256,7 @@ function aiPromises(ans, promises) {
   const vs = promises.map(p => p.verdicts[ans.id]).filter(Boolean);
   const n = k => vs.filter(v => v.status === k).length;
   const web = vs.filter(v => isWeb(v.evidence)).length;
-  return `<p class="small">${L`${esc(ans.model)} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.plan ? L` (through Claude Code, on your Claude plan)` : ans.usage?.cost != null ? L` (cost $${ans.dec(usage.cost.toFixed(2))})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.`}</p>
+  return `<p class="small">${L`${esc(byModel(ans))} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.plan ? L` (through Claude Code, on your Claude plan)` : ans.usage?.cost != null ? L` (cost $${ans.dec(usage.cost.toFixed(2))})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.`}</p>
    <div class="adds">${ORDER.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>${L`verdicts use web sources`}</span></div></div>
    ${vbar(vs)}${srcList(ans)}
    ${ans.warnings.length ? `<details><summary>${L`${ans.warnings.length} import warnings`}</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
@@ -1289,7 +1335,7 @@ async function llmImports() {
    <p class="small">${L`Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.`}</p>
    <div class="row"><span class="small">${L`<b>Ask Claude:</b> ${cl?.configured ? L`ready – ${esc(trMsg(cl.via))}, using ${esc(cl.model)}.` : cl?.engine === 'code' ? L`Claude Code on this computer is not ready: see the Claude settings.` : L`no API key: add one in the Claude settings.`}`}</span><button class="chip" id="mcfg">${L`⚙ Claude settings`}</button></div>
    ${rows?.length ? `<div class="scroll"><table><thead><tr><th>${L`Added`}</th><th>${L`What`}</th><th>${L`Model`}</th><th>${L`How`}</th><th class="num">${L`Cost`}</th><th class="num">${L`Warnings`}</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(when(r.imported))}</td>
-     <td>${r.kind === 'archive' ? `<a href="#ask/${encodeURIComponent(r.key)}">${esc(r.question)}</a>` : r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">${L`promises ${esc(r.party)}, ${ord(r.term)}`}</a>`}</td><td>${esc(r.model)}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
+     <td>${r.kind === 'archive' ? `<a href="#ask/${encodeURIComponent(r.key)}">${esc(r.question)}</a>` : r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">${L`promises ${esc(r.party)}, ${ord(r.term)}`}</a>`}</td><td>${esc(r.model)}${effortOf(r) ? `<div class="small">${esc(effortOf(r))}</div>` : ''}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
      <td class="num">${r.cost != null ? '$' + dec(r.cost.toFixed(2)) : '–'}</td><td class="num">${r.warnings}</td>
      <td><button class="chip" data-del="${esc(r.path)}">${L`Delete`}</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="small">${L`No AI answers yet.`}</p>`}`;
   $('#mcfg').onclick = () => claudeSettings(() => llmImports().catch(() => {}));

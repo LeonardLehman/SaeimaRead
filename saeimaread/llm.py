@@ -460,11 +460,13 @@ def _load(f: Path) -> dict | None:
     clean_answer(data)  # answers imported before the cleaning existed
     data["_id"] = f.relative_to(STORE).as_posix()
     data["_source"] = data.get("_source") or "file"
+    if data["_source"] in ("code", "api") and not data.get("_effort"):  # before the effort could be chosen
+        data["_effort"] = "medium" if data.get("kind") == "archive" else "high"
     return data
 
 
 def answers(kind: str, key: str) -> list[dict]:
-    """The newest answer of every AI (model + how it came in) for a bill or a party, newest first.
+    """The newest answer of every AI (model, effort and how it came in) for a bill or a party, newest first.
     Older answers of the same AI stay on disk and in the Methods list, but are not shown next to the data."""
     d = STORE / kind / key
     seen, out = set(), []
@@ -472,7 +474,7 @@ def answers(kind: str, key: str) -> list[dict]:
         data = _load(f)
         if not data:
             continue
-        who = (re.sub(r"\s+", " ", str(data.get("model") or "")).strip().lower(), data["_source"])
+        who = (re.sub(r"\s+", " ", str(data.get("model") or "")).strip().lower(), data["_source"], data.get("_effort"))
         if who in seen:
             continue
         seen.add(who)
@@ -492,7 +494,7 @@ def listing() -> list[dict]:
         if not d:
             continue
         out.append({"path": d["_id"], "kind": d.get("kind"), "key": d.get("_key"), "term": d.get("term"),
-                    "bill": d.get("bill"), "party": d.get("party"), "question": d.get("question"), "lang": d.get("lang"), "model": d.get("model"), "imported": d.get("_imported"),
+                    "bill": d.get("bill"), "party": d.get("party"), "question": d.get("question"), "lang": d.get("lang"), "model": d.get("model"), "effort": d.get("_effort"), "imported": d.get("_imported"),
                     "file": d.get("_file"), "source": d["_source"], "cost": (d.get("_usage") or {}).get("cost"),
                     "warnings": len(d.get("_warnings") or [])})
     return out

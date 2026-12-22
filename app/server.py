@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sqlite3
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -360,14 +361,40 @@ def _check_header(request: Request) -> None:
         raise HTTPException(403, "missing X-SaeimaRead header")
 
 
+_LV_ORDER = str.maketrans({**dict(zip("āēīōū", "aeiou")), **{c: b + "\uffff" for c, b in zip("čģķļņŗšž", "cgklnrsz")}})
+
+
+def _lv_key(s: str) -> str:
+    """Latvian alphabetical order: long vowels as short ones, č after c, š after s…; quotes and spaces ahead of the title left out."""
+    return re.sub(r"^\W+", "", (s or "").lower()).translate(_LV_ORDER)
+
+
+def _margin(result: str | None) -> int | None:
+    """Votes for minus the rest: above zero it passed (a bill needs more votes for than against and abstained together)."""
+    m = re.match(r"par (\d*), pret (\d*)(?:, atturas (\d*))?", result or "")
+    return int(m[1] or 0) - int(m[2] or 0) - int(m[3] or 0) if m else None
+
+
+# what a click on each column of the bills table sorts by; None = nothing to sort by, always last
+BILL_SORT = {
+    "number": lambda r: (int(m[1]), m[2]) if (m := re.match(r"(\d+)/?(.*)", r["bill"])) else None,
+    "title": lambda r: _lv_key(r["title"]) or None,
+    "date": lambda r: r["last_date"] or None,
+    "result": lambda r: _margin(r["last_result"]),
+    "speeches": lambda r: r["speeches"],
+    "parties": lambda r: (len(r["sides"]), r["speeches"]),
+    "ai": lambda r: r["llm"],
+}
+
+
 @app.get("/api/bills")
-def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = True, limit: int = Query(200, ge=1, le=5000)):
+def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = True, limit: int = Query(200, ge=1, le=5000),
+              sort: str = Query("date", pattern="^(" + "|".join(BILL_SORT) + ")$"), desc: bool = True):
     from saeimaread import llm
 
     rows = q("SELECT * FROM bills WHERE term=? " + ("AND speeches>0 " if debated else "") + "ORDER BY last_date DESC, bill", term)
     want = _fold(text)
     rows = [r for r in rows if (not want or want in _fold(r["title"] or "") or want in r["bill"].lower()) and (not kind or r["kind"] == kind)]
-    total, rows = len(rows), rows[:limit]
     sides = defaultdict(dict)
     for r in q("""SELECT bill, faction, SUM(position='support') sup, SUM(position='oppose') opp, COUNT(*) n FROM speeches
                   WHERE term=? AND bill IS NOT NULL AND kind='member' AND role='debate' GROUP BY bill, faction""", term):
@@ -380,7 +407,10 @@ def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = Tr
         r["sides"] = sides.get(r["bill"], {})
         key = _bill_key(term, r["bill"])
         r["llm"] = len(llm.answers("bill", key)) if key in answered else 0
-    return {"total": total, "rows": rows}
+    # sorted before the cut, so the first rows are the first of the whole term; equal rows stay newest first
+    by = BILL_SORT[sort]
+    rows = sorted((r for r in rows if by(r) is not None), key=by, reverse=desc) + [r for r in rows if by(r) is None]
+    return {"total": len(rows), "rows": rows[:limit]}
 
 
 @app.get("/api/bill")
@@ -542,7 +572,7 @@ def api_promises(term: int = 15, party: str = ""):
             for v in ans["promises"]:
                 if v["id"] in by_id:
                     by_id[v["id"]]["verdicts"][ans["_id"]] = {**v, "sources": [sources[e] for e in v["evidence"] if e in sources]}
-            answers[code].append({"id": ans["_id"], "model": ans["model"], "source": ans["_source"], "imported": ans["_imported"],
+            answers[code].append({"id": ans["_id"], "model": ans["model"], "source": ans["_source"], "imported": ans["_imported"], "effort": ans.get("_effort"),
                                   "warnings": ans.get("_warnings", []), "sources": ans.get("sources", []), "judged": len(ans["promises"]),
                                   "usage": ans.get("_usage")})
     return {"terms": {t: sorted(v.values(), key=lambda x: -x["n"]) for t, v in sorted(parties.items(), reverse=True)},
@@ -644,6 +674,7 @@ async def api_archive_ask(request: Request):
     _check_header(request)
     _claude_ready()
     body = await request.json()
+    _choose(body)
     try:
         return ask.start_archive(body.get("question"), _lang(body), DB, semantic_index, embed.embed_texts)
     except ValueError as e:
@@ -684,6 +715,26 @@ async def api_claude_engine(request: Request):
         raise HTTPException(422, str(e)) from None
 
 
+@app.post("/api/claude/choice")
+async def api_claude_choice(request: Request):
+    """Remember which Claude model and effort the next runs use: {"model": id, "effort": "auto" | "low" … "max"}."""
+    from saeimaread import ask
+
+    _check_header(request)
+    _choose(await request.json())
+    return ask.status()
+
+
+def _choose(body: dict) -> None:
+    """A run can bring its own model and effort; they are remembered like a change in the settings."""
+    from saeimaread import ask
+
+    try:
+        ask.set_choice(body.get("model"), body.get("effort"))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(422, str(e)) from None
+
+
 @app.post("/api/claude/test")
 def api_claude_test(request: Request):
     """A one-word Claude Code run: is the bridge up and Claude Code signed in?"""
@@ -717,8 +768,10 @@ async def api_claude_estimate(request: Request):
     from saeimaread import ask
 
     _check_header(request)
-    kind, key, label, text = await run_in_threadpool(_ask_target, await request.json())
-    return {**await run_in_threadpool(ask.estimate, text), "configured": ask.status()["configured"], "label": label}
+    body = await request.json()
+    _choose(body)
+    kind, key, label, text = await run_in_threadpool(_ask_target, body)
+    return {**await run_in_threadpool(ask.estimate, text, kind), "configured": ask.status()["configured"], "label": label}
 
 
 @app.post("/api/claude/run")
@@ -729,7 +782,9 @@ async def api_claude_run(request: Request):
 
     _check_header(request)
     _claude_ready()
-    kind, key, label, text = await run_in_threadpool(_ask_target, await request.json())
+    body = await request.json()
+    _choose(body)
+    kind, key, label, text = await run_in_threadpool(_ask_target, body)
     try:
         return ask.start(kind, key, label, text, lambda data: llm.validate(data, DB, promises_data()))
     except ValueError as e:

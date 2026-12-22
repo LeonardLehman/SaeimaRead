@@ -351,7 +351,7 @@ class AskClaude(unittest.TestCase):
         from saeimaread import ask, llm
         with tempfile.TemporaryDirectory() as d, mock.patch.object(llm, "STORE", Path(d)), \
                 mock.patch.object(ask, "_client", return_value=self.fake_client(replies)):
-            job = {"kind": "bill", "key": key, "engine": "api", "cost": None, "started": 0, "searches": 0, "chars": 0, "phase": "", "_cancel": cancel}
+            job = {"kind": "bill", "key": key, "engine": "api", "model_id": "claude-opus-5-5", "effort": "high", "cost": None, "started": 0, "searches": 0, "chars": 0, "phase": "", "_cancel": cancel}
 
             def check(data):
                 data["_key"] = f"{data['term']}-{data['bill'].replace('/', '_')}"
@@ -495,15 +495,17 @@ class ClaudeCodeBridge(unittest.TestCase):
         from saeimaread import claude_code
         search = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {}}]}}
         result = {"type": "result", "subtype": "success", "is_error": False, "result": "{}", "total_cost_usd": 1.2,
-                  "modelUsage": {"claude-haiku-5-5": {"outputTokens": 9000}, "claude-opus-5-5": {"outputTokens": 900}}}
+                  "modelUsage": {"claude-haiku-5-5": {"outputTokens": 9000}, "claude-opus-5-6": {"outputTokens": 900}}}
         res, got, seen = self.run_bridge([{"type": "system", "subtype": "init"}, search, result])
         self.assertEqual(res["result"], "{}")
         self.assertEqual(sum(len(claude_code.web_calls(e)) for e in got), 1)
-        self.assertEqual(claude_code.model_of(res), "claude-opus-5-5")   # not Haiku, which only digests web pages
+        self.assertEqual(claude_code.model_of(res), "claude-opus-5-6")   # not Haiku, which only digests web pages
         self.assertEqual(claude_code.model_of({"modelUsage": {"claude-haiku-5-5": {"outputTokens": 9000},
-                                                              "claude-opus-5-5[1m]": {"outputTokens": 10}}}), "claude-opus-5-5[1m]")
+                                                              "claude-opus-5-6[1m]": {"outputTokens": 10}}}), "claude-opus-5-6[1m]")
         self.assertEqual(seen["prompt"], "the export")
-        self.assertEqual(seen["req"]["model"], "claude-opus-5-5")
+        self.assertEqual((seen["req"]["model"], seen["req"]["fallback"]), ("claude-opus-5-6", "claude-sonnet-5-6"))
+        # Haiku chosen: its own answer, though the digests of web pages are by Haiku too
+        self.assertEqual(claude_code.model_of({"modelUsage": {"claude-haiku-5-5": {"outputTokens": 10}}}, "claude-haiku-5-5"), "claude-haiku-5-5")
 
     def test_signed_out_is_explained(self):
         from saeimaread import claude_code
@@ -532,6 +534,49 @@ class ClaudeCodeBridge(unittest.TestCase):
             self.assertEqual(ask.engine(), "code")
             ask.set_engine("api")
             self.assertEqual(ask.engine(), "api")
+
+    def test_model_and_effort_choice(self):
+        import tempfile
+        from unittest import mock
+
+        from saeimaread import ask, claude_code
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ask, "SETTINGS", Path(d) / "claude.json"), \
+                mock.patch.object(ask, "_jobs", {}), mock.patch.object(ask.threading, "Thread"):
+            self.assertEqual(ask.choice(), ("claude-opus-5-6", "auto"))
+            self.assertEqual([ask._launch(k, "x", "x", "", None)["effort"] for k in ("bill", "archive")], ["high", "medium"])
+            ask._jobs.clear()
+            ask.set_choice("claude-sonnet-5-6", "xhigh")
+            ask.set_engine("api")  # does not forget the choice
+            self.assertEqual(ask.choice(), ("claude-sonnet-5-6", "xhigh"))
+            job = ask._launch("bill", "x", "x", "", None)
+            ask.set_choice(effort="low")  # a run that is going keeps its own
+            self.assertEqual((job["model_id"], job["effort"]), ("claude-sonnet-5-6", "xhigh"))
+            for bad in ({"model": "claude-x; rm"}, {"effort": "huge"}):
+                with self.assertRaises(ValueError):
+                    ask.set_choice(**bad)
+            self.assertEqual(ask.choice(), ("claude-sonnet-5-6", "low"))
+            ask.SETTINGS.write_text('{"model": "gone", "effort": 7}', encoding="utf-8")
+            self.assertEqual(ask.choice(), ("claude-opus-5-6", "auto"))
+        self.assertEqual(set(ask.MODELS), set(claude_code.FALLBACK))
+        self.assertLessEqual(set(ask.MODELS), set(ask.NAMES))
+        client = mock.Mock()
+        client.messages.count_tokens.return_value.input_tokens = 20000
+        high = {}
+        with mock.patch.object(ask, "engine", return_value="api"), mock.patch.object(ask, "_client", return_value=client):
+            for m, e in (("claude-opus-5-6", "high"), ("claude-opus-5-6", "max"), ("claude-sonnet-5-6", "high"), ("claude-haiku-5-5", "high")):
+                with mock.patch.object(ask, "choice", return_value=(m, e)):
+                    r = ask.estimate("x")
+                self.assertEqual((r["model_id"], r["effort"]), (m, e))
+                self.assertLess(r["low"], r["high"])
+                high[m, e] = r["high"]
+        self.assertEqual(client.messages.count_tokens.call_args.kwargs["model"], "claude-haiku-5-5")
+        costs = list(high.values())
+        self.assertTrue(costs[1] > costs[0] > costs[2] > costs[3], costs)
+        r = ask._request("x", effort="max", model="claude-haiku-5-5")
+        self.assertEqual((r["model"], r["output_config"], r["max_tokens"]), ("claude-haiku-5-5", {"effort": "max"}, 128000))
+        u = {"input_tokens": 100_000, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "web_search_requests": 0}
+        self.assertAlmostEqual(ask.cost(u, "claude-haiku-5-5"), 0.01)
+        self.assertAlmostEqual(ask.cost({**u, "input_tokens": 200_000}, "claude-haiku-5-5"), 0.1)  # the long-prompt price
 
 
 class DataFixes(unittest.TestCase):
@@ -711,6 +756,16 @@ class Latvian(unittest.TestCase):
 
 
 class Server(unittest.TestCase):
+    def test_bills_sort_keys(self):
+        from app import server
+        words = ["Šķiroties", "“Čaka iela”", "Ceļš", "Sēde", "Āda", "Zeme", "Adata"]
+        self.assertEqual(sorted(words, key=server._lv_key), ["Āda", "Adata", "Ceļš", "“Čaka iela”", "Sēde", "Šķiroties", "Zeme"])
+        self.assertEqual(server._margin("par 74, pret 10, atturas 3 Likums"), 61)
+        self.assertEqual(server._margin("par 20, pret 60"), -40)
+        self.assertIsNone(server._margin("Izskatīts"))
+        num = server.BILL_SORT["number"]
+        self.assertEqual(sorted(["100/Lp14", "9/Lp14", "9/Lm14"], key=lambda b: num({"bill": b})), ["9/Lm14", "9/Lp14", "100/Lp14"])
+
     def test_only_local_host_names_are_answered(self):
         # a foreign domain pointed at 127.0.0.1 (DNS rebinding) must not reach the API
         from app import server

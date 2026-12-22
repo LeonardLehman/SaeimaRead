@@ -21,14 +21,26 @@ from pathlib import Path
 from . import archive, claude_code, llm
 from .common import ROOT
 
-MODEL = "claude-opus-5-5"
-NAMES = {"claude-opus-5-5": "Claude Opus 5.5", "claude-opus-5": "Claude Opus 5", "claude-opus-4-8": "Claude Opus 4.8",
+# the models to choose from, strongest first, with list prices in $ per million tokens (Claude docs, December 2026)
+MODELS = {
+    "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_write": 10.0, "cache_read": 0.20},
+    "claude-opus-5-6": {"input": 4.0, "output": 20.0, "cache_write": 5.0, "cache_read": 0.20},
+    "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_write": 5.0, "cache_read": 0.20},
+    "claude-sonnet-5-6": {"input": 2.0, "output": 10.0, "cache_write": 2.5, "cache_read": 0.10},
+    # requests over 100,000 tokens cost five times as much: see _price
+    "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_write": 0.125, "cache_read": 0.01},
+}
+MODEL = claude_code.MODEL
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+AUTO_EFFORT = {"bill": "high", "promises": "high", "archive": "medium"}  # "auto": what each kind of question needs
+# rough tokens written, few and many, per effort: runs at high wrote 10,000–50,000
+WRITES = {"low": (3000, 12000), "medium": (5000, 25000), "high": (8000, 45000), "xhigh": (12000, 80000), "max": (20000, 128000)}
+NAMES = {"claude-opus-5-6": "Claude Opus 5.6", "claude-sonnet-5-6": "Claude Sonnet 5.6", "claude-opus-5-5": "Claude Opus 5.5", "claude-opus-5": "Claude Opus 5", "claude-opus-4-8": "Claude Opus 4.8",
          "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-sonnet-5": "Claude Sonnet 5", "claude-haiku-5-5": "Claude Haiku 5.5",
          "claude-fable-5-2": "Claude Fable 5.2"}
-# list prices in $ per million tokens (Claude Opus 5.5), and per web search
-PRICE = {"input": 4.0, "output": 20.0, "cache_write": 5.0, "cache_read": 0.20, "search": 0.01}
+SEARCH_PRICE = 0.01  # $ per web search
 MAX_SEARCHES = 8
-MAX_TOKENS = 64000
+MAX_TOKENS = 64000  # the most the API lets it think and write; twice that at the two highest efforts
 TOOLS = [{"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_SEARCHES}]
 SYSTEM = """You are a careful, neutral research assistant for SaeimaRead, a tool that helps citizens understand
 the Latvian parliament. The user message is an export file with instructions, official records and a JSON
@@ -42,19 +54,49 @@ SETTINGS = ROOT / "data" / "settings" / "claude.json"
 ENGINES = {"code": "Claude Code on this computer (your Claude plan)", "api": "Anthropic API key (paid per token)"}
 
 
-def engine() -> str:
+def _settings() -> dict:
     try:
-        e = json.loads(SETTINGS.read_text(encoding="utf-8")).get("engine")
+        s = json.loads(SETTINGS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        e = None
+        s = {}
+    return s if isinstance(s, dict) else {}
+
+
+def _save_settings(**new) -> None:
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS.with_suffix(".tmp")
+    tmp.write_text(json.dumps({**_settings(), **new}), encoding="utf-8")
+    os.replace(tmp, SETTINGS)
+
+
+def engine() -> str:
+    e = _settings().get("engine")
     return e if e in ENGINES else "code"
 
 
 def set_engine(e: str) -> dict:
     if e not in ENGINES:
         raise ValueError("engine must be code or api")
-    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS.write_text(json.dumps({"engine": e}), encoding="utf-8")
+    _save_settings(engine=e)
+    return status()
+
+
+def choice() -> tuple[str, str]:
+    """The model and effort chosen in the app; effort "auto" depends on the kind of question."""
+    s = _settings()
+    m, e = s.get("model"), s.get("effort")
+    return m if m in MODELS else MODEL, e if e in EFFORTS else "auto"
+
+
+def set_choice(model: str | None = None, effort: str | None = None) -> dict:
+    """Remember a model and/or effort for the next runs; runs that are going keep theirs."""
+    if model is not None and model not in MODELS:
+        raise ValueError("unknown model")
+    if effort is not None and effort != "auto" and effort not in EFFORTS:
+        raise ValueError("unknown effort")
+    new = {k: v for k, v in (("model", model), ("effort", effort)) if v is not None}
+    if new:
+        _save_settings(**new)
     return status()
 
 
@@ -67,7 +109,8 @@ def status() -> dict:
     via = (f"Claude Code {code['version'] or ''} on this computer (your Claude plan)".replace("  ", " ") if e == "code"
            else api["via"])
     return {"engine": e, "engines": ENGINES, "configured": ready, "via": via if ready else None, "code": code, "api": api,
-            "model": NAMES[MODEL]}
+            "model": NAMES[choice()[0]], "model_id": choice()[0], "effort": choice()[1],
+            "models": [{"id": m, "name": NAMES[m]} for m in MODELS], "efforts": ["auto", *EFFORTS], "auto_effort": AUTO_EFFORT}
 
 
 def saved_key() -> str | None:
@@ -131,24 +174,32 @@ def forget_key() -> dict:
     return configured()
 
 
-def _request(text: str, system: str = SYSTEM, effort: str = "high", web: bool = True) -> dict:
-    return dict(model=MODEL, max_tokens=MAX_TOKENS, system=system, **({"tools": TOOLS} if web else {}),
+def _request(text: str, system: str = SYSTEM, effort: str = "high", web: bool = True, model: str = MODEL) -> dict:
+    return dict(model=model, max_tokens=MAX_TOKENS * (2 if effort in ("xhigh", "max") else 1), system=system, **({"tools": TOOLS} if web else {}),
                 messages=[{"role": "user", "content": [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]}],
                 output_config={"effort": effort})
 
 
-def estimate(text: str) -> dict:
+def _price(model: str, prompt_tokens: int) -> dict:
+    p = MODELS.get(model) or MODELS[MODEL]
+    return {k: v * 5 for k, v in p.items()} if model == "claude-haiku-5-5" and prompt_tokens > 100_000 else p
+
+
+def estimate(text: str, kind: str = "bill") -> dict:
     """Tokens in the export (counted by the API when it can be reached, free) and a rough cost range.
     With Claude Code there is no API cost: the run counts toward the Claude plan's usage limits."""
+    model, effort = choice()
+    chosen = {"model": NAMES[model], "model_id": model, "effort": effort}
+    effort = AUTO_EFFORT[kind] if effort == "auto" else effort
     if engine() == "code":
         st = status()
-        return {"engine": "code", "tokens": round(len(text) / 3.2), "counted": False, "model": NAMES[MODEL],
+        return {"engine": "code", "tokens": round(len(text) / 3.2), "counted": False, **chosen,
                 "error": None if st["configured"] else "Claude Code is not ready: " + (
                     "start the app with launch.cmd" if not st["code"]["running"] else "the claude command was not found"),
                 "version": st["code"]["version"]}
     counted, err = None, None
     try:
-        r = _request(text)
+        r = _request(text, model=model)
         counted = _client().messages.count_tokens(model=r["model"], system=r["system"], tools=r["tools"],
                                                   messages=r["messages"]).input_tokens
     except Exception as e:  # no credentials or offline: estimate from the length
@@ -156,11 +207,12 @@ def estimate(text: str) -> dict:
     tokens = counted or round(len(text) / 3.2)
     m = 1e-6
     # low: few searches, a short answer; high: every search, long search results re-read, a long answer
-    low = tokens * PRICE["cache_write"] * m + 3 * PRICE["search"] + 3 * 8000 * PRICE["input"] * m + 8000 * PRICE["output"] * m
-    high = (tokens * PRICE["cache_write"] * m + tokens * 10 * PRICE["cache_read"] * m + MAX_SEARCHES * PRICE["search"]
-            + MAX_SEARCHES * 20000 * PRICE["input"] * m + 40000 * PRICE["output"] * m)
+    p, q, writes = _price(model, tokens + 3 * 8000), _price(model, tokens + MAX_SEARCHES * 20000), WRITES[effort]
+    low = tokens * p["cache_write"] * m + 3 * SEARCH_PRICE + 3 * 8000 * p["input"] * m + writes[0] * p["output"] * m
+    high = (tokens * q["cache_write"] * m + tokens * 10 * q["cache_read"] * m + MAX_SEARCHES * SEARCH_PRICE
+            + MAX_SEARCHES * 20000 * q["input"] * m + writes[1] * q["output"] * m)
     return {"engine": "api", "tokens": tokens, "counted": counted is not None, "error": err, "low": round(low, 2), "high": round(high, 2),
-            "model": NAMES[MODEL], "max_searches": MAX_SEARCHES, "price": PRICE}
+            **chosen, "max_searches": MAX_SEARCHES}
 
 
 def _explain(e: Exception) -> str:
@@ -241,7 +293,7 @@ def start_archive(question: str, lang: str, db: Path, index, embed_texts) -> dic
             raise InterruptedError
         job["passages"] = len(found)
         job["step"] = f"reading {len(found)} passages"
-        texts, model_id, used = _call(job, archive.prompt(question, plan, found, lang), archive.ANSWER_SYSTEM, "medium", web=False)
+        texts, model_id, used = _call(job, archive.prompt(question, plan, found, lang), archive.ANSWER_SYSTEM, web=False)
         _sum(spent, used)
         _finish(job, texts, lambda data: archive.check(data, question, lang, plan, found, db), model_id, spent)
 
@@ -268,8 +320,10 @@ def _launch(kind: str, key: str, label: str, phase: str, work) -> dict:
             if old["status"] != "running":
                 _jobs.pop(old["id"], None)
         eng = engine()
+        model, effort = choice()
         job = {"id": uuid.uuid4().hex[:12], "kind": kind, "key": key, "label": label, "engine": eng,
-               "model": NAMES[MODEL] + (" in Claude Code" if eng == "code" else ""),
+               "model": NAMES[model] + (" in Claude Code" if eng == "code" else ""), "model_id": model,
+               "effort": AUTO_EFFORT[kind] if effort == "auto" else effort,  # kept for the whole run
                "status": "running", "phase": phase, "step": None, "started": time.time(), "finished": None,
                "searches": 0, "passages": None, "chars": 0, "error": None, "answer": None, "warnings": [], "cost": None}
         _jobs[job["id"]] = job
@@ -290,16 +344,17 @@ def _work(job: dict, work) -> None:
         job["finished"] = time.time()
 
 
-def _call(job: dict, text: str, system: str = SYSTEM, effort: str = "high", web: bool = True) -> tuple[list[str], str, dict]:
-    """One request with the job's engine: (texts of the answer, the model that wrote it, usage)."""
-    return (_call_code if job["engine"] == "code" else _call_api)(job, text, system, effort, web)
+def _call(job: dict, text: str, system: str = SYSTEM, effort: str | None = None, web: bool = True) -> tuple[list[str], str, dict]:
+    """One request with the job's engine, model and effort: (texts of the answer, the model that wrote it, usage)."""
+    return (_call_code if job["engine"] == "code" else _call_api)(job, text, system, effort or job["effort"], web)
 
 
-def cost(u: dict) -> float:
+def cost(u: dict, model: str) -> float:
     m = 1e-6
-    return round(u["input_tokens"] * PRICE["input"] * m + u["output_tokens"] * PRICE["output"] * m
-                 + u["cache_creation_input_tokens"] * PRICE["cache_write"] * m + u["cache_read_input_tokens"] * PRICE["cache_read"] * m
-                 + u["web_search_requests"] * PRICE["search"], 4)
+    p = _price(model, u["input_tokens"] + u["cache_creation_input_tokens"] + u["cache_read_input_tokens"])
+    return round(u["input_tokens"] * p["input"] * m + u["output_tokens"] * p["output"] * m
+                 + u["cache_creation_input_tokens"] * p["cache_write"] * m + u["cache_read_input_tokens"] * p["cache_read"] * m
+                 + u["web_search_requests"] * SEARCH_PRICE, 4)
 
 
 def _add_usage(total: dict, usage) -> None:
@@ -314,7 +369,7 @@ def _call_api(job: dict, text: str, system: str, effort: str, web: bool) -> tupl
     before = job["cost"] or 0
     try:
         client = _client()
-        req = _request(text, system, effort, web)
+        req = _request(text, system, effort, web, job["model_id"])
         messages = req.pop("messages")
         extra: dict = {}
         msg, texts = None, []
@@ -347,9 +402,9 @@ def _call_api(job: dict, text: str, system: str, effort: str, web: bool) -> tupl
             raise RuntimeError("Claude declined to answer this request")
         if msg.stop_reason == "max_tokens":
             raise RuntimeError("the answer was cut off at the length limit")
-        return [texts[-1], "".join(texts)], msg.model, {**usage, "cost": cost(usage)}
+        return [texts[-1], "".join(texts)], msg.model, {**usage, "cost": cost(usage, job["model_id"])}
     finally:
-        job["cost"] = round(before + cost(usage), 4)  # also when it failed or was stopped
+        job["cost"] = round(before + cost(usage, job["model_id"]), 4)  # also when it failed or was stopped
 
 
 def _finish(job: dict, texts: list[str], check, model_id: str, usage: dict) -> None:
@@ -366,6 +421,7 @@ def _finish(job: dict, texts: list[str], check, model_id: str, usage: dict) -> N
     data["model"] = NAMES.get(base, model_id)
     data["_source"] = job["engine"]
     data["_model_id"] = model_id
+    data["_effort"] = job["effort"]
     data["_usage"] = {**usage, "seconds": round(time.time() - job["started"])}
     path = llm.store(data, warnings, ("Claude Code" if job["engine"] == "code" else "Claude API") + f" ({model_id})")
     job.update(status="done", phase="done", answer=path.relative_to(llm.STORE).as_posix(), warnings=warnings)
@@ -391,7 +447,8 @@ def _call_code(job: dict, text: str, system: str, effort: str, web: bool) -> tup
             job["phase"] = "reading the file"
 
     job["phase"] = "waiting for Claude Code on this computer"
-    res = claude_code.call(text, system, effort, on_event, lambda: job.get("_cancel"), web=web)
+    res = claude_code.call(text, system, effort, on_event, lambda: job.get("_cancel"), web=web, model=job["model_id"],
+                           timeout=7200 if effort in ("xhigh", "max") else 2400)
     u = res.get("usage") or {}
     stu = u.get("server_tool_use") or {}
     usage = {"input_tokens": u.get("input_tokens", 0), "output_tokens": u.get("output_tokens", 0),
@@ -400,14 +457,16 @@ def _call_code(job: dict, text: str, system: str, effort: str, web: bool) -> tup
              "web_search_requests": stu.get("web_search_requests", 0), "web_fetch_requests": stu.get("web_fetch_requests", 0),
              "web_lookups": job["searches"] - looked,  # counted from the stream; Claude Code's usage does not include them
              "models": sorted(res.get("modelUsage") or {}), "cost": None, "plan": True, "api_value": res.get("total_cost_usd")}
-    return [str(res.get("result") or "")], claude_code.model_of(res), usage
+    return [str(res.get("result") or "")], claude_code.model_of(res, job["model_id"]), usage
 
 
 def test_code() -> dict:
-    """A tiny Claude Code run to check that the bridge works and Claude Code is signed in."""
+    """A tiny Claude Code run to check that the bridge works, Claude Code is signed in and it can use the chosen model."""
+    model = choice()[0]
     try:
-        res = claude_code.call("Reply with the single word: ok", "Answer in one word.", "low", timeout=120)
-        return {"ok": True, "model": NAMES.get(claude_code.model_of(res), claude_code.model_of(res)),
+        res = claude_code.call("Reply with the single word: ok", "Answer in one word.", "low", timeout=120, web=False, model=model)
+        used = re.sub(r"\[.*\]$", "", claude_code.model_of(res, model))
+        return {"ok": True, "model": NAMES.get(used, used),
                 "message": "Claude Code answered: it is signed in and ready."}
     except Exception as e:
         return {"ok": False, "message": str(e)[:400]}

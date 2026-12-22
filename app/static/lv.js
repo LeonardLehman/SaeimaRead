@@ -1,5 +1,53 @@
 // Latvian interface texts. Key: the English text in app.js with {0}, {1}… for the values (see i18n.js).
 const LV = {
+ "AI":
+  "MI",
+ "Automatic: high for bills and promises, medium for the archive.":
+  "Automātiska: augsta likumprojektiem un solījumiem, vidēja arhīvam.",
+ "Claude settings: model, effort, sign-in":
+  "Claude iestatījumi: modelis, piepūle, pieslēgšanās",
+ "Effort":
+  "Piepūle",
+ "Faster than Opus and about half the price.":
+  "Ātrāks par Opus un apmēram uz pusi lētāks.",
+ "Sort by":
+  "Kārtot pēc",
+ "Sort by how clearly it passed: votes for minus against and abstained. Bills without a vote come last.":
+  "Kārtot pēc tā, cik pārliecinoši pieņemts: balsis par mīnus pret un atturas. Bez balsojuma – beigās.",
+ "Sort by how many parties spoke":
+  "Kārtot pēc tā, cik partiju runāja",
+ "Sort by the number of AI answers":
+  "Kārtot pēc MI atbilžu skaita",
+ "Sort by this column; click again to reverse":
+  "Kārtot pēc šīs kolonnas; vēlreiz – pretējā secībā",
+ "The fastest and cheapest, meant for simple tasks.":
+  "Ātrākais un lētākais, domāts vienkāršiem uzdevumiem.",
+ "The newest Opus: a good choice for most questions.":
+  "Jaunākais Opus: laba izvēle vairumam jautājumu.",
+ "The previous Opus.":
+  "Iepriekšējais Opus.",
+ "The strongest and the most expensive model.":
+  "Spēcīgākais un dārgākais modelis.",
+ "With more effort Claude thinks and checks longer: slower, and more of your plan or budget.":
+  "Ar lielāku piepūli Claude domā un pārbauda ilgāk: lēnāk un vairāk tērē plāna limitu vai naudu.",
+ "automatic":
+  "automātiska",
+ "low":
+  "zema",
+ "medium":
+  "vidēja",
+ "high":
+  "augsta",
+ "very high":
+  "ļoti augsta",
+ "maximum":
+  "maksimāla",
+ "over 10 min":
+  "ilgāk par 10 min",
+ "{0} effort":
+  "{0} piepūle",
+ "✓ Saved for the next runs.":
+  "✓ Saglabāts nākamajām reizēm.",
  "the server answered {0}":
   "serveris atbildēja {0}",
  "Independent":
@@ -670,8 +718,8 @@ const LV = {
   "Jautājumi",
  "{0} debated in the {1} Saeima{2}. Results: votes for–against–abstained. Bars: debate speeches per party; striped part argued against.":
   "{1} Saeimā apspriesti: {0}{2}. Rezultāti: par–pret–atturas. Joslas: runas debatēs pa partijām; svītrotā daļa iebilda.",
- ", newest {0} shown – filter above or <button class=\"link\" id=\"ball\">show all</button>":
-  ", rādīti jaunākie {0} – filtrē augstāk vai <button class=\"link\" id=\"ball\">rādi visus</button>",
+ ", the first {0} shown – filter above or <button class=\"link\" id=\"ball\">show all</button>":
+  ", rādīti pirmie {0} – filtrē augstāk vai <button class=\"link\" id=\"ball\">rādi visus</button>",
  "Number":
   "Numurs",
  "Title":

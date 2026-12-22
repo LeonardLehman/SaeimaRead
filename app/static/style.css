@@ -267,6 +267,12 @@ tr.click:hover{background:color-mix(in oklab,var(--card),var(--carmine) 8%)}
 .lang:hover{background:rgba(255,255,255,.24)}
 .lang:focus-visible{outline-color:#fff}
 /* ask the archive */
+.runpick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin:10px 0 12px}
+.runpick label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.runpick p{flex:1 0 100%;margin:0}
+button.sort{background:none;border:0;padding:0;font:inherit;color:inherit;letter-spacing:inherit;cursor:pointer;white-space:nowrap}
+button.sort span{display:inline-block;margin-left:4px;font-size:10px;opacity:.45}
+button.sort:hover,th:not([aria-sort=none])>button.sort{color:var(--ink)}th:not([aria-sort=none])>button.sort span{opacity:1}
 .askbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;max-width:900px}
 .askbox textarea{flex:1 1 320px;font:16px/1.45 var(--font);padding:12px 18px;border-radius:24px;border:1px solid transparent;background:var(--card);color:var(--ink);box-shadow:var(--e1-shadow);resize:vertical}
 .askbox textarea:focus{outline:none;box-shadow:var(--e2-shadow);border-color:var(--carmine)}

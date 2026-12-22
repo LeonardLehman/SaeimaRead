@@ -19,8 +19,10 @@ import uuid
 from .common import ROOT
 
 QUEUE = ROOT / "data" / "claude-queue"
-MODEL = "claude-opus-5-5"
-FALLBACK = "claude-sonnet-5-5"
+MODEL = "claude-opus-5-6"
+# used by Claude Code when the chosen model is overloaded; the stored answer names the model that wrote it
+FALLBACK = {"claude-fable-5-2": "claude-opus-5-6", "claude-opus-5-6": "claude-sonnet-5-6", "claude-opus-5-5": "claude-sonnet-5-6",
+            "claude-sonnet-5-6": "claude-haiku-5-5", "claude-haiku-5-5": "claude-sonnet-5-6"}
 WEB_TOOLS = {"WebSearch", "WebFetch"}
 
 
@@ -62,7 +64,7 @@ def _cleanup(jid: str) -> None:
 
 
 def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelled=lambda: False, timeout: int = 2400,
-         web: bool = True) -> dict:
+         web: bool = True, model: str = MODEL) -> dict:
     """Run one `claude -p` through the bridge; returns the final "result" event of the stream.
     web=False runs without any tool: the answer can only come from the prompt.
     on_event(event) gets every streamed event (assistant messages with their tool calls and text)."""
@@ -77,7 +79,7 @@ def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelle
     f("system.txt").write_text(system, encoding="utf-8")
     f("prompt.md").write_text(prompt, encoding="utf-8")
     tmp = f("tmp")
-    tmp.write_text(json.dumps({"id": jid, "model": MODEL, "fallback": FALLBACK, "effort": effort, "tools": "web" if web else "none"}), encoding="utf-8")
+    tmp.write_text(json.dumps({"id": jid, "model": model, "fallback": FALLBACK.get(model, MODEL), "effort": effort, "tools": "web" if web else "none"}), encoding="utf-8")
     os.replace(tmp, f("request.json"))
     t0, pos, buf, result, gone = time.time(), 0, b"", None, None
     try:
@@ -130,16 +132,16 @@ def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelle
         _cleanup(jid)
 
 
-def model_of(result: dict) -> str:
+def model_of(result: dict, model: str = MODEL) -> str:
     """The model that wrote the answer. Claude Code also runs a small model (Haiku) to digest web pages, which
     can write more tokens than the main one, so the requested model wins, then the fallback, then the busiest."""
     usage = result.get("modelUsage") or {}
-    for want in (MODEL, FALLBACK):
+    for want in (model, FALLBACK.get(model, MODEL)):
         for m in usage:
             if m == want or m.startswith(want + "["):
                 return m
     if not usage:
-        return MODEL
+        return model
     return max(usage, key=lambda m: (usage[m] or {}).get("outputTokens", 0))
 
 
