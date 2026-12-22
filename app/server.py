@@ -168,6 +168,9 @@ def api_topic(topic: str, term: int = 15):
 # ------------------------------------------------------------------ members
 @app.get("/api/deputies")
 def api_deputies(term: int = 15):
+    from saeimaread import facts
+
+    checked = facts.by_person(term, q)
     deps = q("SELECT * FROM deputies WHERE term=? ORDER BY last, first", term)
     sp = {r["person"]: r for r in q(f"""SELECT person, COUNT(*) speeches, SUM(words) words, AVG(heat) heat,
              SUM(applause) applause, COUNT(DISTINCT sitting_id) sittings FROM speeches WHERE {DEBATE} AND term=? GROUP BY person""", term)}
@@ -188,6 +191,7 @@ def api_deputies(term: int = 15):
         d["participation"] = v["cast"] / v["votes"] if v and v["votes"] else None
         d["with_faction"] = v["with_faction"] if v else None
         d["other_terms"] = json.loads(d["other_terms"] or "[]")
+        d["facts"] = checked.get(d["person"])
     return deps
 
 
@@ -232,7 +236,9 @@ def api_deputy(person: str, term: int = 15):
         pp["age"] = this_year() - pp["birth_year"] if pp["birth_year"] else None
         rank = q("SELECT COUNT(*)+1 r, (SELECT COUNT(*) FROM people WHERE words_per_year IS NOT NULL AND years_loaded>=0.5) n FROM people WHERE years_loaded>=0.5 AND words_per_year>?", pp["words_per_year"] or 0)
         pp["wpy_rank"], pp["wpy_of"] = rank[0]["r"], rank[0]["n"]
-    return {"person": pp, "records": rec, "terms": terms, "topics": topics, "timeline": timeline, "positions": positions,
+    from saeimaread import facts
+
+    return {"facts": facts.of(term, q, "person", person), "person": pp, "records": rec, "terms": terms, "topics": topics, "timeline": timeline, "positions": positions,
             "consistency": consistency, "speeches": speeches, "speeches_total": speeches_total, "voting": vstats[0] if vstats else None,
             "rebels": rebels, "rebels_total": rebels_total, "closest_outside": outside[:6], "furthest": similar[-6:][::-1] if similar else [],
             "words": distinctive_words(person, term, [w["text"] for w in words])}
@@ -438,6 +444,27 @@ def api_bill(term: int, bill: str):
         gone = [s["id"] for s in a.get("speeches") or [] if s.get("id") not in here]
         a["_moved"] = q(f"SELECT id, bill, speaker, faction FROM speeches WHERE id IN ({','.join('?' * len(gone))})", *gone) if gone else []
     return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "same_title": llm.same_title(term, bill, DB)}
+
+
+# ------------------------------------------------------------------ parties
+@app.get("/api/parties")
+def api_parties(term: int = 15):
+    from saeimaread import parties
+
+    return parties.overview(term, q)
+
+
+@app.get("/api/party")
+def api_party(party: str, term: int = 15):
+    from saeimaread import llm, parties
+
+    d = parties.detail(term, party, q)
+    if not d:
+        raise HTTPException(404, "no such party in this term")
+    n = sum(1 for p in promises_data() if p["term"] == term and p["code"] == party)
+    ans = llm.latest("promises", _party_key(term, party)) if n else None
+    d["promises"] = {"n": n, "model": ans and ans["model"], "status": Counter(v["status"] for v in ans["promises"]) if ans else {}}
+    return d
 
 
 # ------------------------------------------------------------------ votes

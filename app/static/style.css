@@ -267,6 +267,12 @@ tr.click:hover{background:color-mix(in oklab,var(--card),var(--carmine) 8%)}
 .lang:hover{background:rgba(255,255,255,.24)}
 .lang:focus-visible{outline-color:#fff}
 /* ask the archive */
+.fbar{display:flex;gap:2px;height:14px;margin:4px 0;min-width:60px}
+.fbar i{flex:1 1 0;min-width:3px;border-radius:3px}
+.fbar .good,.f-good{background:var(--good)}.fbar .warn,.f-warn{background:var(--warn)}.fbar .bad,.f-bad{background:var(--bad)}.fbar .none,.f-none{background:var(--axis)}
+.factbox{margin-top:16px;padding:14px 18px;background:var(--plane);border-radius:var(--r-m)}
+.factbox .facts td{background:none}
+.fpeople{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 2em;gap:4px 10px;align-items:center;font-size:13px;margin:8px 0}
 .runpick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin:10px 0 12px}
 .runpick label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .runpick p{flex:1 0 100%;margin:0}

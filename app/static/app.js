@@ -27,7 +27,8 @@ const ord = t => LANG === 'lv' ? t + '.' : t + 'th';
 const yrs = y => y == null ? '–' : y < 1 ? Math.round(y * 12) + (LANG === 'lv' ? ' mēn.' : ' mo') : dec(y.toFixed(1)) + (LANG === 'lv' ? ' g.' : ' y');
 const fc = f => SLOT[f] ? `var(--s${SLOT[f]})` : 'var(--axis)';
 const sw = f => `<i class="sw" style="background:${fc(f)}"></i>`;
-const FNAME = {IND: L`Independent`, 'ST!': 'Stabilitātei!', AS: 'Apvienotais saraksts', NA: 'Nacionālā apvienība', JV: 'Jaunā Vienotība', PRO: 'Progresīvie', LPV: 'Latvija pirmajā vietā', 'SV/AJ': 'Suverēnā vara / Apvienība Jaunlatvieši', ZZS: 'Zaļo un Zemnieku savienība'};
+const FNAME = {IND: L`Independent`, 'ST!': 'Stabilitātei!', AS: 'Apvienotais saraksts', NA: 'Nacionālā apvienība', JV: 'Jaunā Vienotība', PRO: 'Progresīvie', LPV: 'Latvija pirmajā vietā', 'SV/AJ': 'Suverēnā vara / Apvienība Jaunlatvieši', ZZS: 'Zaļo un Zemnieku savienība',
+  'AP!': 'Attīstībai/Par!', JK: 'Jaunā konservatīvā partija', 'Konservatīvie': L`Konservatīvie (the later name of JK)`, 'VIENOTĪBA': 'Vienotība', 'SASKAŅA': 'Saskaņa', LRA: 'Latvijas Reģionu apvienība', NSL: 'No sirds Latvijai', 'VL–TB/LNNK': 'Nacionālā apvienība VL–TB/LNNK'};
 const pct = (x, d = 0) => x == null ? '–' : dec((x * 100).toFixed(d)) + '%';
 const num = x => x == null ? '–' : Math.round(x).toLocaleString(LANG === 'lv' ? 'lv' : 'en');
 const seq = v => `color-mix(in oklab, var(--seq) ${Math.round(Math.min(1, Math.max(0, v)) * 100)}%, var(--mid))`;
@@ -79,7 +80,7 @@ let M = {}, term = 15;
 const view = $('#view');
 
 // ---------------------------------------------------------------- routing
-const ROUTES = {overview, trending, topics, members, seats, bills, votes, promises, ask, search, sessions, methods};
+const ROUTES = {overview, trending, topics, members, parties, seats, bills, votes, promises, ask, search, sessions, methods};
 // "#bills/19/Lp15" typed by hand works like the encoded link: everything after the first slash is the argument
 function place() {
   const h = location.hash.slice(1) || 'overview', i = h.indexOf('/');
@@ -121,6 +122,7 @@ $('#term').addEventListener('change', async e => {
   const [name, arg] = place();
   // a bill belongs to one term, and a person may not have sat in the new one: show that term's list instead
   if (arg && name === 'bills') { location.hash = 'bills'; return; }
+  if (arg && name === 'parties' && !M.factions.some(f => f.term === term && f.faction === arg)) { location.hash = 'parties'; return; }
   if (arg && name === 'members' && !(await deputies().catch(() => [])).some(d => d.person === arg)) { location.hash = 'members'; return; }
   route();
 });
@@ -272,14 +274,18 @@ async function members(person) {
   st.sort ||= 'words'; st.dir ||= -1;
   const facs = [...new Set(deps.map(d => d.faction).filter(Boolean))].sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
   const voted = deps.some(d => d.participation != null);
+  const checked = deps.some(d => d.facts);
+  deps.forEach(d => { const f = d.facts; d.claims = f?.n; d.claims_true = enough(f) ? f.supported / f.n : null; d.claims_false = enough(f) ? f.false / f.n : null; });
   const cols = [
     ['name', L`Member`], ['faction', L`Party`], ['age', L`Age`, L`Age this year, from the birth year (CVK 2026 candidate data, or Wikidata for earlier members)`],
     ['speeches', L`Speeches`], ['words', L`Words`], ['top_topic', L`Main topic`],
     ['years_total', L`Years in Saeima`, L`All terms served since 1993, from the Saeima profile`],
     ['words_per_year', L`Words / year`, L`Debate words per year served in the Saeima, counted over the terms loaded here (12th–15th). Very short tenures extrapolate a few weeks.`],
     ['heat', L`Heat`, L`Heat of the words: exclamations, interjections, sharp language (0–1)`],
-    ...(voted ? [['participation', L`Votes cast`, L`Share of the votes this member took part in`], ['with_faction', L`With party`, L`How often they voted like their own party's majority`]] : [])];
-  const numeric = new Set(['age', 'speeches', 'words', 'years_total', 'words_per_year', 'heat', 'participation', 'with_faction']);
+    ...(voted ? [['participation', L`Votes cast`, L`Share of the votes this member took part in`], ['with_faction', L`With party`, L`How often they voted like their own party's majority`]] : []),
+    ...(checked ? [['claims', L`Claims`, L`Factual claims in this member's speeches that an AI checked. Only debates on bills with an AI answer are covered.`],
+      ['claims_true', L`True`, L`Share of the checked claims that sources support. Shown from ${FEW} claims.`], ['claims_false', L`False`, L`Share of the checked claims that sources contradict; disputed and unverifiable claims are counted apart. Shown from ${FEW} claims.`]] : [])];
+  const numeric = new Set(['age', 'speeches', 'words', 'years_total', 'words_per_year', 'heat', 'participation', 'with_faction', 'claims', 'claims_true', 'claims_false']);
   view.innerHTML = `
   <div class="head"><h1>${L`Members`}</h1><p>${term === 15 ? L`"New" means the Saeima's own profile lists no earlier term; switch that filter off to see everyone.` : L`Deputies of the ${ord(term)} Saeima, including those who left during the term.`} ${L`Names can be typed without diacritics (<i>stepanenko</i> finds Stepaņenko). Click a column to sort.`}</p>
    <div class="row" style="margin-top:10px"><input id="mq" type="search" placeholder="${L`Find a member`}" value="${esc(st.q)}" aria-label="${L`Find a member`}" style="width:min(100%,280px)">
@@ -298,7 +304,8 @@ async function members(person) {
     $('#mt').innerHTML = rows.map(d => `<tr class="click" data-p="${esc(d.person)}"><td><a class="rowlink" href="#members/${encodeURIComponent(d.person)}"><b>${esc(d.name)}</b></a> ${term === 15 ? badge(d) : ''}${term === 15 && d.status === 'previous' ? ` <span class="small">${L`(left)`}</span>` : ''}</td><td style="white-space:nowrap">${sw(d.faction)}${esc(d.faction || '–')}</td>
       <td class="num">${d.age ?? '–'}</td><td class="num">${d.speeches}</td><td class="num">${num(d.words)}</td><td>${esc(d.top_topic ? T(d.top_topic) : '–')}</td>
       <td class="num">${yrs(d.years_total)}</td><td class="num">${num(d.words_per_year)}</td><td class="num">${d.heat == null ? '–' : dec(d.heat.toFixed(2))}</td>
-      ${voted ? `<td class="num">${pct(d.participation)}</td><td class="num">${pct(d.with_faction)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? L`Nobody newly elected matches, but ${hidden} returning ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : L`Nobody matches.`}</td></tr>`;
+      ${voted ? `<td class="num">${pct(d.participation)}</td><td class="num">${pct(d.with_faction)}</td>` : ''}
+      ${checked ? `<td class="num">${d.claims || '–'}</td><td class="num" ${d.facts ? `data-tip="${esc(factTip(d.facts))}"` : ''}>${pct(d.claims_true)}</td><td class="num" ${d.facts ? `data-tip="${esc(factTip(d.facts))}"` : ''}>${pct(d.claims_false)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? L`Nobody newly elected matches, but ${hidden} returning ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : L`Nobody matches.`}</td></tr>`;
     if ($('#mall')) $('#mall').onclick = () => $('#onlyNew').click();
     view.querySelectorAll('#mt tr[data-p]').forEach(tr => tr.onclick = () => { location.hash = 'members/' + encodeURIComponent(tr.dataset.p); });
   };
@@ -312,6 +319,32 @@ async function members(person) {
   if ($('#onlyNew')) $('#onlyNew').onclick = e => { st.onlyNew = !st.onlyNew; e.target.setAttribute('aria-pressed', st.onlyNew); draw(); };
   draw();
   if (person) await profile(person, note);
+}
+
+// ---- fact-check statistics: the claims AI answers checked, counted per member or party
+const FEW = 5;  // below this a percentage says nothing
+const enough = c => !!c && c.n >= FEW;
+const FACTS = ['supported', 'disputed', 'false', 'unverifiable'];
+const factTip = c => `<b>${L`${c.n} claims checked`}</b><br>${FACTS.map(k => `${VERDICT[k][1]}: ${c[k]}`).join('<br>')}`;
+const factBar = c => c.n ? `<span class="fbar" data-tip="${esc(factTip(c))}">${FACTS.filter(k => c[k]).map(k => `<i class="${VERDICT[k][0]}" style="flex-grow:${c[k]}"></i>`).join('')}</span>` : '';
+const factLegend = c => `<div class="legend">${FACTS.map(k => `<span><i class="sw f-${VERDICT[k][0]}"></i>${VERDICT[k][1]} <b>${c[k]}</b>${enough(c) ? ` (${pct(c[k] / c.n)})` : ''}</span>`).join('')}</div>`;
+const factNote = f => `<p class="small">${L`An AI picked out the factual claims in the speeches and checked them on the web. Only debates on the ${f.bills} bills with an AI answer are covered: ${f.read} of ${f.speeches} debate speeches here. This is a sample, and the verdicts can be wrong: open the sources. Disputed and unverifiable claims are not counted as false.`}</p>`;
+function factSection(f) {
+  if (!f.bills) return '';
+  const c = f.counts;
+  return `<section class="factbox"><h3>${L`How often their claims are true`}</h3>
+   ${c.n ? `${factBar(c)}${factLegend(c)}<p class="small">${enough(c) ? L`All members together: ${pct(f.all.supported / f.all.n)} supported, ${pct(f.all.disputed / f.all.n)} disputed, ${pct(f.all.false / f.all.n)} false.` : L`Too few claims for percentages (at least ${FEW} are needed).`}</p>` : `<p class="small">${L`No checked claims by this member yet.`}</p>`}
+   ${factNote(f)}
+   ${c.n ? `<details id="fclaims"><summary>${L`The ${c.n} checked claims`}</summary><div class="chips">${['all', ...FACTS].filter(k => k === 'all' || c[k]).map(k => `<button class="chip" data-v="${k}" aria-pressed="${k === 'all'}">${k === 'all' ? L`All` : VERDICT[k][1]} ${k === 'all' ? c.n : c[k]}</button>`).join('')}</div><div id="flist"></div></details>` : ''}</section>`;
+}
+function wireFacts(root, f) {
+  const box = root.querySelector('#fclaims'); if (!box) return;
+  const draw = v => {
+    box.querySelector('#flist').innerHTML = `<div class="scroll"><table class="facts"><thead><tr><th>${L`Verdict`}</th><th>${L`Claim`}</th><th>${L`Debate`}</th><th>${L`Why`}</th></tr></thead><tbody>${f.claims.filter(c => v === 'all' || c.verdict === v).map(c => `<tr><td>${stat(VERDICT[c.verdict])}</td><td>${esc(c.claim)}</td><td class="small nb"><a href="#bills/${encodeURIComponent(c.bill)}">${esc(c.bill)}</a><br>${esc(c.date)}</td><td class="small">${esc(c.explanation)} ${cite(c.refs, c)} <span class="nb">· ${esc(c.model)}</span></td></tr>`).join('')}</tbody></table></div>`;
+    box.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  };
+  box.querySelectorAll('[data-v]').forEach(b => b.onclick = () => draw(b.dataset.v));
+  draw('all');
 }
 
 async function profile(person, note) {
@@ -339,7 +372,9 @@ async function profile(person, note) {
     <div class="kpi"><b>${cur.heat == null ? '–' : dec(cur.heat.toFixed(2))}</b><span>${L`average heat of words`}</span></div>
     ${d.voting ? `<div class="kpi"><b>${pct(d.voting.cast / d.voting.votes)}</b><span>${L`of ${d.voting.votes} votes cast`}</span></div><div class="kpi"><b>${pct(d.voting.with_faction)}</b><span>${L`votes with own party's majority`}</span></div>` : ''}
     ${(cons.consistent || cons.contradicts) ? `<div class="kpi"><b>${cons.consistent || 0}/${(cons.consistent || 0) + (cons.contradicts || 0) + (cons.partly || 0)}</b><span>${L`stated positions matched the vote`}</span></div>` : ''}
+    ${enough(d.facts.counts) ? `<div class="kpi"><b>${pct(d.facts.counts.supported / d.facts.counts.n)}</b><span>${L`of ${d.facts.counts.n} checked claims true, ${pct(d.facts.counts.false / d.facts.counts.n)} false`}</span></div>` : ''}
    </div>
+   ${factSection(d.facts)}
    <div class="prof">
     <div>
      <h3>${L`Topics`}</h3>${hbars(tp.slice(0, 8).map(t => ({label: topicLink(t.topic), v: t.w, color: fc(rec.faction), tip: L`${t.n} speeches`})), mx) || `<p class="small">${L`No debate speeches yet.`}</p>`}
@@ -362,6 +397,7 @@ async function profile(person, note) {
    </div></div>`;
   wireFullText($('#profile'));
   wireVotes($('#profile'));
+  wireFacts($('#profile'), d.facts);
   $('#prof').scrollIntoView({block: 'start'});
 }
 
@@ -804,6 +840,81 @@ function siteDiff(A, B) {
   const list = xs => xs.length ? xs.map(esc).join(', ') : '–';
   return `<h4>${L`Web sources`}</h4><table class="cmpt"><tbody><tr><td>${L`Sites both used`}</td><td colspan="2">${list(both)}</td></tr>
     <tr><td>${L`Only ${AB('a')}`}</td><td colspan="2">${list(onlyA)}</td></tr><tr><td>${L`Only ${AB('b')}`}</td><td colspan="2">${list(onlyB)}</td></tr></tbody></table>`;
+}
+
+// ---------------------------------------------------------------- parties
+const fname = f => FNAME[f] || f;
+const partyLink = f => `<a class="tlink" href="#parties/${encodeURIComponent(f)}">${esc(fname(f))}</a>`;
+// how a party voted: one word, with the count behind it
+const lineTag = v => { if (!v) return '–'; const [k, n] = [['Par', v.par], ['Pret', v.pret], ['Atturas', v.atturas]].sort((a, b) => b[1] - a[1])[0];
+  const split = v.par + v.pret + v.atturas > n; return n ? `<span class="tag ${{Par: 'support', Pret: 'oppose'}[k] || 'mixed'}">${esc(voteWord(k))}</span>${split ? ` <span class="small nb">${v.par}–${v.pret}–${v.atturas}</span>` : ''}` : '–'; };
+const cut = (s, n = 130) => s.length > n ? s.slice(0, n).trimEnd() + '…' : s;
+// "Deputātu A, B, C… pieprasījums ministram X par…": the names stand in another column
+const shortTitle = t => cut(String(t || '').replace(/^Deputāt\S+ .*? pieprasījums /, '').replace(/^./, c => c.toUpperCase()));
+async function parties(arg) {
+  if (arg) return partyView(arg);
+  const d = await api('parties', {term}), P = d.parties, conf = d.confidence;
+  const mx = Math.max(...P.flatMap(p => [p.word_share, p.seat_share]));
+  view.innerHTML = `<div class="head"><h1>${L`Parties`}</h1><p>${L`What each party in the ${ord(term)} Saeima does: seats, share of the debate, votes and the bills its members handed in. Click a party for its topics, speakers and bills.`}</p></div>
+  <div class="grid"><div class="card span-all"><h3>${L`Who fills the debate`}</h3><p class="small">${L`Bar: share of all debate words. Thin grey line: share of the seats. A longer bar than line means the party speaks more than its size.`}</p>
+   <div class="hbars wide">${hbars(P.map(p => ({label: `${sw(p.faction)}${partyLink(p.faction)}`, v: p.word_share, b: p.seat_share, color: fc(p.faction), tip: `<b>${esc(fname(p.faction))}</b><br>${L`${pct(p.word_share, 1)} of the words, ${pct(p.seat_share, 1)} of the seats`}<br>${L`${num(p.speeches)} speeches, ${num(p.words)} words`}`})), mx, v => pct(v, 1))}</div></div></div>
+  <div class="card" style="margin-top:16px"><h3>${L`Side by side`}</h3><p class="small">${d.seats_now ? L`Seats are today's.` : L`This term is over: seats are the average number of the party's members at a vote, because members changed parties.`} ${conf ? L`Government: the <button class="link" data-vote="${conf.nr}">vote of confidence of ${esc(conf.time.slice(0, 10))}</button>.` : ''}</p>
+   <div class="scroll"><table class="sticky1"><thead><tr><th>${L`Party`}</th><th class="num">${L`Seats`}</th>${conf ? `<th>${L`Government`}</th>` : ''}<th class="num">${L`Speeches`}</th><th class="num" data-tip="${L`Debate words divided by seats`}">${L`Words per seat`}</th><th class="num" data-tip="${L`Members who have spoken in a debate`}">${L`Spoke`}</th><th class="num" data-tip="${L`Share of the votes its members took part in`}">${L`Votes cast`}</th><th class="num" data-tip="${L`Share of votes cast with the party's majority`}">${L`Voted together`}</th><th class="num" data-tip="${L`Bills, draft decisions and requests with more than half of the signatures from this party, and how many of them passed`}">${L`Handed in`}</th>${d.facts.bills ? `<th data-tip="${L`Verdicts of the AI fact-checks on claims made by its members`}">${L`Fact-checks`}</th>` : ''}</tr></thead><tbody>
+   ${P.map(p => `<tr class="click" data-party="${esc(p.faction)}"><td>${sw(p.faction)}<a class="rowlink" href="#parties/${encodeURIComponent(p.faction)}"><b>${esc(p.faction === 'IND' ? FNAME.IND : p.faction)}</b></a></td><td class="num">${num(p.seats)}</td>${conf ? `<td class="nb">${lineTag(p.confidence)}</td>` : ''}<td class="num">${num(p.speeches)}</td><td class="num">${num(p.words / p.seats)}</td><td class="num">${L`${p.spoke} of ${p.members}`}</td><td class="num">${pct(p.cast)}</td><td class="num">${pct(p.cohesion, 1)}</td><td class="num">${p.bills}${p.passed ? ` <span class="small">${L`(${p.passed} passed)`}</span>` : ''}</td>${d.facts.bills ? `<td style="min-width:120px">${factBar(p.facts) || '–'}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+   ${d.facts.bills ? `${factLegend(d.facts.all)}<p class="small">${L`Fact-checks cover the debates on ${d.facts.bills} bills only. The figures above are for all parties together.`}</p>` : ''}</div>`;
+  wireVotes(view);
+  view.querySelectorAll('tr[data-party]').forEach(tr => tr.onclick = () => { location.hash = 'parties/' + encodeURIComponent(tr.dataset.party); });
+}
+const OUTCOME = {passed: ['good', L`Passed`], rejected: ['bad', L`Rejected`], open: ['none', L`Open`]};
+async function partyView(f) {
+  const d = await api('party', {term, party: f});
+  const tw = d.topics.reduce((a, t) => a + t.w, 0) || 1, aw = Object.values(d.topics_all).reduce((a, b) => a + b, 0) || 1;
+  const tp = d.topics.filter(t => t.topic !== 'other').slice(0, 10).map(t => ({...t, v: t.w / tw, b: (d.topics_all[t.topic] || 0) / aw}));
+  const mxS = Math.max(...d.timeline.map(x => x.share), d.seat_share, .01), color = fc(f), c = d.facts.counts;
+  const own = d.submitted.filter(b => b.own), co = d.submitted.length - own.length, n = k => own.filter(b => b.outcome === k).length;
+  const subRows = list => list.map(b => `<tr><td class="nb"><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a></td><td data-tip="${esc(cut(b.title, 400))}">${esc(shortTitle(b.title))}${b.with.length ? `<div class="small">${L`with ${b.with.map(x => sw(x) + esc(x)).join(' ')}`}</div>` : ''}</td><td class="nb">${esc(b.last_date || '')}</td><td>${stat(OUTCOME[b.outcome])}<div class="small">${result(b.last_result)}</div></td></tr>`).join('');
+  const subHead = `<thead><tr><th>${L`Number`}</th><th>${L`Title`}</th><th>${L`Last sitting`}</th><th>${L`State`}</th></tr></thead>`;
+  const status = Object.entries(STATUS).filter(([k]) => d.promises.status[k]);
+  view.innerHTML = `<p><a href="#parties">${L`← All parties`}</a></p>
+  <div class="head"><h1>${esc(fname(f))}</h1><p>${sw(f)}${esc(f === 'IND' ? '' : f + ' · ')}${ord(term)} Saeima${d.confidence ? ` · ${L`<button class="link" data-vote="${d.confidence_vote.nr}">vote of confidence in the government, ${esc(d.confidence_vote.time.slice(0, 10))}</button>:`} ${lineTag(d.confidence)}` : ''}</p>
+   <div class="chips">${d.all.map(x => `<a class="chip" href="#parties/${encodeURIComponent(x)}" ${x === f ? 'aria-current="page"' : ''}>${sw(x)}${esc(x === 'IND' ? FNAME.IND : x)}</a>`).join('')}</div>
+   <div class="row">${d.seats_now ? `<button class="chip" id="pmem">${L`Its members`}</button>` : ''}${d.promises.n ? `<a class="chip" href="#promises/${encodeURIComponent(f)}">${L`Its ${d.promises.n} promises`}</a>` : ''}</div></div>
+  <div class="kpis">
+   <div class="kpi"><b>${num(d.seats)}</b><span>${d.seats_now ? L`seats, ${d.new} of them new members` : L`members at a vote on average; ${d.members} in all`}</span></div>
+   <div class="kpi"><b>${pct(d.word_share)}</b><span>${L`of all debate words, with ${pct(d.seat_share)} of the seats`}</span></div>
+   <div class="kpi"><b>${num(d.speeches)}</b><span>${L`debate speeches, ${num(d.words)} words`}</span></div>
+   <div class="kpi"><b>${d.spoke}/${d.members}</b><span>${L`members have spoken in a debate`}</span></div>
+   ${d.cast != null ? `<div class="kpi"><b>${pct(d.cast)}</b><span>${L`of votes cast`}</span></div>` : ''}
+   ${d.cohesion != null ? `<div class="kpi"><b>${pct(d.cohesion, 1)}</b><span>${L`voted with the party's majority`}</span></div>` : ''}
+   <div class="kpi"><b>${own.length}</b><span>${L`bills and requests handed in, ${n('passed')} passed`}</span></div>
+   ${enough(c) ? `<div class="kpi"><b>${pct(c.supported / c.n)}</b><span>${L`of ${c.n} checked claims true, ${pct(c.false / c.n)} false`}</span></div>` : ''}
+  </div>
+  <div class="grid">
+   <div class="card"><h3>${L`Its agenda`}</h3><p class="small">${L`Share of the party's debate words per topic. Thin grey line: the whole Saeima.`}</p>
+    ${hbars(tp.map(t => ({label: topicLink(t.topic), v: t.v, b: t.b, color, tip: `${L`${t.n} speeches`}<br>${L`${pct(t.v, 1)} here, ${pct(t.b, 1)} in the whole Saeima`}`})), Math.max(...tp.map(t => Math.max(t.v, t.b)), .01), v => pct(v, 1)) || `<p class="small">${L`No debate speeches yet.`}</p>`}</div>
+   <div class="card"><h3>${L`Top speakers`}</h3><p class="small">${L`Debate words. Click a name for the member's profile.`}</p>
+    <div class="hbars wide">${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.words, color, tip: L`${s.speeches} speeches, ${num(s.words)} words`})), d.speakers[0]?.words)}</div>
+    ${d.silent.length ? `<p class="small">${L`No debate speech for this party yet:`} ${d.silent.map(m => `<a href="#members/${encodeURIComponent(m.person)}">${esc(m.name)}</a>`).join(', ')}</p>` : ''}</div>
+   <div class="card span-all"><h3>${L`Share of the debate over time`}</h3><p class="small">${L`Each bar is ${term === M.terms[0].term ? L`a sitting day` : L`a month`}: the party's share of the debate words. Dashed line: its share of the seats (${pct(d.seat_share)}).`}</p>
+    <svg class="fill" viewBox="0 0 600 90" height="110" preserveAspectRatio="none" role="img" aria-label="${L`Share of the debate over time`}">${d.timeline.map((x, i, a) => { const bw = 600 / a.length, h = x.share / mxS * 82; return `<rect x="${i * bw}" y="0" width="${bw}" height="85" fill="transparent" data-tip="${esc(x.period)}: ${L`${pct(x.share, 1)} of the debate, ${x.n} speeches`}"/><rect x="${i * bw + Math.min(1.5, bw * .1)}" y="${85 - h}" width="${Math.min(60, bw - Math.min(3, bw * .2))}" height="${h}" rx="1.5" fill="${color}" pointer-events="none"/>`; }).join('')}<line x1="0" x2="600" y1="${85 - d.seat_share / mxS * 82}" y2="${85 - d.seat_share / mxS * 82}" stroke="var(--ink)" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" pointer-events="none"/><line x1="0" x2="600" y1="85" y2="85" stroke="var(--axis)" vector-effect="non-scaling-stroke"/></svg>
+    <div class="row small" style="justify-content:space-between"><span>${esc(d.timeline[0]?.period || '')}</span><span>${esc(d.timeline.at(-1)?.period || '')}</span></div></div>
+   <div class="card span-all"><h3>${L`What it spoke about most`}</h3><p class="small">${L`Bills and agenda items by the party's debate words, and how it voted in the last vote on them.`}</p>
+    <div class="scroll"><table><thead><tr><th>${L`Bill or agenda item`}</th><th>${L`Topic`}</th><th class="num">${L`Speeches`}</th><th class="num">${L`Words`}</th><th>${L`Calls to vote`}</th><th>${L`Party's vote`}</th></tr></thead><tbody>
+    ${d.items.map(i => `<tr><td data-tip="${esc(cut(i.title || '', 400))}">${i.bill ? `<a href="#bills/${encodeURIComponent(i.bill)}">${esc(shortTitle(i.title))}</a> <span class="small nb">${esc(i.bill)}</span>` : esc(shortTitle(i.title) || '–')}</td><td>${topicLink(i.topic)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td><td class="small nb">${i.sup || i.opp ? L`${i.sup} for · ${i.opp} against` : '–'}</td><td class="nb">${i.vote ? `<button class="link" data-vote="${i.vote.nr}">${lineTag(i.vote)}</button>` : '–'}</td></tr>`).join('')}</tbody></table></div></div>
+   <div class="card span-all"><h3>${L`Bills and requests it handed in`}</h3><p class="small">${L`More than half of the signatures are the party's: ${own.length} (${n('passed')} passed, ${n('rejected')} rejected, ${n('open')} open). The government and committees hand in most other bills.`}</p>
+    ${own.length ? `<div class="scroll"><table>${subHead}<tbody id="psub">${subRows(own.slice(0, 15))}</tbody></table></div>${own.length > 15 ? `<p><button class="chip" id="pmore">${L`Show all ${own.length}`}</button></p>` : ''}` : `<p class="small">${L`None so far.`}</p>`}
+    ${co ? `<details><summary>${L`${co} more signed together with a majority from other parties`}</summary><div class="scroll"><table>${subHead}<tbody>${subRows(d.submitted.filter(b => !b.own).slice(0, 100))}</tbody></table></div>${co > 100 ? `<p class="small">${L`The newest ${100} are shown.`}</p>` : ''}</details>` : ''}</div>
+   ${d.agree.length ? `<div class="card"><h3>${L`Votes like…`}</h3><p class="small">${L`How often the majorities of the two parties voted the same, in ${num(d.votes)} votes.`}</p>
+    <div class="hbars wide">${hbars(d.agree.map(x => ({label: `${sw(x.faction)}${partyLink(x.faction)}`, v: x.agree, color: fc(x.faction), tip: L`${num(x.n)} votes with a clear line in both parties`})), 1, v => pct(v))}</div>
+    ${d.rebels.length ? `<h3 style="margin-top:14px">${L`Most often against the party's majority`}</h3><p class="small">${d.rebels.map(r => `<a href="#members/${encodeURIComponent(r.person)}">${esc(r.name)}</a> ${num(r.n)}`).join(' · ')}</p>` : ''}</div>` : ''}
+   ${d.facts.bills ? `<div class="card"><h3>${L`How often its members' claims are true`}</h3>${c.n ? `${factBar(c)}${factLegend(c)}<p class="small">${L`All members together: ${pct(d.facts.all.supported / d.facts.all.n)} supported, ${pct(d.facts.all.disputed / d.facts.all.n)} disputed, ${pct(d.facts.all.false / d.facts.all.n)} false.`}</p>
+    <div class="fpeople">${d.facts.people.slice(0, 10).map(p => `<a href="#members/${encodeURIComponent(p.person)}">${esc(p.name)}</a>${factBar(p)}<span class="small num">${p.n}</span>`).join('')}</div>` : `<p class="small">${L`No checked claims yet.`}</p>`}${factNote(d.facts)}</div>` : ''}
+   ${status.length ? `<div class="card"><h3>${L`Its election promises`}</h3><p class="small">${L`Verdicts of ${esc(d.promises.model)} on the ${d.promises.n} promises of its programme.`} <a href="#promises/${encodeURIComponent(f)}">${L`Open the promises`}</a></p>
+    ${hbars(status.map(([k, [, label]]) => ({label: esc(label), v: d.promises.status[k], color: `var(--${{good: 'good', warn: 'warn', bad: 'bad'}[STATUS[k][0]] || 'axis'})`})), Math.max(...Object.values(d.promises.status)))}</div>` : ''}
+  </div>`;
+  wireVotes(view);
+  if ($('#pmem')) $('#pmem').onclick = () => { sessionStorage.setItem('mf', JSON.stringify({onlyNew: false, f, q: '', sort: 'words', dir: -1})); location.hash = 'members'; };
+  if ($('#pmore')) $('#pmore').onclick = () => { $('#psub').innerHTML = subRows(own); $('#pmore').parentElement.remove(); };
 }
 
 // ---------------------------------------------------------------- bills
@@ -1394,6 +1505,8 @@ const CAVEATS = [
   [L`Promise tracker`, L`Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party's own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.`],
   [L`Search by meaning`, L`Every debate speech is cut into ~60-word passages and embedded with <i>paraphrase-multilingual-MiniLM-L12-v2</i> (Apache-2.0), run on this computer with ONNX. It knows Latvian less well than English and misses rare terms; use word search for names and exact phrases.`],
   [L`AI context`, L`Imported LLM answers are checked for format, known speech ids and bill numbers, quotes that appear word for word, and a source for every judged claim. They are not checked for truth: open the sources. Exports put the official memo first and ask the model to cite everything and use the same standard for every party. When several AIs answered, compare them: agreement is no proof, but disagreement shows where to look closer.`],
+  [L`Fact-check statistics`, L`Members' and parties' shares of true and false claims count the claims an AI checked in the debates on bills. If several AIs answered one bill, its newest answer counts, so no claim is counted twice. A member with fewer than ${FEW} checked claims gets no percentage. Which debates are covered depends on which bills were analysed here, and the AI chooses which claims to check, so small differences between people mean nothing.`],
+  [L`Parties`, L`Speeches count for the party a member belonged to on the day. In finished terms, seats are the party's average number of members at a vote. A bill counts as a party's when more than half of the deputies who signed it belong to the party.`],
   [L`Audio`, L`Voice intensity exists only for sittings pinned with audio (10 December). It is approximate: no per-speech timestamps.`],
 ];
 }

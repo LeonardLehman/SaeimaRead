@@ -48,6 +48,7 @@ of their own; add names with the `SAEIMA_HOSTS` variable (comma-separated) if yo
 | Bills | every debated bill and draft decision with its Titania number, sortable by any column; per bill: stages and results, the explanatory memo (anotācija), who argued what, how each party voted, every speech, and AI context imported from an LLM |
 | Votes | which parties vote together (whole term or by year), how united each party is, who breaks the party line, the votes that split parties most; click a vote for every deputy's choice |
 | Ask the archive | a question in your own words, answered by Claude only from the speeches found, with a word-for-word quote and a link for every statement |
+| Parties | what each party does: seats, share of the debate against share of the seats, votes, bills handed in, the vote of confidence; per party its topics, top speakers, bills, activity over time, who it votes like, promises and fact-checks |
 | Promises | each party's election programme (2018, 2022, 2026) cut into promises; the closest passages from the party's own deputies and from others, found by meaning; related bills and the party's vote; AI verdicts (kept, broken…) with sources once imported |
 | Search speeches | **Words**: full-text search across all terms; **Meaning**: passages close in meaning, found by a local language model; term/party/topic filters; key quotes highlighted |
 | Sessions | every downloaded sitting: transcript type, counts, votes linked, label source, failures |
@@ -99,6 +100,10 @@ Every answer is checked: the format, every speech id and bill number, quotes tha
 word, a source for every judged claim, valid URLs. Problems are dropped or downgraded and listed as
 warnings. Answers are stored in `data/enrichments/` (kept out of git), shown as AI-written next to the
 Saeima's data, never replace it, and can be deleted in Methods.
+
+**Fact-check statistics.** The claims the AI checked in debates on bills are added up per member (Members table and
+profile) and per party: supported, disputed, false, unverifiable. A bill with several answers counts once, by its
+newest one. Percentages appear from five claims on. Only analysed bills are covered, so it is a sample.
 
 **Several AIs.** The newest answer of each AI (model, effort, and whether it came from the API, a file or the
 clipboard) is kept. Buttons above the AI context choose which one to show; **Compare** puts two side by

@@ -755,6 +755,77 @@ class Latvian(unittest.TestCase):
             self.assertLessEqual(set(re.findall(r"\{(\d+)", lv[k])), set(re.findall(r"\{(\d+)", k)), k)
 
 
+class PartiesAndFacts(unittest.TestCase):
+    def setUp(self):
+        import sqlite3
+        import tempfile
+        from unittest import mock
+
+        from saeimaread import db, facts, llm, parties
+        self.con = sqlite3.connect(":memory:")
+        self.con.row_factory = sqlite3.Row
+        self.con.executescript(db.SCHEMA)
+        self.con.execute("ALTER TABLE speeches ADD COLUMN bill TEXT")  # added when the bills are linked
+        self.q = lambda sql, *a: [dict(r) for r in self.con.execute(sql, a)]
+        ins = lambda t, **v: self.con.execute(f"INSERT INTO {t} ({','.join(chr(34) + k + chr(34) for k in v)}) VALUES ({','.join('?' * len(v))})", list(v.values()))
+        for p, f, st in (("a", "NA", "current"), ("b", "NA", "previous"), ("c", "PRO", "current"), ("d", "PRO", "current")):
+            ins("deputies", person=p, term=15, name=p.upper() + " Ābols", faction=f, status=st, new=0)
+        ins("sittings", id="x", term=15, date="2026-12-01")
+        for i, p, f, bill, w in (("s1", "a", "NA", "1/Lp15", 100), ("s2", "c", "PRO", "1/Lp15", 300), ("s3", "c", "PRO", "2/Lp15", 100)):
+            ins("speeches", id=i, sitting_id="x", term=15, date="2026-12-01", kind="member", role="debate", person=p, speaker=p, faction=f, bill=bill, words=w, topic="tax", agenda="t")
+        ins("bills", term=15, bill="1/Lp15", title="T", kind="bill", submitter="Deputāti C Ābols, D Ābols, A Ābols", last_date="2026-12-01",
+            events='[{"date": "2026-12-01", "result": "par 60, pret 30, atturas 0 Pieņemts"}]')
+        ins("votes", nr=1, term=15, time="2026-12-01T10:00", motive="Uzticības izteikšana Ministru kabinetam", par=1, pret=2, atturas=0)
+        ins("party_votes", nr=1, faction="NA", par=1, pret=0, atturas=0, other=0, majority="Par")
+        ins("party_votes", nr=1, faction="PRO", par=0, pret=2, atturas=0, other=0, majority="Pret")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(self.con.close)
+        self.store = Path(tmp.name)
+        for m in (mock.patch.object(llm, "STORE", self.store), mock.patch.object(facts, "_cache", {}), mock.patch.object(parties, "_cache", {})):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def answer(self, bill, name, model, speeches):
+        import json
+        d = self.store / "bill" / f"15-{bill.replace('/', '_')}"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_text(json.dumps({"format": "x", "kind": "bill", "term": 15, "bill": bill, "model": model, "sources": [{"id": "S1", "url": "https://e.lv", "title": "t"}],
+            "speeches": [{"id": i, "claims": [{"claim": f"{model} {v}", "verdict": v, "explanation": "", "sources": ["S1"]} for v in vs]} for i, vs in speeches.items()]}), encoding="utf-8")
+
+    def test_claims_are_counted_once(self):
+        from saeimaread import facts
+        self.answer("1/Lp15", "1.json", "Old", {"s1": ["false"], "s2": ["false"]})
+        self.answer("1/Lp15", "2.json", "New", {"s1": ["supported"], "s2": ["supported", "disputed"], "s3": ["false"], "gone": ["false"]})
+        self.answer("2/Lp15", "1.json", "New", {"s3": ["unverifiable"]})
+        got = facts.checked(15, self.q)
+        # the newest answer of a bill counts; a speech two bills' answers hold counts in the answer on its own bill
+        self.assertEqual(sorted((c["speech"], c["verdict"]) for c in got["claims"]), [("s1", "supported"), ("s2", "disputed"), ("s2", "supported"), ("s3", "unverifiable")])
+        c = facts.of(15, self.q, "person", "c")
+        self.assertEqual((c["counts"]["n"], c["counts"]["supported"], c["counts"]["false"], c["read"], c["speeches"]), (3, 1, 0, 2, 2))
+        self.assertEqual(facts.of(15, self.q, "faction", "NA")["counts"]["n"], 1)
+        self.answer("2/Lp15", "3.json", "Newer", {"s3": ["false"]})  # a new answer shows without a restart
+        self.assertEqual(facts.by_person(15, self.q)["c"]["false"], 1)
+
+    def test_party_figures(self):
+        from saeimaread import parties
+        o = parties.overview(15, self.q)
+        by = {p["faction"]: p for p in o["parties"]}
+        self.assertEqual((by["NA"]["seats"], by["PRO"]["seats"]), (1, 2))  # who left does not hold a seat
+        self.assertEqual((by["PRO"]["word_share"], by["PRO"]["spoke"], by["PRO"]["members"]), (0.8, 1, 2))
+        self.assertEqual((by["PRO"]["bills"], by["NA"]["bills"], by["NA"]["cosigned"]), (1, 0, 1))
+        self.assertEqual(by["PRO"]["confidence"]["pret"], 2)
+        d = parties.detail(15, "PRO", self.q)
+        self.assertEqual([m["person"] for m in d["silent"]], ["d"])
+        self.assertEqual((d["agree"][0]["faction"], d["agree"][0]["agree"]), ("NA", 0))
+        self.assertIsNone(parties.detail(15, "ZZS", self.q))
+
+    def test_outcome(self):
+        from saeimaread.parties import outcome
+        self.assertEqual([outcome(*x) for x in (("bill", "par 60, pret 30, atturas 0 Pieņemts"), ("bill", "par 60, pret 30, atturas 0 Likums"), ("draft decision", "par 80, pret 0, atturas 0 Paziņojums"),
+                                                ("bill", "par 20, pret 60 Noraidīts"), ("request", None))], ["open", "passed", "passed", "rejected", "open"])
+
+
 class Server(unittest.TestCase):
     def test_bills_sort_keys(self):
         from app import server

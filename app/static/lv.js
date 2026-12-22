@@ -1,5 +1,185 @@
 // Latvian interface texts. Key: the English text in app.js with {0}, {1}… for the values (see i18n.js).
 const LV = {
+ "({0} passed)":
+  "({0} pieņemti)",
+ "<button class=\"link\" data-vote=\"{0}\">vote of confidence in the government, {1}</button>:":
+  "<button class=\"link\" data-vote=\"{0}\">balsojums par uzticību valdībai, {1}</button>:",
+ "All":
+  "Visi",
+ "All members together: {0} supported, {1} disputed, {2} false.":
+  "Visi deputāti kopā: apstiprinās {0}, apstrīdēti {1}, nepatiesi {2}.",
+ "An AI picked out the factual claims in the speeches and checked them on the web. Only debates on the {0} bills with an AI answer are covered: {1} of {2} debate speeches here. This is a sample, and the verdicts can be wrong: open the sources. Disputed and unverifiable claims are not counted as false.":
+  "MI runās atrada apgalvojumus par faktiem un pārbaudīja tos tīmeklī. Aptvertas tikai debates par likumprojektiem, kuriem ir MI atbilde (to ir {0}): šeit {1} no {2} debašu runām. Tā ir izlase, un slēdzieni var būt kļūdaini: atver avotus. Apstrīdētus un nepārbaudāmus apgalvojumus par nepatiesiem neskaita.",
+ "Bar: share of all debate words. Thin grey line: share of the seats. A longer bar than line means the party speaks more than its size.":
+  "Josla: daļa no visiem debašu vārdiem. Tievā pelēkā līnija: daļa no vietām. Ja josla garāka par līniju, partija runā vairāk, nekā atbilst tās lielumam.",
+ "Bill or agenda item":
+  "Likumprojekts vai darba kārtības punkts",
+ "Bills and agenda items by the party's debate words, and how it voted in the last vote on them.":
+  "Likumprojekti un darba kārtības punkti pēc partijas debašu vārdiem un tās balsojums pēdējā balsošanā par tiem.",
+ "Bills and requests it handed in":
+  "Iesniegtie likumprojekti un pieprasījumi",
+ "Bills, draft decisions and requests with more than half of the signatures from this party, and how many of them passed":
+  "Likumprojekti, lēmumu projekti un pieprasījumi, kuros vairāk nekā puse parakstu ir šīs partijas, un cik no tiem pieņemti",
+ "Calls to vote":
+  "Aicinājumi balsot",
+ "Claims":
+  "Apgalvojumi",
+ "Debate":
+  "Debates",
+ "Debate words divided by seats":
+  "Debašu vārdi, dalīti ar vietu skaitu",
+ "Debate words. Click a name for the member's profile.":
+  "Debašu vārdi. Noklikšķini uz vārda, lai atvērtu deputāta profilu.",
+ "Each bar is {0}: the party's share of the debate words. Dashed line: its share of the seats ({1}).":
+  "Katrs stabiņš ir {0}: partijas daļa no debašu vārdiem. Raustītā līnija: tās daļa no vietām ({1}).",
+ "Fact-check statistics":
+  "Faktu pārbaudes statistika",
+ "Fact-checks":
+  "Faktu pārbaude",
+ "Fact-checks cover the debates on {0} bills only. The figures above are for all parties together.":
+  "Pārbaudītas tikai debates par likumprojektiem ar MI atbildi (to ir {0}). Skaitļi augstāk ir par visām partijām kopā.",
+ "Factual claims in this member's speeches that an AI checked. Only debates on bills with an AI answer are covered.":
+  "Apgalvojumi par faktiem šī deputāta runās, ko pārbaudīja MI. Aptvertas tikai debates par likumprojektiem, kuriem ir MI atbilde.",
+ "Government":
+  "Valdība",
+ "Government: the <button class=\"link\" data-vote=\"{0}\">vote of confidence of {1}</button>.":
+  "Valdība: <button class=\"link\" data-vote=\"{0}\">{1} balsojums par uzticību</button>.",
+ "Handed in":
+  "Iesniegti",
+ "How often its members' claims are true":
+  "Cik bieži tās deputātu apgalvojumi ir patiesi",
+ "How often the majorities of the two parties voted the same, in {0} votes.":
+  "Cik bieži abu partiju vairākums balsoja vienādi; balsojumu skaits: {0}.",
+ "How often their claims are true":
+  "Cik bieži apgalvojumi ir patiesi",
+ "Its agenda":
+  "Partijas darba kārtība",
+ "Its election promises":
+  "Vēlēšanu solījumi",
+ "Its members":
+  "Partijas deputāti",
+ "Its {0} promises":
+  "Partijas solījumi ({0})",
+ "Konservatīvie (the later name of JK)":
+  "Konservatīvie (JK vēlākais nosaukums)",
+ "Members who have spoken in a debate":
+  "Deputāti, kuri runājuši debatēs",
+ "Members' and parties' shares of true and false claims count the claims an AI checked in the debates on bills. If several AIs answered one bill, its newest answer counts, so no claim is counted twice. A member with fewer than {0} checked claims gets no percentage. Which debates are covered depends on which bills were analysed here, and the AI chooses which claims to check, so small differences between people mean nothing.":
+  "Deputātu un partiju patieso un nepatieso apgalvojumu daļa skaita apgalvojumus, ko MI pārbaudīja debatēs par likumprojektiem. Ja par likumprojektu atbildējuši vairāki MI, skaita jaunāko atbildi, tāpēc neviens apgalvojums netiek skaitīts divreiz. Ja pārbaudīto apgalvojumu ir mazāk par {0}, procentus nerāda. Tas, kuras debates aptvertas, atkarīgs no šeit analizētajiem likumprojektiem, un pārbaudāmos apgalvojumus izvēlas MI, tāpēc nelielas atšķirības starp cilvēkiem neko nenozīmē.",
+ "More than half of the signatures are the party's: {0} ({1} passed, {2} rejected, {3} open). The government and committees hand in most other bills.":
+  "Vairāk nekā puse parakstu ir šīs partijas: {0} (pieņemti {1}, noraidīti {2}, atvērti {3}). Lielāko daļu pārējo likumprojektu iesniedz valdība un komisijas.",
+ "Most often against the party's majority":
+  "Visbiežāk pret partijas vairākumu",
+ "No checked claims by this member yet.":
+  "Šim deputātam vēl nav pārbaudītu apgalvojumu.",
+ "No checked claims yet.":
+  "Pārbaudītu apgalvojumu vēl nav.",
+ "No debate speech for this party yet:":
+  "Šīs partijas vārdā debatēs vēl nav runājuši:",
+ "None so far.":
+  "Pagaidām nav.",
+ "Open":
+  "Atvērts",
+ "Open the promises":
+  "Atvērt solījumus",
+ "Parties":
+  "Partijas",
+ "Party's vote":
+  "Partijas balsojums",
+ "Passed":
+  "Pieņemts",
+ "Rejected":
+  "Noraidīts",
+ "Seats":
+  "Vietas",
+ "Seats are today's.":
+  "Vietu skaits ir pašreizējais.",
+ "Share of the checked claims that sources contradict; disputed and unverifiable claims are counted apart. Shown from {0} claims.":
+  "Pārbaudīto apgalvojumu daļa, kam avoti ir pretrunā; apstrīdētos un nepārbaudāmos skaita atsevišķi. Rāda, ja apgalvojumu ir vismaz {0}.",
+ "Share of the checked claims that sources support. Shown from {0} claims.":
+  "Pārbaudīto apgalvojumu daļa, ko avoti apstiprina. Rāda, ja apgalvojumu ir vismaz {0}.",
+ "Share of the debate over time":
+  "Daļa no debatēm laika gaitā",
+ "Share of the party's debate words per topic. Thin grey line: the whole Saeima.":
+  "Partijas debašu vārdu daļa katrai tēmai. Tievā pelēkā līnija: visa Saeima.",
+ "Share of the votes its members took part in":
+  "Balsojumu daļa, kuros tās deputāti piedalījās",
+ "Share of votes cast with the party's majority":
+  "Balsu daļa, kas nodota kopā ar partijas vairākumu",
+ "Side by side":
+  "Salīdzinājums",
+ "Speeches count for the party a member belonged to on the day. In finished terms, seats are the party's average number of members at a vote. A bill counts as a party's when more than half of the deputies who signed it belong to the party.":
+  "Runas pieskaita partijai, kurā deputāts bija tajā dienā. Beigušos sasaukumu vietu skaits ir vidējais partijas deputātu skaits balsojumā. Likumprojektu uzskata par partijas iesniegtu, ja tai pieder vairāk nekā puse parakstītāju.",
+ "Spoke":
+  "Runājuši",
+ "State":
+  "Stāvoklis",
+ "The {0} checked claims":
+  "Pārbaudītie apgalvojumi ({0})",
+ "This term is over: seats are the average number of the party's members at a vote, because members changed parties.":
+  "Šis sasaukums ir beidzies: vietu skaits ir vidējais partijas deputātu skaits balsojumā, jo deputāti mainīja partijas.",
+ "Too few claims for percentages (at least {0} are needed).":
+  "Apgalvojumu ir par maz procentiem (vajag vismaz {0}).",
+ "Top speakers":
+  "Aktīvākie runātāji",
+ "True":
+  "Patiesi",
+ "Verdicts of the AI fact-checks on claims made by its members":
+  "MI slēdzieni par tās deputātu apgalvojumiem",
+ "Verdicts of {0} on the {1} promises of its programme.":
+  "{0} slēdzieni par programmas solījumiem ({1}).",
+ "Voted together":
+  "Balso vienoti",
+ "Votes like…":
+  "Balso līdzīgi kā…",
+ "What each party in the {0} Saeima does: seats, share of the debate, votes and the bills its members handed in. Click a party for its topics, speakers and bills.":
+  "Ko dara katra {0} Saeimas partija: vietas, daļa no debatēm, balsojumi un deputātu iesniegtie likumprojekti. Noklikšķini uz partijas, lai redzētu tās tēmas, runātājus un likumprojektus.",
+ "What it spoke about most":
+  "Par ko runāja visvairāk",
+ "Who fills the debate":
+  "Kas aizpilda debates",
+ "Words per seat":
+  "Vārdi uz vietu",
+ "a month":
+  "mēnesis",
+ "a sitting day":
+  "sēžu diena",
+ "bills and requests handed in, {0} passed":
+  "iesniegti likumprojekti un pieprasījumi, pieņemti {0}",
+ "debate speeches, {0} words":
+  "runas debatēs, {0} vārdi",
+ "members at a vote on average; {0} in all":
+  "deputāti vidēji balsojumā; pavisam {0}",
+ "members have spoken in a debate":
+  "deputāti runājuši debatēs",
+ "of all debate words, with {0} of the seats":
+  "no visiem debašu vārdiem, ar {0} vietu",
+ "of votes cast":
+  "balsojumos piedalījušies",
+ "of {0} checked claims true, {1} false":
+  "no {0} pārbaudītiem apgalvojumiem patiesi, {1} nepatiesi",
+ "seats, {0} of them new members":
+  "vietas, no tām jauni deputāti: {0}",
+ "voted with the party's majority":
+  "balsots kopā ar partijas vairākumu",
+ "with {0}":
+  "kopā ar {0}",
+ "{0} claims checked":
+  "Pārbaudīti apgalvojumi: {0}",
+ "{0} for · {1} against":
+  "{0} par · {1} pret",
+ "{0} here, {1} in the whole Saeima":
+  "{0} šeit, {1} visā Saeimā",
+ "{0} more signed together with a majority from other parties":
+  "Vēl {0}, kur vairākums parakstu ir citu partiju",
+ "{0} of the debate, {1} speeches":
+  "{0} no debatēm, {1} runas",
+ "{0} of the words, {1} of the seats":
+  "{0} vārdu, {1} vietu",
+ "{0} votes with a clear line in both parties":
+  "{0} balsojumi, kuros abām partijām bija skaidra nostāja",
+ "← All parties":
+  "← Visas partijas",
  "AI":
   "MI",
  "Automatic: high for bills and promises, medium for the archive.":
