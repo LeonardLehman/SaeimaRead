@@ -69,9 +69,12 @@ def _tokens(name: str) -> frozenset:
 
 def _names(term: int) -> dict[frozenset, str]:
     """Titania lists "Abu Meri Hosams" (surname first, any number of words): find the deputy by the same words."""
+    from .parse import OTHER_NAMES
+
     path = ROOT / "data" / "index" / "deputies.json"
     deps = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-    return {_tokens(d["name"]): d["name"] for d in deps if d["term"] == term}
+    names = {_tokens(d["name"]): d["name"] for d in deps if d["term"] == term}
+    return {_tokens(old): new for old, new in OTHER_NAMES.get(term, {}).items()} | names
 
 
 _days: dict[int, list[dict]] = {}

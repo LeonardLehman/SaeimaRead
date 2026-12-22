@@ -47,7 +47,9 @@ AGENDA_MOTION = re.compile(r"(?:izslēgt no tās|iekļaut tajā)\s+(?:likumproje
 FACTION_CODE = re.compile(r"[A-ZĀČĒĢĪĶĻŅŠŪŽ][A-ZĀČĒĢĪĶĻŅŠŪŽ!/ ]{0,11}")
 INDEPENDENT = re.compile(r"pie frakcijām nepieder", re.I)
 # typos and old names in the transcripts: "SASKA ŅA", "SAKAŅA", "SC" (Saskaņas centrs) are all SASKAŅA
-FACTION_ALIAS = {"SASKA ŅA": "SASKAŅA", "SAKAŅA": "SASKAŅA", "SC": "SASKAŅA"}
+# and Titania's vote lists spell some codes their own way (a lone "." is a deputy outside the factions)
+FACTION_ALIAS = {"SASKA ŅA": "SASKAŅA", "SAKAŅA": "SASKAŅA", "SC": "SASKAŅA",
+                 "VL-TB/LNNK": "VL–TB/LNNK", "KPVLV": "KPV LV", ".": None}
 
 
 def norm_faction(code: str | None) -> str | None:
@@ -121,12 +123,21 @@ def parse_deputies(saeima: int) -> list[dict]:
     return out
 
 
+# Names in the vote lists and transcripts that the deputy lists do not have: {term: {name: name in the deputy list}}.
+# Drelinga: the 14th's list has only the new surname; votes under the old one end on 2023-09-26 and those under the
+# new one begin on 2023-09-28, in the same faction, and no vote has both. Kaimiņš is spelled "Arturs" in Titania.
+OTHER_NAMES = {12: {"Arturs Kaimiņš": "Artuss Kaimiņš"},
+               14: {"Jekaterina Dorošķeviča": "Jekaterina Drelinga", "Zane Skujiņa": "Zane Skujiņa-Rubene"}}
+
+
 class Directory:
     """Resolve 'A. Vīksna' / 'S. T. Levrence' / 'Eduards Zivtiņš' to a deputy."""
 
     def __init__(self, deputies: list[dict]):
         self.deps = deputies
         self.by_full = {fold(d["name"]): d for d in deputies}
+        self.other = [(old.split(), self.by_full[fold(new)]) for t in {d.get("term") for d in deputies}
+                      for old, new in OTHER_NAMES.get(t, {}).items() if fold(new) in self.by_full]
 
     def resolve(self, name: str) -> dict | None:
         name = re.sub(r"\s+", " ", name).strip()
@@ -136,6 +147,9 @@ class Directory:
         initials = [p[0] for p in parts if p.endswith(".")]
         surname = fold(parts[-1])
         cands = [d for d in self.deps if fold(d["last"]) == surname]
+        if not cands:
+            cands = [d for (first, last), d in self.other if fold(last) == surname and
+                     (fold(first) == fold(parts[0]) or fold(first)[:1] in map(fold, initials[:1]))]
         if not cands:  # tolerate one-letter typos such as Pertaviča/Petraviča
             cands = [d for d in self.deps if _close(fold(d["last"]), surname)]
         if not cands and "-" in surname:  # married or changed names: "Ločmele-Luņova" is listed as Ločmele
@@ -171,6 +185,15 @@ def vote_items(agenda: str) -> dict[str, dict]:
     return {v: items.get(i, {}) for v, i in vote_item.items()}
 
 
+def vote_time(page: str) -> str | None:
+    """"12.11.2020 13:36:16", or on some pages of the 12th and 13th Saeima "11/12/2020 01:36:34 PM" (month first)."""
+    m = re.search(r"Datums:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([\d./]+ [\d:]+(?: [AP]M)?)", page)
+    if not m:
+        return None
+    fmt = "%m/%d/%Y %I:%M:%S %p" if "/" in m.group(1) else "%d.%m.%Y %H:%M:%S"
+    return datetime.strptime(m.group(1), fmt).replace(tzinfo=RIGA).isoformat()
+
+
 def parse_vote(unid: str, raw: str, item: dict) -> dict | None:
     """One Titania vote page (its bytes as latin-1 text): who voted how, when and on what."""
     m = re.search(r"voteFullListByNames=\[(.*?)\];", raw, re.S)
@@ -185,11 +208,10 @@ def parse_vote(unid: str, raw: str, item: dict) -> dict | None:
         last, _, first = name.partition(" ")
         rows.append({"name": f"{first} {last}".strip(), "faction": faction, "vote": vote})
     page = htmllib.unescape(raw.encode("latin-1").decode("utf-8", "replace"))
-    when = re.search(r"Datums:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([\d.]+ [\d:]+)", page)
     motive = re.search(r"Balsošanas motīvs:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([^<]+)", page)
     return {
         "id": unid,
-        "time": datetime.strptime(when.group(1), "%d.%m.%Y %H:%M:%S").replace(tzinfo=RIGA).isoformat() if when else None,
+        "time": vote_time(page),
         "motive": motive.group(1).strip() if motive else item.get("title"),
         "agenda_title": item.get("title"),
         "doc_nr": item.get("doc_nr"),

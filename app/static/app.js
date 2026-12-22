@@ -1025,12 +1025,13 @@ async function votes() {
     return;
   }
   const facs = d.parties.map(p => p.faction).sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
+  const wide = facs.length > 6 ? ' span-all' : '';  // more parties than fit in half the page (nine in the 13th Saeima)
   const pair = Object.fromEntries(d.pairs.map(p => [p.a + '|' + p.b, p]));
   view.innerHTML = `<div class="head"><h1>${L`Votes`}</h1>
     <p>${L`How the deputies of the ${ord(term)} Saeima voted in ${num(d.votes)} roll-call votes: which parties vote together, how united each one is, and who breaks the line.`}${partly(term)}</p>
     <div class="chips" role="group" aria-label="${L`Year`}"><button class="chip" data-y="" aria-pressed="${!year}">${L`Whole term`}</button>${d.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === year}">${y}</button>`).join('')}</div></div>
   <div class="grid">
-   <div class="card"><h3>${L`Which parties vote together`}</h3><p class="small">${L`Share of votes in which the majorities of two parties made the same choice. Darker = more often together. Pick a year above to see how it shifted.`}</p>
+   <div class="card${wide}"><h3>${L`Which parties vote together`}</h3><p class="small">${L`Share of votes in which the majorities of two parties made the same choice. Darker = more often together. Pick a year above to see how it shifted.`}</p>
     <div class="scroll"><table class="heat"><thead><tr><th></th>${facs.map(f => `<th>${sw(f)}${esc(f)}</th>`).join('')}</tr></thead><tbody>
     ${facs.map(a => `<tr><td class="nb">${sw(a)}${esc(a)}</td>${facs.map(b => { const p = pair[a + '|' + b]; if (a === b || !p) return '<td class="c"></td>';
       const v = Math.max(0, (p.agree - .3) / .7); return `<td class="c" style="background:${seq(v)};color:${v > .55 ? '#fff' : 'inherit'}" data-tip="${L`${esc(a)} and ${esc(b)}: the same choice in ${pct(p.agree)} of ${num(p.n)} votes`}">${pct(p.agree)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>
@@ -1038,7 +1039,7 @@ async function votes() {
     ${hbars([...d.parties].sort((a, b) => b.cohesion - a.cohesion).map(p => ({label: sw(p.faction) + esc(p.faction), v: p.cohesion, color: fc(p.faction), tip: L`${esc(p.faction)}: ${num(p.votes)} votes`})), 1, v => pct(v, 1))}</div>
    <div class="card"><h3>${L`Who breaks the line most`}</h3><p class="small">${L`Share of a deputy's votes that differed from their party's majority. Free votes and matters of conscience count too, so this is not a mark for or against anyone.`}</p>
     <div class="hbars wide">${hbars(d.rebels.map(r => ({label: `<a href="#members/${encodeURIComponent(r.person)}">${esc(r.name)}</a> <span class="small">${esc(r.faction)}</span>`, v: r.n / r.of, color: fc(r.faction), tip: L`${num(r.n)} of ${num(r.of)} votes`})), d.rebels.length ? d.rebels[0].n / d.rebels[0].of : 1, v => pct(v, 1)) || `<p class="small">${L`None.`}</p>`}</div></div>
-   <div class="card"><h3>${L`Votes that split the parties most`}</h3><p class="small">${L`Click a vote to see who voted how.`}</p>
+   <div class="card${wide}"><h3>${L`Votes that split the parties most`}</h3><p class="small">${L`Click a vote to see who voted how.`}</p>
     <div class="scroll"><table><thead><tr><th>${L`Vote`}</th><th class="num">${L`For–against–abst.`}</th><th class="num">${L`Against the line`}</th></tr></thead><tbody>
     ${d.split.map(v => `<tr class="click" data-vote="${v.nr}"><td><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 130 ? v.motive.slice(0, 130) + '…' : v.motive)}</button></td><td class="num nb">${v.par}–${v.pret}–${v.atturas}</td><td class="num" data-tip="${esc(v.parties)}">${v.n}</td></tr>`).join('')}</tbody></table></div></div>
   </div>`;

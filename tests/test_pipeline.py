@@ -64,6 +64,12 @@ class Speakers(unittest.TestCase):
     def test_changed_surname(self):
         self.assertEqual(parse.Directory(self.deps).resolve("R. Ločmele-Luņova")["id"], "13-regina-locmele")
 
+    def test_new_surname_during_the_term(self):
+        d = parse.Directory([{"id": "x", "first": "Jekaterina", "last": "Drelinga", "name": "Jekaterina Drelinga", "term": 14}])
+        for name in ("J. Dorošķeviča", "Jekaterina Dorošķeviča", "J. Drelinga"):
+            self.assertEqual((d.resolve(name) or {}).get("id"), "x", name)
+        self.assertIsNone(d.resolve("A. Dorošķeviča"))
+
     def test_initials_disambiguate(self):
         d = parse.Directory(self.deps)
         self.assertEqual(d.resolve("V. Stepaņenko")["id"], "15-vjaceslavs-stepanenko")
@@ -79,6 +85,15 @@ class Speakers(unittest.TestCase):
         self.assertEqual(parse.norm_faction("SASKA ŅA"), "SASKAŅA")
         self.assertEqual(parse.norm_faction("JV "), "JV")
         self.assertEqual(parse.norm_faction("KPV  LV"), "KPV LV")
+        self.assertEqual(parse.norm_faction("VL-TB/LNNK"), "VL–TB/LNNK")  # vote lists: hyphen, transcripts: dash
+        self.assertIsNone(parse.norm_faction("."))
+
+    def test_vote_times_in_both_date_formats(self):
+        page = "<span>Datums: </span><b>{} </b></div>"
+        self.assertEqual(parse.vote_time(page.format("12.11.2020 13:36:16")), "2020-11-12T13:36:16+02:00")
+        self.assertEqual(parse.vote_time(page.format("11/12/2020 01:36:34 PM")), "2020-11-12T13:36:34+02:00")
+        self.assertEqual(parse.vote_time(page.format("08/04/2021 12:05:25 AM")), "2021-08-04T00:05:25+03:00")
+        self.assertIsNone(parse.vote_time("<b>no date</b>"))
 
 
 class Transcript(unittest.TestCase):

@@ -261,9 +261,12 @@ def store_vote(con, sid: str | None, term: int, v: dict) -> bool:
         return False
     cast = [html.unescape(r["vote"]) for r in v["votes"]]  # Titania encodes some values twice
     who = [person_key(r["name"]) for r in v["votes"]]
+    parties = [norm_faction(r["faction"]) or "" for r in v["votes"]]
+    if term >= 13:  # the first vote lists of the 13th Saeima still use the National Alliance's old code
+        parties = ["NA" if p == "VL–TB/LNNK" else p for p in parties]
     con.executemany("INSERT OR IGNORE INTO voters VALUES(?,?)", [(k, r["name"]) for k, r in zip(who, v["votes"])])
     con.executemany("INSERT OR IGNORE INTO vote_casts VALUES(?,?,?,?)",
-                    [(new.lastrowid, k, norm_faction(r["faction"]) or "", c) for k, r, c in zip(who, v["votes"], cast)])
+                    [(new.lastrowid, k, p, c) for k, p, c in zip(who, parties, cast)])
     return not is_registration(cast)
 
 
@@ -367,9 +370,10 @@ def build() -> None:
 
     voting(con)
 
-    # short replies ("A. Vīksna. …") carry no faction: use the deputy's most frequent faction that term
-    con.execute("""UPDATE speeches SET faction=(SELECT s2.faction FROM speeches s2 WHERE s2.person=speeches.person
-                   AND s2.term=speeches.term AND s2.faction IS NOT NULL GROUP BY s2.faction ORDER BY COUNT(*) DESC LIMIT 1)
+    # short replies ("A. Vīksna. …") carry no faction: use the deputy's faction in the speech nearest in time
+    con.execute("""UPDATE speeches SET faction=(SELECT faction FROM (
+                     SELECT s2.faction, MIN(ABS(julianday(s2.date) - julianday(speeches.date))) FROM speeches s2
+                     WHERE s2.person=speeches.person AND s2.term=speeches.term AND s2.faction IS NOT NULL))
                    WHERE faction IS NULL AND kind='member'""")
     con.execute("INSERT INTO speeches_fts(speeches_fts) VALUES('rebuild')")
     from . import votes as older
