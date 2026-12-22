@@ -74,15 +74,15 @@ def _names(term: int) -> dict[frozenset, str]:
     return {_tokens(d["name"]): d["name"] for d in deps if d["term"] == term}
 
 
-_days: dict[int, dict[str, list]] = {}
+_days: dict[int, list[dict]] = {}
 
 
-def on_day(term: int, date: str) -> list[list[dict]]:
-    """The downloaded votes cast on a day, one list per agenda (a day can have several sittings)."""
+def _by_day(term: int) -> list[dict]:
+    """The downloaded votes of a term: for each agenda, {day: votes} (None: Titania gives no time)."""
     from .parse import day_of, parse_votes
 
     if term not in _days:
-        days: dict[str, list] = {}
+        out = []
         names = _names(term)
         for a in agendas(term):
             if not (a / FILE).exists():
@@ -97,15 +97,26 @@ def on_day(term: int, date: str) -> list[list[dict]]:
             for v in vs:
                 for r in v["votes"]:
                     r["name"] = names.get(_tokens(r["name"]), r["name"])
-            by: dict[str, list] = {}
+            by: dict[str | None, list] = {}
             for v in vs:
-                if v["time"]:
-                    by.setdefault(day_of(v), []).append(v)
-            for d, g in by.items():
-                days.setdefault(d, []).append(g)
+                by.setdefault(day_of(v), []).append(v)
+            out.append(by)
         _days.clear()  # one term at a time: a term is about 200 MB in memory
-        _days[term] = days
-    return _days[term].get(date, [])
+        _days[term] = out
+    return _days[term]
+
+
+def of_sitting(term: int, date: str, until: str) -> list[list[dict]]:
+    """The votes of the sittings that began on a day, one list per agenda (a day can have several sittings).
+
+    A sitting can run past midnight or over several days (the budget debates do): the later days up to `until`
+    that go on with the same agenda are part of it."""
+    return [[v for d in sorted(k for k in by if k and date <= k <= until) for v in by[d]] for by in _by_day(term) if date in by]
+
+
+def unplaced(term: int, used: set[str]) -> list[dict]:
+    """Votes that belong to no sitting with a transcript."""
+    return [v for by in _by_day(term) for g in by.values() for v in g if v["id"] not in used]
 
 
 def _get(term: int, unid: str) -> str | None:

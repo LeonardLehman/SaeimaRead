@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 from .common import PROCESSED, ROOT
 from .label import TOPIC_LABELS
-from .parse import RIGA, fold, load_index, norm_faction
+from .parse import add_until, day_of, fold, load_index, norm_faction
 
 DB = ROOT / "data" / "saeima.db"
 
@@ -252,6 +252,21 @@ def voting(con) -> None:
             for i in range(len(names)) for j in range(len(names)) if i != j and n[i, j]])
 
 
+def store_vote(con, sid: str | None, term: int, v: dict) -> bool:
+    """Add a vote and who voted how, once; True if it is new and no attendance check."""
+    new = con.execute("INSERT OR IGNORE INTO votes VALUES(NULL,?,?,?,?,?,?,?,?,?,?)", (
+        v["id"], sid, term, v["time"], v["motive"] or "", v.get("doc_nr") or bill_in(v["motive"]),
+        v["totals"]["Par"], v["totals"]["Pret"], v["totals"]["Atturas"], v["totals"]["Nebalsoja"]))
+    if not new.rowcount:
+        return False
+    cast = [html.unescape(r["vote"]) for r in v["votes"]]  # Titania encodes some values twice
+    who = [person_key(r["name"]) for r in v["votes"]]
+    con.executemany("INSERT OR IGNORE INTO voters VALUES(?,?)", [(k, r["name"]) for k, r in zip(who, v["votes"])])
+    con.executemany("INSERT OR IGNORE INTO vote_casts VALUES(?,?,?,?)",
+                    [(new.lastrowid, k, norm_faction(r["faction"]) or "", c) for k, r, c in zip(who, v["votes"], cast)])
+    return not is_registration(cast)
+
+
 def build() -> None:
     # build next to the live file and swap it in at the end, so a running app never reads a half-built database
     tmp = DB.with_name(DB.name + ".new")
@@ -260,6 +275,7 @@ def build() -> None:
     con = sqlite3.connect(tmp)
     con.executescript(SCHEMA)
     idx = json.loads((ROOT / "data" / "index" / "sittings.json").read_text(encoding="utf-8"))
+    add_until(idx["sittings"])
     deps = json.loads((ROOT / "data" / "index" / "deputies.json").read_text(encoding="utf-8"))
     for d in deps:
         con.execute("INSERT OR REPLACE INTO deputies VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
@@ -274,6 +290,7 @@ def build() -> None:
                 STOP.add(stem(w))
     doc_freq: Counter = Counter()
     per_sitting_words: dict[str, Counter] = {}
+    other_votes: list[tuple[int, dict]] = []
     forms: dict[str, Counter] = defaultdict(Counter)
     for s in idx["sittings"]:
         d = PROCESSED / s["id"]
@@ -308,19 +325,12 @@ def build() -> None:
         per_sitting_words[s["id"]] = words
         doc_freq.update(words.keys())
         # a sitting and its continuation share one agenda (and its votes): keep each vote once, with the day it was cast
-        day = [v for v in votes if v["time"] and datetime.fromisoformat(v["time"]).astimezone(RIGA).date().isoformat() == s["date"]]
         stored = 0
-        for v in day if day or not votes else votes:
-            new = con.execute("INSERT OR IGNORE INTO votes VALUES(NULL,?,?,?,?,?,?,?,?,?,?)", (
-                v["id"], s["id"], s["term"], v["time"], v["motive"], v.get("doc_nr") or bill_in(v["motive"]),
-                v["totals"]["Par"], v["totals"]["Pret"], v["totals"]["Atturas"], v["totals"]["Nebalsoja"]))
-            if new.rowcount:
-                cast = [html.unescape(r["vote"]) for r in v["votes"]]  # Titania encodes some values twice
-                stored += not is_registration(cast)
-                who = [person_key(r["name"]) for r in v["votes"]]
-                con.executemany("INSERT OR IGNORE INTO voters VALUES(?,?)", [(k, r["name"]) for k, r in zip(who, v["votes"])])
-                con.executemany("INSERT OR IGNORE INTO vote_casts VALUES(?,?,?,?)",
-                                [(new.lastrowid, k, norm_faction(r["faction"]) or "", c) for k, r, c in zip(who, v["votes"], cast)])
+        for v in votes:
+            if v["time"] and s["date"] <= day_of(v) <= s["until"]:
+                stored += store_vote(con, s["id"], s["term"], v)
+            else:
+                other_votes.append((s["term"], v))
         members = [x for x in sp if x["kind"] == "member"]
         con.execute("INSERT INTO sittings VALUES(" + ",".join("?" * 22) + ")", (
             s["id"], s["term"], s["date"], s["kind"], s.get("title"), s["source"], s["transcript"], s.get("sitting_page"),
@@ -329,6 +339,12 @@ def build() -> None:
             len(sp), sum(x["kind"] == "chair" for x in sp), len(members), sum(x["words"] for x in members),
             len({x["speaker"] for x in members}), stored, len(tvotes),
             sum(1 for l in labels.values() if l.get("vote_id")), None))
+    # votes of a day without a transcript belong to no sitting here, but they count in how everyone voted
+    for f in sorted((PROCESSED / "votes").glob("unplaced-*.json")):
+        other_votes += [(int(f.stem.split("-")[1]), v) for v in json.loads(f.read_text(encoding="utf-8"))]
+    for term, v in other_votes:
+        if v["time"]:
+            store_vote(con, None, term, v)
     # words said in almost every sitting carry no signal for trends
     n_sit = max(len(per_sitting_words), 1)
     common = {w for w, df in doc_freq.items() if df / n_sit > 0.6}

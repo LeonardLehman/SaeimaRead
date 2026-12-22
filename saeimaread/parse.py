@@ -16,6 +16,7 @@ import io
 import json
 import re
 import unicodedata
+from collections import Counter
 from datetime import datetime, timedelta
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
@@ -401,8 +402,6 @@ def merge_interrupted(turns: list[dict], max_chair_words: int = 60) -> list[dict
 
 def faction_on_day(votes: list[dict]) -> dict[str, str]:
     """Most frequent faction label per deputy name across this sitting's votes."""
-    from collections import Counter
-
     c: dict[str, Counter] = {}
     for v in votes:
         for r in v["votes"]:
@@ -412,21 +411,36 @@ def faction_on_day(votes: list[dict]) -> dict[str, str]:
 
 
 def load_index() -> list[dict]:
-    return json.loads((ROOT / "data" / "index" / "sittings.json").read_text(encoding="utf-8"))["sittings"]
+    return add_until(json.loads((ROOT / "data" / "index" / "sittings.json").read_text(encoding="utf-8"))["sittings"])
+
+
+def add_until(sittings: list[dict], days: int = 3) -> list[dict]:
+    """s["until"]: the last day a sitting can have run to, i.e. at most `days` later and before the term's next sitting."""
+    dates: dict[int, list[str]] = {}
+    for s in sittings:
+        dates.setdefault(s["term"], []).append(s["date"])
+    for s in sittings:
+        day = datetime.fromisoformat(s["date"])
+        later = min((d for d in dates[s["term"]] if d > s["date"]), default=None)
+        last = day + timedelta(days=days)
+        if later:
+            last = min(last, datetime.fromisoformat(later) - timedelta(days=1))
+        s["until"] = last.date().isoformat()
+    return sittings
 
 
 def day_of(v: dict) -> str | None:
     return datetime.fromisoformat(v["time"]).astimezone(RIGA).date().isoformat() if v["time"] else None
 
 
-def share_votes(day: list[tuple[str, list[dict]]], groups: list[list[dict]]) -> dict[str, list[dict]]:
+def share_votes(day: list[tuple[str, list[dict]]], groups: list[list[dict]], until: str | None = None) -> dict[str, list[dict]]:
     """Give each agenda's votes to the sitting of that day (id, results read out) whose transcript they match best."""
     from .label import align_votes
 
     out: dict[str, list[dict]] = {sid: [] for sid, _ in day}
     for g in groups:
         date = day_of(g[0])
-        best = max(day, key=lambda x: len(align_votes(x[1], g, date)))  # none match: the day's first sitting
+        best = max(day, key=lambda x: len(align_votes(x[1], g, date, until)))  # none match: the day's first sitting
         out[best[0]] += g
     return {sid: sorted(v, key=lambda x: x["time"]) for sid, v in out.items()}
 
@@ -466,7 +480,7 @@ def main(argv: list[str] | None = None) -> None:
     from . import votes as older
     from itertools import groupby
 
-    report = []
+    report, placed = [], {}
     key = lambda s: (s["term"], s["date"])  # noqa: E731
     for (term, date), group in groupby(sorted(load_index(), key=key), key=key):
         group = list(group)  # every sitting of the day: they share out its votes
@@ -480,16 +494,26 @@ def main(argv: list[str] | None = None) -> None:
             except Exception as e:
                 report.append({"id": s["id"], "error": f"{type(e).__name__}: {e}"})
                 print("  !", report[-1])
-        found = older.on_day(term, date) if term in older.TERMS else []
-        shared = share_votes([(sid, p[1]) for sid, (p, _) in parsed.items()], found) if found and parsed else {}
+        until = group[0]["until"]
+        found = older.of_sitting(term, date, until) if term in older.TERMS else []
+        shared = share_votes([(sid, p[1]) for sid, (p, _) in parsed.items()], found, until) if found and parsed else {}
+        placed.setdefault(term, set()).update(v["id"] for g in shared.values() for v in g)
         for s in group:
             if s["id"] in parsed:
                 p, own = parsed[s["id"]]
                 report.append(write_one(s, p, own or shared.get(s["id"], []), directories[term][1]))
+    for term in older.TERMS if not args.only else []:
+        # a day without a published transcript: the database still counts how everyone voted
+        rest = older.unplaced(term, placed.get(term, set()))
+        path = PROCESSED / "votes" / f"unplaced-{term}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rest, ensure_ascii=False), encoding="utf-8")
+        if rest:
+            days = Counter(day_of(v) or "no time given" for v in rest)
+            print(f"{term}th Saeima: {len(rest)} votes on days without a transcript:", dict(days.most_common(8)))
     (PROCESSED / "parse_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     ok = [r for r in report if "error" not in r]
     print(f"parsed {len(ok)}/{len(report)} sittings, {sum(r['members'] for r in ok)} deputy turns")
-    from collections import Counter
     c = Counter(n for r in ok for n in r["unresolved"])
     print("most frequent non-deputy speakers:", c.most_common(12))
 

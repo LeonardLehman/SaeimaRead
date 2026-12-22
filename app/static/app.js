@@ -833,7 +833,7 @@ async function billView(bill) {
     ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${sw(f)}${esc(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || `<p class="small">${L`No debate speeches.`}</p>`}</div>
   </div>
   <div class="card ai" style="margin-top:16px" id="aicard"></div>
-  <div class="card" style="margin-top:16px"><h3>${L`Votes`}</h3>${d.votes.length ? voteTable(d.votes)
+  <div class="card" style="margin-top:16px"><h3>${L`Votes`}${d.votes.length > 1 ? ` <span class="small">${num(d.votes.length)}</span>` : ''}</h3>${d.votes.length ? voteTable(d.votes, d.bill.title)
       : `<p class="small">${L`No recorded vote is linked to these speeches.`}${partly(b.term)} ${L`Results per sitting (for–against–abstained): ${b.events.map(e => `${esc(e.date)} ${result(e.result) || '–'}`).join('; ') || '–'}`}</p>`}</div>
   <h2>${L`Speeches (${d.speeches.length})`}</h2><div id="splist"></div>`;
   const draw = () => {
@@ -860,7 +860,13 @@ async function billView(bill) {
       : `<p class="small">${L`No explanatory memo: ${esc(trMsg(m.error) || L`not found`)}.`}</p>`}`;
 }
 // one row per vote, one column per party: how the party's majority voted, with the split on hover
-function voteTable(votes) {
+function voteTable(votes, title) {
+  // "Par priekšlikumu Nr.4. <this bill's title> (1130/Lp14), 2.lasījums": the page already names the bill
+  const name = m => {
+    const at = title ? m.indexOf(title) : -1;
+    const short = at > 0 ? m.slice(0, at).replace(/[\s.]+$/, '') + m.slice(at + title.length).replace(/^\s*\([^)]*\)/, '') : m;
+    return short.length > 110 ? short.slice(0, 110) + '…' : short;
+  };
   const parties = [...new Set(votes.flatMap(v => v.by_faction.map(f => f.faction)))].filter(Boolean).sort((a, b) => (SLOT[a] || 99) - (SLOT[b] || 99));
   const cell = f => {
     if (!f) return '<td></td>';
@@ -868,8 +874,8 @@ function voteTable(votes) {
     const [label, n, cls] = opts[0];
     return `<td class="num" data-tip="${esc(L`${f.faction}: ${f.par} for, ${f.pret} against, ${f.atturas} abstained, ${f.other} did not vote`)}">${n ? `<span class="tag ${cls}">${label}</span>` : '–'}${opts[1][1] ? '<sup>*</sup>' : ''}</td>`;
   };
-  return `<p class="small">${L`How each party's majority voted; * = the party split. Hover for numbers; click a vote to see who voted how.`}</p><div class="scroll"><table><thead><tr><th>${L`Vote`}</th><th class="num">${L`For–against–abst.`}</th>${parties.map(p => `<th class="num">${sw(p)}${esc(p)}</th>`).join('')}</tr></thead><tbody>
-    ${votes.map(v => `<tr class="click" data-vote="${v.nr}"><td style="min-width:260px"><span class="small">${esc(v.time.slice(0, 16).replace('T', ' '))}</span><br><button class="link">${esc(v.motive.length > 110 ? v.motive.slice(0, 110) + '…' : v.motive)}</button></td><td class="num">${v.par}–${v.pret}–${v.atturas}</td>
+  return `<p class="small">${L`How each party's majority voted; * = the party split. Hover for numbers; click a vote to see who voted how.`}</p><div class="scroll${votes.length > 12 ? ' tall' : ''}"><table><thead><tr><th>${L`Vote`}</th><th class="num">${L`For–against–abst.`}</th>${parties.map(p => `<th class="num">${sw(p)}${esc(p)}</th>`).join('')}</tr></thead><tbody>
+    ${votes.map(v => `<tr class="click" data-vote="${v.nr}"><td style="min-width:260px"><span class="small">${esc(v.time.slice(0, 16).replace('T', ' '))}</span><br><button class="link">${esc(name(v.motive))}</button></td><td class="num">${v.par}–${v.pret}–${v.atturas}</td>
       ${parties.map(p => cell(v.by_faction.find(f => f.faction === p))).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 // AI context: every point says whether it only restates the Saeima's records or brings something from the web

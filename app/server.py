@@ -446,10 +446,13 @@ def api_votes(term: int = 15, year: str = ""):
                 pairs[(a, b)][1] += d[a] == d[b]
     split = q(f"""SELECT v.nr, v.time, v.motive, v.doc_nr, v.par, v.pret, v.atturas, COUNT(*) n, GROUP_CONCAT(DISTINCT r.faction) parties
                   FROM rebels r JOIN votes v ON v.nr=r.nr WHERE {where} GROUP BY v.nr ORDER BY n DESC, v.time DESC LIMIT 15""", *args)
-    rebels = q(f"""SELECT r.person, w.name, COUNT(*) n, (SELECT s.faction FROM voting_stats s WHERE s.person=r.person AND s.term=r.term) faction,
-                   (SELECT COUNT(*) FROM vote_casts c JOIN votes v ON v.nr=c.nr JOIN party_votes p ON p.nr=c.nr AND p.faction=c.faction
-                    WHERE c.person=r.person AND {where} AND p.majority IS NOT NULL AND c.vote IN ('Par','Pret','Atturas')) of
-                   FROM rebels r JOIN votes v ON v.nr=r.nr JOIN voters w ON w.person=r.person WHERE {where} GROUP BY r.person""", *args, *args)
+    # each deputy's votes with a party line, counted in one pass (one count per deputy took seven seconds for a full term)
+    rebels = q(f"""SELECT r.person, w.name, r.n, s.faction, o.of
+                   FROM (SELECT r.person, COUNT(*) n FROM rebels r JOIN votes v ON v.nr=r.nr WHERE {where} GROUP BY r.person) r
+                   JOIN (SELECT c.person, COUNT(*) of FROM votes v JOIN vote_casts c ON c.nr=v.nr
+                         JOIN party_votes p ON p.nr=c.nr AND p.faction=c.faction
+                         WHERE {where} AND p.majority IS NOT NULL AND c.vote IN ('Par','Pret','Atturas') GROUP BY c.person) o ON o.person=r.person
+                   JOIN voters w ON w.person=r.person LEFT JOIN voting_stats s ON s.person=r.person AND s.term=? ORDER BY r.person""", *args, *args, term)
     rebels = sorted((r for r in rebels if r["of"] >= 20), key=lambda r: -r["n"] / r["of"])[:20]
     return {"votes": len({r["nr"] for r in rows}), "years": [r["y"] for r in q("SELECT DISTINCT substr(time,1,4) y FROM votes WHERE term=? ORDER BY y", term)],
             "coverage": (meta("vote_coverage") or {}).get(str(term)),

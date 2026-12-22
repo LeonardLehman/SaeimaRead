@@ -565,6 +565,42 @@ class Votes(unittest.TestCase):
         self.assertIsNone(bill_in("Deputātu klātbūtnes reģistrācija"))
 
 
+    def test_a_sitting_can_run_over_several_days(self):
+        s = parse.add_until([{"term": 14, "date": d} for d in ("2025-12-03", "2025-12-11", "2025-12-13")] + [{"term": 13, "date": "2025-12-04"}])
+        self.assertEqual([x["until"] for x in s], ["2025-12-06", "2025-12-12", "2025-12-16", "2025-12-07"])
+
+    def test_votes_of_the_second_day_stay_with_the_sitting(self):
+        from unittest import mock
+
+        from saeimaread import votes
+        vote = lambda i, day: {"id": i, "time": f"{day}T12:00:00+02:00"}  # noqa: E731
+        agendas = [{"2025-12-03": [vote("a", "2025-12-03")], "2025-12-04": [vote("b", "2025-12-04")], "2025-12-11": [vote("c", "2025-12-11")]},
+                   {"2025-12-04": [vote("d", "2025-12-04")], None: [{"id": "e", "time": None}]}]  # another agenda, no transcript
+        with mock.patch.dict(votes._days, {14: agendas}, clear=True):
+            got = votes.of_sitting(14, "2025-12-03", "2025-12-06")
+            self.assertEqual([[v["id"] for v in g] for g in got], [["a", "b"]])
+            self.assertEqual([v["id"] for v in votes.unplaced(14, {"a", "b", "c"})], ["d", "e"])
+
+    def test_results_of_the_second_day_are_matched(self):
+        from saeimaread.label import align_votes
+        t = {"Par": 60, "Pret": 20, "Atturas": 0}
+        votes = [{"id": d, "time": f"{d}T12:00:00+02:00", "totals": t} for d in ("2025-12-03", "2025-12-04", "2025-12-11")]
+        said = [{"par": 60, "pret": 20}] * 3
+        self.assertEqual(len(align_votes(said, votes, "2025-12-03")), 1)
+        self.assertEqual([v["id"] for _, v in align_votes(said, votes, "2025-12-03", "2025-12-06")], ["2025-12-03", "2025-12-04"])
+
+    def test_vote_without_a_sitting_is_stored_once(self):
+        import sqlite3
+
+        from saeimaread import db
+        con = sqlite3.connect(":memory:")
+        con.executescript(db.SCHEMA)
+        v = {"id": "x", "time": "2025-12-04T12:00:00+02:00", "motive": None, "totals": {"Par": 1, "Pret": 0, "Atturas": 0, "Nebalsoja": 0},
+             "votes": [{"name": "Anna Bērziņa", "faction": "JV", "vote": "Par"}]}
+        self.assertEqual([db.store_vote(con, None, 14, v), db.store_vote(con, "s", 14, v)], [True, False])
+        self.assertEqual(con.execute("SELECT sitting_id, motive FROM votes").fetchall(), [(None, "")])
+
+
 class Archive(unittest.TestCase):
     PLAN = {"phrases": ["x"], "words": [], "people_names": [], "parties": [], "from": None, "to": None, "unknown_people": []}
 

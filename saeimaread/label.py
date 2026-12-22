@@ -16,7 +16,7 @@ import re
 from collections import Counter
 
 from .common import PROCESSED, ROOT
-from .parse import fold, load_index
+from .parse import day_of, fold, load_index
 
 # ------------------------------------------------------------------ taxonomy
 TOPICS = {
@@ -150,13 +150,10 @@ def agenda_topics(speeches: list[dict]) -> dict[str, tuple[str, bool]]:
 
 
 # ------------------------------------------------------------------ votes
-def align_votes(tvotes: list[dict], votes: list[dict], date: str) -> list[tuple[dict, dict]]:
-    """Pair vote results read out in the transcript with Titania's per-deputy records, in order."""
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-
-    riga = ZoneInfo("Europe/Riga")
-    day = [v for v in votes if v["time"] and datetime.fromisoformat(v["time"]).astimezone(riga).date().isoformat() == date
+def align_votes(tvotes: list[dict], votes: list[dict], date: str, until: str | None = None) -> list[tuple[dict, dict]]:
+    """Pair vote results read out in the transcript with Titania's per-deputy records, in order.
+    `until`: last day of a sitting that ran over several days."""
+    day = [v for v in votes if v["time"] and date <= day_of(v) <= (until or date)
            and v["totals"]["Par"] + v["totals"]["Pret"] + v["totals"]["Atturas"] > 0]
     pairs, j = [], 0
     for tv in tvotes:
@@ -218,7 +215,7 @@ def label_sitting(s: dict) -> tuple[list[dict], list[dict]]:
             doc = json.loads(p.read_text(encoding="utf-8"))
             hand, annotator = doc["speeches"], doc.get("annotator")
     atopic = agenda_topics(speeches)
-    pairs = align_votes(tvotes, votes, s["date"]) if votes else []
+    pairs = align_votes(tvotes, votes, s["date"], s["until"]) if votes else []
     out, evals = [], []
     for sp in speeches:
         if sp["kind"] == "chair":
