@@ -13,8 +13,12 @@
  --bg:light-dark(#ffffff,#141112);--plane:light-dark(#f6f4f4,#0d0b0c);--card:light-dark(#ffffff,#1b1718);
  --ink:light-dark(#151314,#efeced);--mute:light-dark(#5f5a5b,#a29c9d);--line:light-dark(#e6e1e2,#332e2f);--axis:light-dark(#c2c2c2,#474747);
  --carmine:light-dark(#9e3039,#6e1f27);--oncm:#f3dcdf;
- --s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);
- --s5:light-dark(#ee7fac,#e24d8b);--s6:light-dark(#008a17,#0aac23);--s7:light-dark(#6a4ce2,#9887ef);--s8:light-dark(#ec4647,#eb6263);
+ /* party colours: the party's own (logo, or the colour Wikipedia lists for it), shifted only where two that sit together would look the same */
+ --p-as:light-dark(#fdb913,#ffbe2e);--p-na:light-dark(#7a1626,#a82c42);--p-jv:light-dark(#74bf50,#7cc859);--p-pro:light-dark(#e23c1c,#f0502f);
+ --p-lpv:light-dark(#cf6883,#e896ad);--p-sv:light-dark(#6767ab,#8f8fd6);--p-zzs:light-dark(#02723a,#1a8a50);--p-st:light-dark(#f08418,#f08a28);
+ --p-sask:light-dark(#ee222b,#f4474c);--p-ap:light-dark(#f0cf00,#f5dc2e);--p-jk:light-dark(#23407f,#6f8fdc);--p-kpv:light-dark(#c0607a,#e08aa0);
+ --p-v:light-dark(#85b821,#8fc22e);--p-lra:light-dark(#1b4a90,#5f8fdc);--p-nsl:light-dark(#d06a80,#e592a4);
+ --new:light-dark(#f2a600,#d28e05);--hi:light-dark(#f47230,#e76624);
  --seq:light-dark(#257de0,#338ced);--pos:light-dark(#257de0,#338ced);--neg:light-dark(#ec4647,#eb6263);--mid:light-dark(#efefef,#383838)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:120px} /* what is scrolled to stops below the sticky header */
@@ -88,7 +92,6 @@ mark{background:light-dark(#fff1a8,#5a4a00);color:inherit;border-radius:2px}
 .words{display:flex;flex-wrap:wrap;gap:6px}.words span{background:var(--plane);border-radius:6px;padding:2px 8px;font-size:13px}
 .chart svg{display:block;width:100%;overflow:visible}
 svg.fill{display:block;width:100%}
-#prof h2{margin-top:0}
 .smalls{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
 .smalls .card{padding:10px}
 pre{background:var(--plane);padding:12px 14px;border-radius:var(--r-m);overflow-x:auto;font-size:13px}
@@ -270,8 +273,6 @@ tr.click:hover{background:color-mix(in oklab,var(--card),var(--carmine) 8%)}
 .fbar{display:flex;gap:2px;height:14px;margin:4px 0;min-width:60px}
 .fbar i{flex:1 1 0;min-width:3px;border-radius:3px}
 .fbar .good,.f-good{background:var(--good)}.fbar .warn,.f-warn{background:var(--warn)}.fbar .bad,.f-bad{background:var(--bad)}.fbar .none,.f-none{background:var(--axis)}
-.factbox{margin-top:16px;padding:14px 18px;background:var(--plane);border-radius:var(--r-m)}
-.factbox .facts td{background:none}
 .fpeople{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 2em;gap:4px 10px;align-items:center;font-size:13px;margin:8px 0}
 .runpick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin:10px 0 12px}
 .runpick label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
@@ -297,3 +298,4 @@ table.who a.rebel{text-decoration:underline;text-decoration-thickness:2px;text-d
 td button.link{text-align:left;text-decoration:none}tr.click:hover button.link{text-decoration:underline}
 @media(max-width:700px){.tools{gap:8px}.term select{max-width:150px}.lang{padding:0 12px}.askbox textarea{flex-basis:100%}}
 button[data-ex]{text-align:left}
+.head .badge.ret{background:var(--card)}

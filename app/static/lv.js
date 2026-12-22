@@ -414,22 +414,28 @@ const LV = {
   "Cik bieži balsojis kā savas partijas vairākums",
  "Members":
   "Deputāti",
- "\"New\" means the Saeima's own profile lists no earlier term; switch that filter off to see everyone.":
-  "„Jauns” nozīmē, ka Saeimas profilā nav minēts neviens agrāks sasaukums; izslēdz šo filtru, lai redzētu visus.",
+ "\"New\" means the Saeima's own profile lists no earlier term.":
+  "„Jauns” nozīmē, ka Saeimas profilā nav minēts neviens agrāks sasaukums.",
  "Deputies of the {0} Saeima, including those who left during the term.":
   "{0} Saeimas deputāti, arī tie, kas aizgāja sasaukuma laikā.",
  "Names can be typed without diacritics (<i>stepanenko</i> finds Stepaņenko). Click a column to sort.":
   "Vārdus var rakstīt bez garumzīmēm un mīkstinājumiem (<i>stepanenko</i> atrod Stepaņenko). Klikšķini uz kolonnas, lai kārtotu.",
  "Find a member":
   "Atrast deputātu",
- "Newly elected only":
-  "Tikai pirmo reizi ievēlētie",
+ "Everyone":
+  "Visi",
+ "Newly elected":
+  "Pirmo reizi ievēlēti",
+ "Returning":
+  "Ievēlēti atkārtoti",
+ "← All members":
+  "← Visi deputāti",
  "All parties":
   "Visas partijas",
  "(left)":
   "(aizgājis)",
- "Nobody newly elected matches, but {0} returning {1}. <button class=\"link\" id=\"mall\">Show everyone</button>":
-  "Neviens pirmo reizi ievēlēts neatbilst, bet atbilst {0} {0|atkārtoti ievēlēts deputāts|atkārtoti ievēlēti deputāti}. <button class=\"link\" id=\"mall\">Rādīt visus</button>",
+ "Nobody in this group matches, but {0} other {1}. <button class=\"link\" id=\"mall\">Show everyone</button>":
+  "Šajā grupā neviens neatbilst, bet atbilst {0} {0|cits deputāts|citi deputāti}. <button class=\"link\" id=\"mall\">Rādīt visus</button>",
  "Nobody matches.":
   "Neviens neatbilst.",
  "Born {0}":
