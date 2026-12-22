@@ -253,7 +253,8 @@ async function topics(arg) {
    <div class="card"><h3>${L`Members who speak on it most`}</h3><div class="hbars wide">${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: L`${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>${L`Agenda items that drove it`}</h3><div class="scroll"><table><thead><tr><th>${L`Item`}</th><th>${L`First debated`}</th><th class="num">${L`Speeches`}</th><th class="num">${L`Words`}</th></tr></thead><tbody>
-   ${d.items.map(i => `<tr><td>${esc(i.agenda)}</td><td>${esc(i.date)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>`;
+   ${d.items.map(i => `<tr ${i.bill ? `class="click" data-b="${esc(i.bill)}"` : ''}><td>${i.bill ? `<a href="#bills/${encodeURIComponent(i.bill)}">${esc(i.agenda)}</a> <span class="small" style="white-space:nowrap">${esc(i.bill)}</span>` : esc(i.agenda)}</td><td>${esc(i.date)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  view.querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
 }
 
 // ---------------------------------------------------------------- members

@@ -158,8 +158,9 @@ def api_topic(topic: str, term: int = 15):
     speakers = q(f"""SELECT s.person, s.speaker, s.faction, SUM(s.words) w, COUNT(*) n, d.new FROM speeches s
                     LEFT JOIN deputies d ON d.person=s.person AND d.term=s.term
                     WHERE s.kind='member' AND s.role='debate' AND s.term=? AND s.topic=? GROUP BY s.person ORDER BY w DESC LIMIT 15""", term, topic)
-    items = q(f"""SELECT agenda, MIN(date) date, COUNT(*) n, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? AND topic=?
-                 GROUP BY agenda ORDER BY w DESC LIMIT 12""", term, topic)
+    # one row per bill: many bills share a title ("Grozījumi Izglītības likumā"); items without a bill go by their text
+    items = q(f"""SELECT agenda, bill, MIN(date) date, COUNT(*) n, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? AND topic=?
+                 GROUP BY COALESCE(bill, agenda) ORDER BY w DESC LIMIT 12""", term, topic)
     return {"by_faction": by_faction, "positions": positions, "over_time": over_time, "speakers": speakers, "items": items}
 
 
