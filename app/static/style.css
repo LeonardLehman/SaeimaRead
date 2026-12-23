@@ -307,3 +307,13 @@ td button.link{text-align:left;text-decoration:none}tr.click:hover button.link{t
 @media(max-width:700px){.tools{gap:8px}.term select{max-width:150px}.lang{padding:0 12px}.askbox textarea{flex-basis:100%}}
 button[data-ex]{text-align:left}
 .head .badge.ret{background:var(--card)}
+
+/* AI research: a day on the left, what was researched that day on the right */
+.tabs .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:var(--r-full);background:#fff;color:#9e3039;font-size:11px;line-height:18px;text-align:center}
+.day{display:grid;grid-template-columns:150px minmax(0,820px);gap:8px 24px;margin-bottom:24px}
+.day>h2{font-size:17px;margin:18px 0 0;align-self:start;position:sticky;top:130px}.day>h2 span{display:block;font-size:13px;color:var(--mute);margin-top:4px}
+.day>div{display:grid;gap:12px}
+.rcard{cursor:pointer;transition:box-shadow .15s}.rcard:hover{box-shadow:light-dark(var(--e2-shadow),0 0 0 1px var(--axis))}
+.rcard .meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);align-items:center}
+.rcard h3{font-size:18px;margin:6px 0}.rcard p{margin:6px 0}.rcard .fbar{height:8px;margin:10px 0 8px;max-width:320px}.rcard details{margin-top:4px}.rcard ul{margin:4px 0;padding-left:18px}
+@media(max-width:700px){.day{grid-template-columns:minmax(0,1fr)}.day>h2{position:static;margin-top:0}.day>h2 span{display:inline;margin-left:8px}}

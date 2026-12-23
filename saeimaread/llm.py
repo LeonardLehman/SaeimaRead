@@ -511,12 +511,14 @@ def latest(kind: str, key: str) -> dict | None:
     return max(got, key=lambda a: a["_id"]) if got else None
 
 
+def everything() -> list[dict]:
+    """Every stored answer, newest first."""
+    return [d for f in sorted(STORE.glob("*/*/*.json"), key=lambda p: p.name, reverse=True) if (d := _load(f))]
+
+
 def listing() -> list[dict]:
     out = []
-    for f in sorted(STORE.glob("*/*/*.json"), key=lambda p: p.name, reverse=True):
-        d = _load(f)
-        if not d:
-            continue
+    for d in everything():
         out.append({"path": d["_id"], "kind": d.get("kind"), "key": d.get("_key"), "term": d.get("term"),
                     "bill": d.get("bill"), "party": d.get("party"), "question": d.get("question"), "lang": d.get("lang"), "model": d.get("model"), "effort": d.get("_effort"), "imported": d.get("_imported"),
                     "file": d.get("_file"), "source": d["_source"], "cost": (d.get("_usage") or {}).get("cost"),

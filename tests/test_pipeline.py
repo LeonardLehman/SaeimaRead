@@ -794,6 +794,25 @@ class PartiesAndFacts(unittest.TestCase):
         (d / name).write_text(json.dumps({"format": "x", "kind": "bill", "term": 15, "bill": bill, "model": model, "sources": [{"id": "S1", "url": "https://e.lv", "title": "t"}],
             "speeches": [{"id": i, "claims": [{"claim": f"{model} {v}", "verdict": v, "explanation": "", "sources": ["S1"]} for v in vs]} for i, vs in speeches.items()]}), encoding="utf-8")
 
+    def test_research_feed(self):
+        import json
+
+        from saeimaread import research
+        self.answer("1/Lp15", "20261201T100000.json", "Old", {"s1": ["false"]})
+        self.answer("1/Lp15", "20261203T100000.json", "New", {"s1": ["supported", "disputed"]})
+        self.answer("9/Lp15", "20261202T100000.json", "Gone", {})  # no longer in the database
+        d = self.store / "promises" / "15-na"
+        d.mkdir(parents=True)
+        (d / "20261204T100000.json").write_text(json.dumps({"kind": "promises", "_key": "15-na", "term": 15, "party": "NA", "model": "M", "promises": [{"id": "1", "status": "kept"}, {"id": "2", "status": "kept"}]}), encoding="utf-8")
+        for f in self.store.glob("bill/*/*.json"):
+            f.write_text(json.dumps({**json.loads(f.read_text(encoding="utf-8")), "_key": f.parent.name, "_imported": f.stem}), encoding="utf-8")
+        got = research.feed(self.q)
+        # one entry per subject, by its newest answer, the older ones inside it
+        self.assertEqual([(e["kind"], e["model"], len(e["earlier"])) for e in got], [("promises", "M", 0), ("bill", "New", 1), ("bill", "Gone", 0)])
+        self.assertEqual(got[0]["status"], {"kept": 2})
+        self.assertEqual((got[1]["title"], got[1]["topic"], got[1]["claims"]["n"], got[1]["claims"]["false"], got[1]["earlier"][0]["model"]), ("T", "tax", 2, 0, "Old"))
+        self.assertIsNone(got[2]["title"])
+
     def test_claims_are_counted_once(self):
         from saeimaread import facts
         self.answer("1/Lp15", "1.json", "Old", {"s1": ["false"], "s2": ["false"]})

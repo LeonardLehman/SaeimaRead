@@ -1200,6 +1200,44 @@ const LV = {
   "Tavs jautājums",
  "✦ Ask":
   "✦ Jautāt",
+ "AI research":
+  "MI pētījumi",
+ "{0} new since your last visit":
+  "{0|Jauns|Jauni} kopš pēdējā apmeklējuma: {0}",
+ "Date unknown":
+  "Datums nav zināms",
+ "Today":
+  "Šodien",
+ "Yesterday":
+  "Vakar",
+ "Election promises":
+  "Priekšvēlēšanu solījumi",
+ "Questions to the archive":
+  "Jautājumi arhīvam",
+ "Question to the archive":
+  "Jautājums arhīvam",
+ "Election promises: {0}":
+  "Priekšvēlēšanu solījumi: {0}",
+ "last sitting {0}":
+  "pēdējā sēde {0}",
+ "{0} promises judged:":
+  "Izvērtēti {0} {0|solījums|solījumi}:",
+ "{0} passages read":
+  "{0|izlasīts|izlasīti} {0} {0|fragments|fragmenti}",
+ "{0} claim{1} checked":
+  "{0|pārbaudīts|pārbaudīti} {0} {0|apgalvojums|apgalvojumi}",
+ "{0} web source{1}":
+  "{0} tīmekļa {0|avots|avoti}",
+ "Researched at {0}":
+  "Pētīts plkst. {0}",
+ "Added at {0}":
+  "Pievienots plkst. {0}",
+ "{0} earlier answer{1}":
+  "{0} {0|agrāka atbilde|agrākas atbildes}",
+ "What the AIs looked into last, from every term, newest first. Each entry opens the full answer with its sources. The texts are written by AI and can be wrong.":
+  "Ko MI pētījis pēdējā laikā, no visiem sasaukumiem, jaunākais vispirms. Katrs ieraksts atver pilnu atbildi ar avotiem. Tekstus raksta MI, un tajos var būt kļūdas.",
+ "Nothing researched yet. Open a <a href=\"#bills\">bill</a> or a party's <a href=\"#promises\">promises</a> and press Ask Claude, or <a href=\"#ask\">ask the archive</a> a question.":
+  "Vēl nekas nav pētīts. Atver kādu <a href=\"#bills\">likumprojektu</a> vai partijas <a href=\"#promises\">solījumus</a> un spied „Jautāt Claude” vai uzdod <a href=\"#ask\">jautājumu arhīvam</a>.",
  "This question has no stored answer.":
   "Uz šo jautājumu nav saglabātas atbildes.",
  "Asked before":

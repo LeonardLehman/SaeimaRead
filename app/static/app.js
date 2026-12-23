@@ -124,23 +124,24 @@ function sortables(root = view) {
     apply();
   });
 }
-// a row with data-go opens that page wherever it is clicked; links and buttons in it do their own thing, and
+// a row or card with data-go opens that page wherever it is clicked; links and buttons in it do their own thing, and
 // marking text in it is not a click. Links that leave the app open in a new tab
 const inner = e => e.target.closest('a,button,summary,input,select,label') || String(getSelection());
 document.addEventListener('click', e => {
   const out = e.target.closest?.('a[href^="http"]');
   if (out) { out.target = '_blank'; out.rel = 'noopener noreferrer'; return; }
-  const row = e.target.closest?.('tr[data-go]');
+  const row = e.target.closest?.('[data-go]');
   if (!row || inner(e)) return;
   if (e.ctrlKey || e.metaKey) open(row.dataset.go); else location.hash = row.dataset.go;
 });
 const billHref = b => '#bills/' + encodeURIComponent(b);
 const personLink = (p, name) => p ? `<a class="tlink" href="#members/${encodeURIComponent(p)}">${esc(name)}</a>` : esc(name);
 // the search page with these filters filled in: a real address, so it also opens in a new tab
+const promisesHref = (t, party) => '#promises/' + encodeURIComponent(`${t}/${party}`);
 const findHref = o => '#search/' + encodeURIComponent('?' + new URLSearchParams({text: '', faction: '', topic: '', term, ...o}));
 
 // ---------------------------------------------------------------- routing
-const ROUTES = {overview, trending, topics, members, parties, seats, bills, votes, promises, ask, search, sessions, methods};
+const ROUTES = {overview, research, trending, topics, members, parties, seats, bills, votes, promises, ask, search, sessions, methods};
 // "#bills/19/Lp15" typed by hand works like the encoded link: everything after the first slash is the argument
 function place() {
   const h = location.hash.slice(1) || 'overview', i = h.indexOf('/');
@@ -164,7 +165,7 @@ async function route() {
   hideTip();
   view.innerHTML = `<p class="muted">${L`Loading…`}</p>`;
   scrollTo(0, 0);
-  document.title = `${tab?.textContent || L`Overview`} – SaeimaRead`;
+  document.title = `${tab?.firstChild.textContent.trim() || L`Overview`} – SaeimaRead`;
   try { await ROUTES[name](arg); }
   catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<div class="head"><h1>${L`Could not load this page`}</h1><p>${esc(trMsg(err.message))}</p></div><button class="chip" onclick="location.reload()">${L`Try again`}</button>`; }
   if (mine !== routeSeq) return;
@@ -198,12 +199,75 @@ api('meta').then(m => {
   $('#term').innerHTML = m.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima (${t.first.slice(0, 4)}–${t.term === m.terms[0].term ? '' : t.last.slice(0, 4)})</option>`).join('');
   term = m.terms[0].term;
   setTerm(+sessionStorage.getItem('term'));
+  researchCount();
   addEventListener('hashchange', () => document.querySelectorAll('dialog.dlg').forEach(d => d.close()));  // Back with a dialog open
   addEventListener('hashchange', route);  // only now: a page drawn before the topics and terms are known would fail
   route();
 }).catch(err => {
   view.innerHTML = `<div class="head"><h1>${L`The app did not answer`}</h1><p>${L`${esc(trMsg(err.message))}. Is its launcher window still open? Start it with <code>launch.cmd</code>.`}</p></div><button class="chip" onclick="location.reload()">${L`Try again`}</button>`;
 });
+
+// ---------------------------------------------------------------- AI research: the newest first, like a newsletter
+// "new" = came in after the last visit to this page; the visit before is kept for this browser tab, so going back still shows it
+const seenAt = () => localStorage.getItem('researchSeen');
+function researchCount() {
+  const tab = $('#tabs a[href="#research"]'), all = M.researched || [];
+  if (seenAt() == null) localStorage.setItem('researchSeen', all[0] || '');  // the first visit ever: nothing to catch up with
+  const n = all.filter(at => at > seenAt()).length;
+  tab.querySelector('.count')?.remove();
+  if (n) tab.insertAdjacentHTML('beforeend', ` <span class="count" data-tip="${L`${n} new since your last visit`}">${n}</span>`);
+}
+const dayOf = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+function dayName(iso) {
+  const d = new Date(iso), y = new Date(); y.setDate(y.getDate() - 1);
+  if (isNaN(d)) return L`Date unknown`;
+  const date = d.toLocaleDateString(LANG === 'lv' ? 'lv' : 'en-GB', {day: 'numeric', month: 'long', year: 'numeric'});
+  const near = dayOf(d) === dayOf(new Date()) ? L`Today` : dayOf(d) === dayOf(y) ? L`Yesterday` : '';
+  return near ? `${near}<span>${date}</span>` : `${date}<span>${d.toLocaleDateString(LANG === 'lv' ? 'lv' : 'en-GB', {weekday: 'long'})}</span>`;
+}
+const clock = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'}); };
+const byApp = e => e.source === 'code' || e.source === 'api';  // asked from here, so the time is that of the research
+const RKIND = {bill: L`Bills and decisions`, promises: L`Election promises`, archive: L`Questions to the archive`};
+function researchCard(e, isNew) {
+  const go = e.kind === 'bill' ? billHref(e.bill) : e.kind === 'promises' ? promisesHref(e.term, e.party) : '#ask/' + encodeURIComponent(e.key);
+  const title = e.kind === 'bill' ? shortTitle(e.title) || e.bill : e.kind === 'promises' ? L`Election promises: ${fname(e.party)}` : e.question;
+  const kind = e.kind === 'bill' ? `<span class="nb">${esc(e.bill)}</span>${e.topic ? topicLink(e.topic) : ''}${e.last_date ? `<span>${L`last sitting ${esc(e.last_date)}`}</span>` : ''}`
+    : e.kind === 'promises' ? `<span>${sw(e.party)}${esc(e.party)}</span><span>${ord(e.term)} Saeima</span>` : `<span>${L`Question to the archive`}</span>`;
+  const st = ORDER.filter(k => e.status?.[k]), n = st.reduce((a, k) => a + e.status[k], 0);
+  const body = e.kind === 'promises' ? `${vbar(st.flatMap(k => Array(e.status[k]).fill({status: k})))}<p>${L`${n} promises judged:`} ${st.map(k => `${stat(STATUS[k])} ${e.status[k]}`).join(' · ')}</p>`
+    : `${e.answered === 'no' ? `<p>${stat(['none', L`Not answered by these speeches`])}</p>` : e.answered === 'partly' ? `<p>${stat(['warn', L`Answered in part`])}</p>` : ''}${e.text ? `<p class="clamp">${esc(e.text)}</p>` : ''}`;
+  const facts = [e.claims?.n && L`${e.claims.n} claim${e.claims.n > 1 ? 's' : ''} checked`, e.passages && L`${e.passages} passages read`, e.sources && L`${e.sources} web source${e.sources > 1 ? 's' : ''}`].filter(Boolean);
+  return `<article class="card rcard" data-go="${go}"><div class="meta">${isNew ? `<span class="badge">${L`new`}</span>` : ''}${kind}</div>
+   <h3><a class="rowlink" href="${go}">${esc(title)}</a></h3>${body}
+   ${e.claims?.n ? factBar(e.claims) : ''}
+   <div class="meta"><time datetime="${esc(e.at)}" data-tip="${esc(when(e.at))}">${byApp(e) ? L`Researched at ${clock(e.at)}` : L`Added at ${clock(e.at)}`}</time><span data-tip="${esc(SRC[e.source]?.[1] || '')}">${esc(byModel(e))}</span>${facts.map(x => `<span>${x}</span>`).join('')}</div>
+   ${e.earlier.length ? `<details><summary>${L`${e.earlier.length} earlier answer${e.earlier.length > 1 ? 's' : ''}`}</summary><ul class="small">${e.earlier.map(x => `<li>${esc(when(x.at))} · ${esc(byModel(x))}</li>`).join('')}</ul></details>` : ''}</article>`;
+}
+async function research() {
+  const items = (await api('research')).items;
+  const since = sessionStorage.getItem('researchSince') ?? seenAt() ?? '';
+  sessionStorage.setItem('researchSince', since);
+  const fresh = items.filter(e => e.at > since).length;
+  if (items.length) localStorage.setItem('researchSeen', items[0].at);
+  M.researched = items.map(e => e.at); researchCount();
+  const kinds = Object.keys(RKIND).filter(k => items.some(e => e.kind === k));
+  let kind = sessionStorage.getItem('rk') || '', shown = 20;
+  if (!kinds.includes(kind)) kind = '';
+  view.innerHTML = `<div class="head"><h1>${L`AI research`}</h1><p>${L`What the AIs looked into last, from every term, newest first. Each entry opens the full answer with its sources. The texts are written by AI and can be wrong.`}</p>
+   ${items.length ? `<div class="chips" id="rk">${['', ...kinds].map(k => `<button class="chip" data-k="${k}">${k ? RKIND[k] : L`All`} <span class="small">${k ? items.filter(e => e.kind === k).length : items.length}</span></button>`).join('')}</div>
+   ${fresh ? `<p class="small">${L`${fresh} new since your last visit`}</p>` : ''}` : ''}</div><div id="rlist"></div>`;
+  if (!items.length) { $('#rlist').innerHTML = `<div class="card"><p>${L`Nothing researched yet. Open a <a href="#bills">bill</a> or a party's <a href="#promises">promises</a> and press Ask Claude, or <a href="#ask">ask the archive</a> a question.`}</p></div>`; return; }
+  const draw = () => {
+    const rows = items.filter(e => !kind || e.kind === kind), days = [];
+    for (const e of rows.slice(0, shown)) { const k = dayOf(new Date(e.at)); if (days.at(-1)?.k !== k) days.push({k, at: e.at, rows: []}); days.at(-1).rows.push(e); }
+    view.querySelectorAll('#rk [data-k]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === kind));
+    $('#rlist').innerHTML = days.map(d => `<section class="day"><h2>${dayName(d.at)}</h2><div>${d.rows.map(e => researchCard(e, e.at > since)).join('')}</div></section>`).join('')
+      + (rows.length > shown ? `<p><button class="chip" id="rmore">${L`Show ${Math.min(20, rows.length - shown)} more`}</button></p>` : '');
+    if ($('#rmore')) $('#rmore').onclick = () => { shown += 20; draw(); };
+  };
+  view.querySelectorAll('#rk [data-k]').forEach(b => b.onclick = () => { kind = b.dataset.k; shown = 20; sessionStorage.setItem('rk', kind); draw(); });
+  draw();
+}
 
 // ---------------------------------------------------------------- overview
 async function overview() {
@@ -1372,6 +1436,9 @@ function archiveAnswer(got, key) {
 
 // ---------------------------------------------------------------- promises
 async function promises(arg) {
+  // "#promises/14/NA": a link that brings its own term; from then on the term is the one selected in the header
+  const own = /^(\d+)\/(.+)$/.exec(arg || '');
+  if (own) { arg = own[2]; setTerm(+own[1]); history.replaceState(history.state, '', '#promises/' + encodeURIComponent(arg)); }
   const all = await api('promises', {term: 0});
   const terms = Object.keys(all.terms).map(Number).sort((a, b) => b - a);
   if (!terms.length) { view.innerHTML = `<div class="head"><h1>${L`Promise tracker`}</h1><p>${L`No election programmes loaded yet: run an update (Methods → Update the data).`}</p></div>`; return; }
@@ -1531,7 +1598,7 @@ async function llmImports() {
    <p class="small">${L`Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.`}</p>
    <div class="row"><span class="small">${L`<b>Ask Claude:</b> ${cl?.configured ? L`ready – ${esc(trMsg(cl.via))}, using ${esc(cl.model)}.` : cl?.engine === 'code' ? L`Claude Code on this computer is not ready: see the Claude settings.` : L`no API key: add one in the Claude settings.`}`}</span><button class="chip" id="mcfg">${L`⚙ Claude settings`}</button></div>
    ${rows?.length ? `<div class="scroll"><table data-sort="answers"><thead><tr><th data-init>${L`Added`}</th><th>${L`What`}</th><th>${L`Model`}</th><th>${L`How`}</th><th class="num">${L`Cost`}</th><th class="num">${L`Warnings`}</th><th data-nosort></th></tr></thead><tbody>${rows.map(r => `<tr><td data-s="${esc(r.imported || '')}">${esc(when(r.imported))}</td>
-     <td>${r.kind === 'archive' ? `<a href="#ask/${encodeURIComponent(r.key)}">${esc(r.question)}</a>` : r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">${L`promises ${esc(r.party)}, ${ord(r.term)}`}</a>`}</td><td>${esc(r.model)}${effortOf(r) ? `<div class="small">${esc(effortOf(r))}</div>` : ''}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
+     <td>${r.kind === 'archive' ? `<a href="#ask/${encodeURIComponent(r.key)}">${esc(r.question)}</a>` : r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="${promisesHref(r.term, r.party)}">${L`promises ${esc(r.party)}, ${ord(r.term)}`}</a>`}</td><td>${esc(r.model)}${effortOf(r) ? `<div class="small">${esc(effortOf(r))}</div>` : ''}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
      <td class="num" data-s="${r.cost ?? ''}">${r.cost != null ? '$' + dec(r.cost.toFixed(2)) : '–'}</td><td class="num">${r.warnings}</td>
      <td><button class="chip" data-del="${esc(r.path)}">${L`Delete`}</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="small">${L`No AI answers yet.`}</p>`}`;
   sortables(el);
