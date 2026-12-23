@@ -829,6 +829,14 @@ class PartiesAndFacts(unittest.TestCase):
         self.assertEqual((got[1]["title"], got[1]["topic"], got[1]["claims"]["n"], got[1]["claims"]["false"], got[1]["earlier"][0]["model"]), ("T", "tax", 2, 0, "Old"))
         self.assertIsNone(got[2]["title"])
 
+    def test_bills_in_lists_say_how_many_ais_analysed_them(self):
+        from app import server
+        self.answer("1/Lp15", "20261201T100000.json", "One", {})
+        self.answer("1/Lp15", "20261202T100000.json", "One", {})  # the same AI again
+        self.answer("1/Lp15", "20261203T100000.json", "Two", {})
+        rows = [{"bill": "1/Lp15"}, {"bill": "2/Lp15"}, {"bill": None}, {"bill": "1/Lp15", "term": 14}]
+        self.assertEqual([r["llm"] for r in server._ai_answers(rows, 15)], [2, 0, 0, 0])
+
     def test_claims_are_counted_once(self):
         from saeimaread import facts
         self.answer("1/Lp15", "1.json", "Old", {"s1": ["false"], "s2": ["false"]})

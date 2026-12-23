@@ -221,7 +221,7 @@ def api_sitting_day(term: Term = 15, date: str = Query("", pattern=r"^(\d{4}-\d\
     total = q(f"SELECT COUNT(*) speeches, SUM(words) words_total, COUNT(DISTINCT person) speakers FROM speeches WHERE {DEBATE} AND term=? AND date=?", term, day)[0]
     return {"days": days, "day": day, "baseline": baseline, **total, "sittings": sittings,
             "topics": [{"topic": t, "share": w / th, "usual": rest.get(t, 0) / tr} for t, w in sorted(here.items(), key=lambda x: (-x[1], x[0] or ""))],
-            "items": sorted(items.values(), key=lambda i: -i["w"]),
+            "items": _ai_answers(sorted(items.values(), key=lambda i: -i["w"]), term),
             "words": [w for w in rising_words(term, [s["id"] for s in sittings]) if w["z"] > 0][:20]}
 
 
@@ -248,7 +248,7 @@ def api_topic(topic: str, term: Term = 15):
                  GROUP BY COALESCE(bill, agenda) ORDER BY w DESC LIMIT 12""", term, topic)
     for r in items:
         r["date"] = r["date"][:10]  # the rest made it the first speech, whose agenda text the row shows
-    return {"by_faction": by_faction, "positions": positions, "over_time": over_time, "speakers": speakers, "items": items}
+    return {"by_faction": by_faction, "positions": positions, "over_time": over_time, "speakers": speakers, "items": _ai_answers(items, term)}
 
 
 # ------------------------------------------------------------------ members
@@ -325,7 +325,7 @@ def api_deputy(person: str, term: Term = 15):
     from saeimaread import facts
 
     return {"facts": facts.of(term, q, "person", person), "person": pp, "records": rec, "terms": terms, "topics": topics, "timeline": timeline, "positions": positions,
-            "consistency": consistency, "speeches": speeches, "speeches_total": speeches_total, "voting": vstats[0] if vstats else None,
+            "consistency": consistency, "speeches": _ai_answers(speeches, term), "speeches_total": speeches_total, "voting": vstats[0] if vstats else None,
             "rebels": rebels, "rebels_total": rebels_total, "closest_outside": outside[:6], "furthest": similar[-6:][::-1] if similar else [],
             "words": distinctive_words(person, term, [w["text"] for w in words])}
 
@@ -425,7 +425,7 @@ def api_search(text: str = "", term: str | None = None, faction: str | None = No
         count = q(f"SELECT COUNT(*) n FROM speeches s WHERE {' AND '.join(where)} AND s.role='debate'", *args)[0]["n"]
     by_term = q(f"""SELECT s.term, COUNT(*) n FROM speeches_fts CROSS JOIN speeches s ON s.rowid=speeches_fts.rowid
                    WHERE speeches_fts MATCH ? AND {any_term} GROUP BY s.term ORDER BY s.term DESC""", terms, *any_args) if tokens else []
-    return {"count": count, "rows": rows, "by_term": by_term}
+    return {"count": count, "rows": _ai_answers(rows), "by_term": by_term}
 
 
 @app.get("/api/speech/{sid}")
@@ -445,6 +445,21 @@ def _fold(s: str) -> str:
 
 def _bill_key(term: int, bill: str) -> str:
     return f"{term}-{bill.replace('/', '_')}"
+
+
+def _ai_answers(rows: list[dict], term: int | None = None) -> list[dict]:
+    """Adds to every row that names a bill how many AIs have analysed it ("llm"), for the AI badge."""
+    from saeimaread import llm
+
+    store = llm.STORE / "bill"
+    answered = {p.name for p in store.iterdir()} if store.is_dir() else set()
+    known: dict[str, int] = {}
+    for r in rows:
+        key = _bill_key(r.get("term") or term, r["bill"]) if r.get("bill") else ""
+        if key in answered and key not in known:
+            known[key] = len(llm.answers("bill", key))
+        r["llm"] = known.get(key, 0)
+    return rows
 
 
 def _party_key(term: int, party: str) -> str:
@@ -498,8 +513,6 @@ BILL_SORT = {
 @app.get("/api/bills")
 def api_bills(term: Term = 15, text: str = "", kind: str = "", debated: bool = True, limit: int = Query(200, ge=1, le=5000),
               sort: str = Query("date", pattern="^(" + "|".join(BILL_SORT) + ")$"), desc: bool = True):
-    from saeimaread import llm
-
     rows = q("SELECT * FROM bills WHERE term=? " + ("AND speeches>0 " if debated else "") + "ORDER BY last_date DESC, bill", term)
     want = _fold(text)
     rows = [r for r in rows if (not want or want in _fold(r["title"] or "") or want in r["bill"].lower()) and (not kind or r["kind"] == kind)]
@@ -507,14 +520,10 @@ def api_bills(term: Term = 15, text: str = "", kind: str = "", debated: bool = T
     for r in q("""SELECT bill, faction, SUM(position='support') sup, SUM(position='oppose') opp, COUNT(*) n FROM speeches
                   WHERE term=? AND bill IS NOT NULL AND kind='member' AND role='debate' GROUP BY bill, faction""", term):
         sides[r["bill"]][r["faction"] or "?"] = {"support": r["sup"], "oppose": r["opp"], "n": r["n"]}
-    store = llm.STORE / "bill"
-    answered = {p.name for p in store.iterdir()} if store.is_dir() else set()
-    for r in rows:
+    for r in _ai_answers(rows, term):
         ev = json.loads(r.pop("events") or "[]")
         r["last_result"] = next((e["result"] for e in reversed(ev) if e["result"]), None)
         r["sides"] = sides.get(r["bill"], {})
-        key = _bill_key(term, r["bill"])
-        r["llm"] = len(llm.answers("bill", key)) if key in answered else 0
     # sorted before the cut, so the first rows are the first of the whole term; equal rows stay newest first
     by = BILL_SORT[sort]
     rows = sorted((r for r in rows if by(r) is not None), key=by, reverse=desc) + [r for r in rows if by(r) is None]
@@ -548,7 +557,7 @@ def api_bill(term: Term, bill: str):
     for a in answers:  # an answer can be older than a correction of which bill a speech is about
         gone = [s["id"] for s in a.get("speeches") or [] if s.get("id") not in here]
         a["_moved"] = q(f"SELECT id, bill, speaker, person, faction FROM speeches WHERE id IN ({','.join('?' * len(gone))})", *gone) if gone else []
-    return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "same_title": llm.same_title(term, bill, DB)}
+    return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "same_title": _ai_answers(llm.same_title(term, bill, DB), term)}
 
 
 # ------------------------------------------------------------------ parties
@@ -566,6 +575,8 @@ def api_party(party: str, term: Term = 15):
     d = parties.detail(term, party, q)
     if not d:
         raise HTTPException(404, "no such party in this term")
+    _ai_answers(d["items"], term)
+    _ai_answers(d["submitted"], term)
     n = sum(1 for p in promises_data() if p["term"] == term and p["code"] == party)
     ans = llm.latest("promises", _party_key(term, party)) if n else None
     d["promises"] = {"n": n, "model": ans and ans["model"], "status": Counter(v["status"] for v in ans["promises"]) if ans else {}}
@@ -702,6 +713,8 @@ def api_promises(term: Term = 15, party: str = ""):
         p["verdicts"] = {}
         for k in ("own", "others"):
             p[k] = [{**h, "person": who.get(h["speech"])} for h in p[k]]
+        p["bills"] = [dict(b) for b in p["bills"]]
+    _ai_answers([b for p in mine for b in p["bills"]], term)  # all at once: the stored answers are read once
     by_id = {p["id"]: p for p in mine}
     for code in {p["code"] for p in mine}:
         answers[code] = []
@@ -1030,7 +1043,7 @@ def api_semantic(text: str, term: str | None = None, faction: str | None = None,
         m.update(score=h["score"], passage=t[h["start"]:h["end"]], before=t[max(0, h["start"] - 160):h["start"]],
                  after=t[h["end"]:h["end"] + 160])
         rows.append(m)
-    return {"rows": rows}
+    return {"rows": _ai_answers(rows)}
 
 
 # ------------------------------------------------------------------ data update

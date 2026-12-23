@@ -134,6 +134,8 @@ document.addEventListener('click', e => {
   if (!row || inner(e)) return;
   if (e.ctrlKey || e.metaKey) open(row.dataset.go); else location.hash = row.dataset.go;
 });
+// "AI" next to a bill that an AI has analysed already
+const aiBadge = r => r.llm ? `<span class="badge ai" data-tip="${L`${r.llm} AI answer${r.llm > 1 ? L`s – open the bill to compare them` : ''}`}">${L`AI`}${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : '';
 const billHref = b => '#bills/' + encodeURIComponent(b);
 const personLink = (p, name) => p ? `<a class="tlink" href="#members/${encodeURIComponent(p)}">${esc(name)}</a>` : esc(name);
 // the search page with these filters filled in: a real address, so it also opens in a new tab
@@ -389,7 +391,7 @@ async function sittingDay(arg) {
     ${hbars([...known, ...rest].map(t => ({label: known.includes(t) ? topicLink(t.topic) : esc(T(t.topic)), v: t.share, b: t.usual, tip: `<b>${esc(T(t.topic))}</b><br>${L`that day: ${pct(t.share, 1)} · otherwise: ${pct(t.usual, 1)}`}`})), mx, v => pct(v, 1))}</div>
    <div class="card"><h3>${L`What was debated`}</h3><p class="small">${L`Bills and agenda items with at least one debate speech: ${d.items.length}. The topic is the one most of the words were about.`}</p>
     <div class="scroll"><table data-sort="dayitems"><thead><tr><th>${L`Item`}</th><th>${L`Topic`}</th><th class="num">${L`Speeches`}</th><th class="num" data-init>${L`Words`}</th></tr></thead><tbody>
-    ${d.items.map(i => `<tr ${i.page ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-tip="${esc(cut(i.agenda || '', 400))}">${i.page ? `<a href="${billHref(i.bill)}">${esc(shortTitle(i.agenda) || i.bill)}</a>` : esc(shortTitle(i.agenda) || '–')}${i.bill ? ` <span class="small nb">${esc(i.bill)}</span>` : ''}</td><td>${i.topic && i.topic !== 'other' ? topicLink(i.topic) : esc(T(i.topic))}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>
+    ${d.items.map(i => `<tr ${i.page ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-tip="${esc(cut(i.agenda || '', 400))}">${i.page ? `<a href="${billHref(i.bill)}">${esc(shortTitle(i.agenda) || i.bill)}</a>` : esc(shortTitle(i.agenda) || '–')}${i.bill ? ` <span class="small nb">${esc(i.bill)}</span> ${aiBadge(i)}` : ''}</td><td>${i.topic && i.topic !== 'other' ? topicLink(i.topic) : esc(T(i.topic))}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>
    <div class="card span-all"><h3>${L`Words that stood out`}</h3><p class="small">${L`Words used far more that day than in ${esc(tr(d.baseline))} (log-odds z-score). Click to search.`}</p>
     ${d.words.length ? `<div class="scroll"><table data-sort="daywords"><thead><tr><th>${L`Word`}</th><th class="num">${L`That day`}</th><th class="num">${L`Otherwise`}</th><th class="num" data-init>z</th></tr></thead><tbody>${wordRows(d.words)}</tbody></table></div>` : `<p class="small">${L`Too few words that day.`}</p>`}</div>
   </div>`;
@@ -423,7 +425,7 @@ async function topics(arg) {
    <div class="card"><h3>${L`Members who speak on it most`}</h3><div class="hbars wide">${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: L`${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>${L`Agenda items that drove it`}</h3><div class="scroll"><table data-sort="items"><thead><tr><th>${L`Item`}</th><th data-desc>${L`First debated`}</th><th class="num">${L`Speeches`}</th><th class="num" data-init>${L`Words`}</th></tr></thead><tbody>
-   ${d.items.map(i => `<tr ${i.bill ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-s="${esc(i.agenda)}">${i.bill ? `<a href="${billHref(i.bill)}">${esc(i.agenda)}</a> <span class="small nb">${esc(i.bill)}</span>` : esc(i.agenda)}</td><td class="nb">${esc(i.date)}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>`;
+   ${d.items.map(i => `<tr ${i.bill ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-s="${esc(i.agenda)}">${i.bill ? `<a href="${billHref(i.bill)}">${esc(i.agenda)}</a> <span class="small nb">${esc(i.bill)}</span> ${aiBadge(i)}` : esc(i.agenda)}</td><td class="nb">${esc(i.date)}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>`;
   sortables();
 }
 
@@ -556,7 +558,7 @@ async function profile(person, note) {
     </div>
     <div class="card"><h3>${L`Speeches`}</h3><p class="small">${L`${d.speeches_total > d.speeches.length ? L`The newest ${d.speeches.length} of ${num(d.speeches_total)}.` : L`Newest first.`} Labels marked <span class="badge src">rules</span> are automatic.`}</p>
      ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : ''}<span>${topicLink(s.topic)}</span>${srcBadge(s.topic_src)}<span>${esc(tr(s.role))}</span>${s.vote_cast ? `<span>${L`voted <b>${esc(voteWord(s.vote_cast))}</b>${s.consistency ? ' (' + esc(tr(s.consistency)) + ')' : ''}`}</span>` : ''}${s.applause ? `<span>${L`${s.applause} applause`}</span>` : ''}</div>
-       <div style="font-size:13px;margin-top:2px">${s.bill ? `<a class="tlink" href="${billHref(s.bill)}">${esc(s.agenda)}</a> <span class="small nb">${esc(s.bill)}</span>` : esc(s.agenda)}</div>
+       <div style="font-size:13px;margin-top:2px">${s.bill ? `<a class="tlink" href="${billHref(s.bill)}">${esc(s.agenda)}</a> <span class="small nb">${esc(s.bill)}</span> ${aiBadge(s)}` : esc(s.agenda)}</div>
        ${s.summary ? `<p style="margin:4px 0">${esc(s.summary)}</p>` : ''}
        <p class="ctx">${esc(s.pre)}${s.hit ? qmark(s.hit, s.quote_src) : ''}${esc(s.post)}</p>
        <details data-id="${esc(s.id)}"><summary>${L`Full text (${s.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`).join('') || `<p class="small">${L`None in this term.`}</p>`}
@@ -680,7 +682,7 @@ async function search(arg) {
   $('#st').value = st.term; $('#sfac').value = st.faction; $('#stop').value = st.topic;
   view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('q', $('#sq').value); sessionStorage.setItem('smode', b.dataset.mode); search(); });
   view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { $('#sq').value = b.dataset.ex; run(); });
-  const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${r.term === term ? partyTag(r.faction) : sw(r.faction) + esc(r.faction || '')}</span><span>${r.term === term ? topicLink(r.topic) : esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(tr(r.position))}</span>` : ''}${extra}${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
+  const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${r.term === term ? partyTag(r.faction) : sw(r.faction) + esc(r.faction || '')}</span><span>${r.term === term ? topicLink(r.topic) : esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(tr(r.position))}</span>` : ''}${extra}${r.bill ? `<span><a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a> ${aiBadge(r)}</span>` : ''}</div>
     <div style="font-size:13px">${esc(r.agenda)}</div>${body}
     <details data-id="${esc(r.id)}"><summary>${L`Full text (${r.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`;
   let runs = 0;  // typing or changing a filter starts a new search: only the last one may draw
@@ -1051,7 +1053,7 @@ async function partyView(f) {
   const tp = d.topics.filter(t => t.topic !== 'other').slice(0, 10).map(t => ({...t, v: t.w / tw, b: (d.topics_all[t.topic] || 0) / aw}));
   const mxS = Math.max(...d.timeline.map(x => x.share), d.seat_share, .01), color = fc(f), c = d.facts.counts;
   const own = d.submitted.filter(b => b.own), co = d.submitted.length - own.length, n = k => own.filter(b => b.outcome === k).length;
-  const subRows = list => list.map(b => `<tr class="click" data-go="${billHref(b.bill)}"><td class="nb"><a href="${billHref(b.bill)}">${esc(b.bill)}</a></td><td data-tip="${esc(cut(b.title, 400))}">${esc(shortTitle(b.title))}${b.with.length ? `<div class="small">${L`with ${b.with.map(x => partyTag(x)).join(' ')}`}</div>` : ''}</td><td class="nb">${esc(b.last_date || '')}</td><td>${stat(OUTCOME[b.outcome])}<div class="small">${result(b.last_result)}</div></td></tr>`).join('');
+  const subRows = list => list.map(b => `<tr class="click" data-go="${billHref(b.bill)}"><td class="nb"><a href="${billHref(b.bill)}">${esc(b.bill)}</a> ${aiBadge(b)}</td><td data-tip="${esc(cut(b.title, 400))}">${esc(shortTitle(b.title))}${b.with.length ? `<div class="small">${L`with ${b.with.map(x => partyTag(x)).join(' ')}`}</div>` : ''}</td><td class="nb">${esc(b.last_date || '')}</td><td>${stat(OUTCOME[b.outcome])}<div class="small">${result(b.last_result)}</div></td></tr>`).join('');
   const subHead = `<thead><tr><th>${L`Number`}</th><th>${L`Title`}</th><th data-init>${L`Last sitting`}</th><th>${L`State`}</th></tr></thead>`;
   const status = Object.entries(STATUS).filter(([k]) => d.promises.status[k]);
   view.innerHTML = `<p><a href="#parties">${L`← All parties`}</a></p>
@@ -1079,7 +1081,7 @@ async function partyView(f) {
     <div class="row small" style="justify-content:space-between"><span>${esc(d.timeline[0]?.period || '')}</span><span>${esc(d.timeline.at(-1)?.period || '')}</span></div></div>
    <div class="card span-all"><h3>${L`What it spoke about most`}</h3><p class="small">${L`Bills and agenda items by the party's debate words, and how it voted in the last vote on them.`}</p>
     <div class="scroll"><table data-sort="partyitems"><thead><tr><th>${L`Bill or agenda item`}</th><th>${L`Topic`}</th><th class="num">${L`Speeches`}</th><th class="num" data-init>${L`Words`}</th><th data-desc data-tip="${esc(L`Sort by calls to vote for minus calls to vote against`)}">${L`Calls to vote`}</th><th>${L`Party's vote`}</th></tr></thead><tbody>
-    ${d.items.map(i => `<tr ${i.bill ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-tip="${esc(cut(i.title || '', 400))}">${i.bill ? `<a href="${billHref(i.bill)}">${esc(shortTitle(i.title))}</a> <span class="small nb">${esc(i.bill)}</span>` : esc(shortTitle(i.title) || '–')}</td><td>${topicLink(i.topic)}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td><td class="small nb" data-s="${i.sup || i.opp ? i.sup - i.opp : ''}">${i.sup || i.opp ? L`${i.sup} for · ${i.opp} against` : '–'}</td><td class="nb">${i.vote ? `<button class="link" data-vote="${i.vote.nr}">${lineTag(i.vote)}</button>` : '–'}</td></tr>`).join('')}</tbody></table></div></div>
+    ${d.items.map(i => `<tr ${i.bill ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-tip="${esc(cut(i.title || '', 400))}">${i.bill ? `<a href="${billHref(i.bill)}">${esc(shortTitle(i.title))}</a> <span class="small nb">${esc(i.bill)}</span> ${aiBadge(i)}` : esc(shortTitle(i.title) || '–')}</td><td>${topicLink(i.topic)}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td><td class="small nb" data-s="${i.sup || i.opp ? i.sup - i.opp : ''}">${i.sup || i.opp ? L`${i.sup} for · ${i.opp} against` : '–'}</td><td class="nb">${i.vote ? `<button class="link" data-vote="${i.vote.nr}">${lineTag(i.vote)}</button>` : '–'}</td></tr>`).join('')}</tbody></table></div></div>
    <div class="card span-all"><h3>${L`Bills and requests it handed in`}</h3><p class="small">${L`More than half of the signatures are the party's: ${own.length} (${n('passed')} passed, ${n('rejected')} rejected, ${n('open')} open). The government and committees hand in most other bills.`}</p>
     ${own.length ? `<div class="scroll"><table data-sort="handed" data-first="15" id="psub">${subHead}<tbody>${subRows(own)}</tbody></table></div>${own.length > 15 ? `<p><button class="chip" id="pmore">${L`Show all ${own.length}`}</button></p>` : ''}` : `<p class="small">${L`None so far.`}</p>`}
     ${co ? `<details><summary>${L`${co} more signed together with a majority from other parties`}</summary><div class="scroll"><table data-sort="signed">${subHead}<tbody>${subRows(d.submitted.filter(b => !b.own))}</tbody></table></div></details>` : ''}</div>
@@ -1126,7 +1128,7 @@ async function bills(arg) {
      <div class="card"><div class="scroll"><table class="stack"><thead><tr>${Object.keys(BILL_COLS).map(head).join('')}</tr></thead><tbody>
      ${rows.map(r => `<tr class="click" data-go="${billHref(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td><a class="rowlink clamp" href="#bills/${encodeURIComponent(r.bill)}">${esc(r.title)}</a><div class="small">${esc(tr(r.kind || ''))}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
        <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${result(r.last_result)}</td><td class="num"><span class="only-phone">${L`speeches:`} </span>${r.speeches}</td>
-       <td>${sides(r.sides)}</td><td>${r.llm ? `<span class="badge ai" data-tip="${L`${r.llm} AI answer${r.llm > 1 ? L`s – open the bill to compare them` : ''}`}">${L`AI`}${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
+       <td>${sides(r.sides)}</td><td>${aiBadge(r)}</td></tr>`).join('')}</tbody></table></div></div>`
       : ($('#bq').value || $('#bk').value) ? `<p>${L`No bill of the ${ord(term)} Saeima matches.`}</p>` : `<p>${L`No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data).`}</p>`;
     if ($('#ball')) $('#ball').onclick = () => run(true);
     $('#bsort').value = `${by}:${+down}`;
@@ -1150,7 +1152,7 @@ async function billView(bill) {
   const byId = Object.fromEntries(answers.map(a => [a._id, a]));
   const who = Object.fromEntries([...answers.flatMap(a => a._moved || []), ...d.speeches].map(s => [s.id, `${s.speaker} (${s.faction || '?'})`]));
   const people = Object.fromEntries([...answers.flatMap(a => a._moved || []), ...d.speeches].map(s => [s.id, s.person]));
-  const same = d.same_title || [], twin = x => `<a href="#bills/${encodeURIComponent(x.bill)}" data-tip="${esc(x.submitter || '')}">${esc(x.bill)}</a> (${x.speeches ? L`${x.speeches} speech${x.speeches > 1 ? 'es' : ''}` : L`not debated`}${x.last_date ? ', ' + esc(x.last_date) : ''})`;
+  const same = d.same_title || [], twin = x => `<a href="#bills/${encodeURIComponent(x.bill)}" data-tip="${esc(x.submitter || '')}">${esc(x.bill)}</a> ${aiBadge(x)} (${x.speeches ? L`${x.speeches} speech${x.speeches > 1 ? 'es' : ''}` : L`not debated`}${x.last_date ? ', ' + esc(x.last_date) : ''})`;
   const target = {kind: 'bill', term: b.term, bill: b.bill, key: billKey(b.term, b.bill), href: `/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}&lang=${LANG}`};
   const sk = 'bill:' + target.key;
   const parties = {};
@@ -1527,7 +1529,7 @@ async function promises(arg) {
       ${p.own.length > 2 || p.others.length || p.bills.length ? `<details><summary>${L`More evidence${p.bills.length ? L` · ${p.bills.length} related bills` : ''}`}</summary>
         ${p.own.slice(2).map(evid).join('')}
         ${p.others.length ? `<p class="small" style="margin:8px 0 0"><b>${L`Other parties on this`}</b></p>${p.others.map(evid).join('')}` : ''}
-        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>${L`Bills those debates were about`}</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${esc(b.title || '')}${b.party_vote ? ` · ${L`${esc(party)} voted <b>${esc(voteWord(b.party_vote))}</b>`}` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') + (rows.length > shown ? `<p><button class="chip" id="pmore">${L`Show ${Math.min(25, rows.length - shown)} more`}</button> <button class="chip" id="pall">${L`Show all ${rows.length}`}</button></p>` : '');
+        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>${L`Bills those debates were about`}</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${aiBadge(b)} ${esc(b.title || '')}${b.party_vote ? ` · ${L`${esc(party)} voted <b>${esc(voteWord(b.party_vote))}</b>`}` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') + (rows.length > shown ? `<p><button class="chip" id="pmore">${L`Show ${Math.min(25, rows.length - shown)} more`}</button> <button class="chip" id="pall">${L`Show all ${rows.length}`}</button></p>` : '');
     if ($('#pmore')) { $('#pmore').onclick = () => { shown += 25; render(); }; $('#pall').onclick = () => { shown = rows.length; render(); }; }
   };
   const draw = () => {
