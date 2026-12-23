@@ -10,11 +10,13 @@ Usage:  python -m saeimaread.embed
 """
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import re
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -54,9 +56,29 @@ def passages(text: str) -> list[tuple[int, int]]:
 
 
 _model = None
+_loading = threading.Lock()
+
+
+def unload() -> None:
+    """Give the model's memory back (some 550 MB); the next search loads it again."""
+    global _model
+    _model = None
+    gc.collect()
+    try:  # glibc keeps freed memory for itself until told otherwise
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
 
 
 def model():
+    global _model
+    with _loading:
+        return _load()
+
+
+def _load():
     global _model
     if _model is None:
         from fastembed import TextEmbedding
@@ -119,18 +141,35 @@ def build(db: Path = ROOT / "data" / "saeima.db") -> None:
     print(f"wrote data/embeddings: {len(plist)} passages x 384")
 
 
+def _vectors(path: Path) -> np.ndarray:
+    """The float16 file as float32, piece by piece: loaded whole, both copies would be in memory at once."""
+    with path.open("rb") as f:
+        version = np.lib.format.read_magic(f)
+        shape, _, dtype = (np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0)(f)
+        out = np.empty(shape, dtype=np.float32)
+        for i in range(0, shape[0], 16384):
+            part = out[i:i + 16384]
+            got = np.fromfile(f, dtype=dtype, count=part.size)
+            if got.size != part.size:
+                raise RuntimeError("the meaning index is being rebuilt (vectors.npy is incomplete)")
+            part[:] = got.reshape(part.shape)
+    return out
+
+
 class Index:
     """The passage vectors in memory, for the web app and the promise tracker."""
 
     def __init__(self, directory: Path = DIR):
         meta = json.loads((directory / "passages.json").read_text(encoding="utf-8"))
-        self.passages = meta["passages"]
-        self.vec = np.load(directory / "vectors.npy").astype(np.float32)
-        if len(self.vec) != len(self.passages):
+        passages = meta.pop("passages")
+        self.vec = _vectors(directory / "vectors.npy")
+        if len(self.vec) != len(passages):
             raise RuntimeError("the meaning index is being rebuilt (vectors and passages differ)")
-        self.sids = sorted({p[0] for p in self.passages})
-        pos = {s: i for i, s in enumerate(self.sids)}
-        self.sid_of = np.array([pos[p[0]] for p in self.passages], dtype=np.int32)
+        self.sids = sorted({p[0] for p in passages})
+        self.pos = {s: i for i, s in enumerate(self.sids)}
+        # three numbers per passage instead of a list with its texts: a tenth of the memory
+        self.sid_of = np.array([self.pos[p[0]] for p in passages], dtype=np.int32)
+        self.span = np.array([p[2:4] for p in passages], dtype=np.int32).reshape(-1, 2)
         self.mtime = (directory / "vectors.npy").stat().st_mtime
 
     def search(self, qvec: np.ndarray, allowed: set[str] | None = None, k: int = 40, per_speech: int = 1) -> list[dict]:
@@ -138,19 +177,18 @@ class Index:
         sims = self.vec @ qvec
         if allowed is not None:
             ok = np.zeros(len(self.sids), dtype=bool)
-            pos = {s: i for i, s in enumerate(self.sids)}
-            ok[[pos[s] for s in allowed if s in pos]] = True
+            ok[[self.pos[s] for s in allowed if s in self.pos]] = True
             sims = np.where(ok[self.sid_of], sims, -1.0)
         order = np.argsort(-sims)
         out, taken = [], {}
         for i in order[: max(k * 20, 400)]:
             if sims[i] <= -1.0:
                 break
-            sid = self.passages[i][0]
+            sid = self.sids[self.sid_of[i]]
             if taken.get(sid, 0) >= per_speech:
                 continue
             taken[sid] = taken.get(sid, 0) + 1
-            out.append({"speech": sid, "start": self.passages[i][2], "end": self.passages[i][3], "score": round(float(sims[i]), 4)})
+            out.append({"speech": sid, "start": int(self.span[i][0]), "end": int(self.span[i][1]), "score": round(float(sims[i]), 4)})
             if len(out) >= k:
                 break
         return out

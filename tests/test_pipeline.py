@@ -855,5 +855,108 @@ class Server(unittest.TestCase):
             self.assertEqual(server.update_status()["state"], "interrupted")
 
 
+class Speed(unittest.TestCase):
+    def test_kept_answers_are_dropped_when_the_data_changes(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app import cache
+        app, state = FastAPI(), {"sign": 1, "runs": 0}
+
+        @app.get("/api/overview")
+        def overview(term: int = 15):
+            state["runs"] += 1
+            return {"term": term, "runs": state["runs"], "word": "ķīļi"}
+
+        @app.get("/api/claude")
+        def claude():
+            state["runs"] += 1
+            return state["runs"]
+
+        store = cache.install(app, lambda: state["sign"])
+        c = TestClient(app)
+        first = c.get("/api/overview?term=14")
+        self.assertEqual(c.get("/api/overview?term=14").json(), first.json())
+        self.assertEqual(c.get("/api/overview?term=13").json()["term"], 13)
+        self.assertEqual(c.get("/api/overview?term=x").status_code, 422)  # an error is not kept
+        self.assertEqual(len(store.kept), 2)
+        state["sign"] = 2
+        self.assertEqual(c.get("/api/overview?term=14").json()["runs"], 3)
+        self.assertNotEqual(c.get("/api/claude").json(), c.get("/api/claude").json())  # live state is never kept
+
+    def test_kept_answers_have_a_size_limit(self):
+        from app.cache import Answers
+        a = Answers(limit=100)
+        a.get("x", 1)
+        for i in range(10):
+            a.put(str(i), 1, b"." * 20, "t")
+        a.put("big", 1, b"." * 60, "t")
+        self.assertEqual((a.size, list(a.kept)), (100, ["5", "6", "7", "8", "9"]))
+        a.put("late", 0, b".", "t")  # worked out from the data before the change
+        self.assertNotIn("late", a.kept)
+
+    def test_foreign_host_gets_no_kept_answer(self):
+        from fastapi.testclient import TestClient
+        from app import server
+        names = [m.cls.__name__ for m in server.app.user_middleware]  # the first one runs first
+        kept = next(i for i, m in enumerate(server.app.user_middleware) if "answers" in str(m.kwargs.get("dispatch")))
+        self.assertLess(names.index("TrustedHostMiddleware"), kept)
+        self.assertEqual(TestClient(server.app, base_url="http://evil.example").get("/api/meta").status_code, 400)
+
+    def test_database_is_copied_only_when_changed(self):
+        import os
+        import sqlite3
+        import tempfile
+        from saeimaread import db, live
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "a.db", Path(d) / "b.db"
+            con = sqlite3.connect(src)
+            con.executescript(db.SCHEMA)
+            con.executemany("INSERT INTO word_counts VALUES(?,?,?,?,?)", [("s1", 14, "nodok", "nodoklis", 2), ("s2", 14, "nodok", "nodokļi", 3)])
+            con.execute("INSERT INTO votes(nr, id, term, time, par, pret, atturas) VALUES(1, 'v', 14, '2024-01-02T10:00', 2, 1, 0)")
+            con.executemany("INSERT INTO vote_casts VALUES(1,?,?,?)", [("a", "NA", "Par"), ("b", "NA", "Nebalsoja"), ("c", "IND", "Par")])
+            con.executemany("INSERT INTO party_votes VALUES(1,?,1,0,0,0,?)", [("NA", "Par"), ("IND", None)])
+            con.commit()
+            con.close()
+            self.assertTrue(live.copy(src, dst))
+            con = sqlite3.connect(dst)
+            self.assertEqual(con.execute("SELECT * FROM word_totals").fetchall(), [(14, "nodok", 5)])
+            self.assertEqual(con.execute("SELECT * FROM line_votes").fetchall(), [(14, "2024", "a", 1)])
+            self.assertFalse(live.tune(con))  # once is enough
+            con.close()
+            self.assertFalse(live.copy(src, dst))
+            os.utime(src, ns=(1, 1))
+            self.assertTrue(live.copy(src, dst))
+
+    def test_meaning_index_finds_the_passage(self):
+        import json
+        import tempfile
+        import numpy as np
+        from saeimaread.embed import Index
+        with tempfile.TemporaryDirectory() as d:
+            v = np.zeros((3, 384), dtype=np.float16)
+            v[0, 0], v[1, 1], v[2, 1] = 1, 1, 0.5
+            np.save(Path(d) / "vectors.npy", v)
+            (Path(d) / "passages.json").write_text(json.dumps({"model": "m", "passages": [["z", "h", 0, 5], ["b", "h", 7, 9], ["z", "h", 5, 8]]}), encoding="utf-8")
+            i = Index(Path(d))
+            self.assertEqual(i.search(v[1].astype(np.float32), k=2), [{"speech": "b", "start": 7, "end": 9, "score": 1.0}, {"speech": "z", "start": 5, "end": 8, "score": 0.5}])
+            self.assertEqual([h["speech"] for h in i.search(v[1].astype(np.float32), allowed={"z"})], ["z"])
+
+    def test_stored_answers_are_read_again_when_changed(self):
+        import json
+        import tempfile
+        from unittest import mock
+        from saeimaread import llm
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(llm, "STORE", Path(d)), mock.patch.dict(llm._seen, {"version": None}):
+            before = llm.version()
+            p = llm.store({"kind": "bill", "_key": "15-1_Lp15", "model": "A", "summary": {"text": "one"}}, [], "f")
+            self.assertNotEqual(llm.version(), before)
+            llm.answers("bill", "15-1_Lp15")[0]["model"] = "changed by a page"
+            self.assertEqual(llm.answers("bill", "15-1_Lp15")[0]["model"], "A")
+            p.write_text(json.dumps({"kind": "bill", "_key": "15-1_Lp15", "model": "Longer"}), encoding="utf-8")
+            self.assertEqual(llm.answers("bill", "15-1_Lp15")[0]["model"], "Longer")
+            llm.delete(p.relative_to(d).as_posix())
+            self.assertEqual((llm.version(), llm.answers("bill", "15-1_Lp15")), ((), []))
+
+
 if __name__ == "__main__":
     unittest.main()

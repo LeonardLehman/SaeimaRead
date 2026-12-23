@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -446,14 +447,34 @@ def store(data: dict, warnings: list[str], filename: str) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     path = d / (now.strftime("%Y%m%dT%H%M%S%f") + ".json")  # sorts after the older second-only names
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    _seen["version"] = None
     return path
 
 
 SOURCES = {"code": "asked through Claude Code on this computer", "api": "asked through the Claude API", "paste": "pasted from the clipboard", "file": "imported from a file"}
 
 
+_seen = {"at": 0.0, "version": None}
+
+
+def version() -> tuple:
+    """Changes when an answer is added, changed or deleted: at once through this app, within two seconds by other means
+    (in Docker, looking at each file takes a moment, so not on every request)."""
+    if _seen["version"] is None or time.monotonic() - _seen["at"] > 2:
+        _seen.update(at=time.monotonic(), version=tuple(sorted((f.relative_to(STORE).as_posix(), f.stat().st_mtime_ns)
+                                                               for f in STORE.glob("*/*/*.json"))))
+    return _seen["version"]
+
+
+_cleaned: dict[Path, tuple] = {}  # file → (its time and size, the cleaned answer as JSON)
+
+
 def _load(f: Path) -> dict | None:
     try:
+        s = f.stat()
+        sign, kept = (s.st_mtime_ns, s.st_size), _cleaned.get(f)
+        if kept and kept[0] == sign:
+            return json.loads(kept[1])  # a fresh copy: callers add to it
         data = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
@@ -462,6 +483,7 @@ def _load(f: Path) -> dict | None:
     data["_source"] = data.get("_source") or "file"
     if data["_source"] in ("code", "api") and not data.get("_effort"):  # before the effort could be chosen
         data["_effort"] = "medium" if data.get("kind") == "archive" else "high"
+    _cleaned[f] = (sign, json.dumps(data, ensure_ascii=False))
     return data
 
 
@@ -505,5 +527,7 @@ def delete(rel: str) -> None:
     if STORE.resolve() not in path.parents or path.suffix != ".json":
         raise ImportError_("not an enrichment file")
     path.unlink()
+    _seen["version"] = None
+    _cleaned.pop(STORE / rel, None)
     if not any(path.parent.iterdir()):
         path.parent.rmdir()

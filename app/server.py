@@ -9,7 +9,10 @@ import math
 import os
 import re
 import sqlite3
+import threading
+import time
 from collections import Counter, defaultdict
+from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -17,7 +20,14 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from saeimaread import live
+
+from . import cache
+
 ROOT = Path(__file__).resolve().parent
+DATA = ROOT.parent / "data"
+
+
 def find_db() -> Path:
     """$SAEIMA_DB, else ./data/saeima.db (pipeline output / mounted volume)."""
     candidates = ([Path(os.environ["SAEIMA_DB"])] if os.environ.get("SAEIMA_DB") else []) + [
@@ -26,8 +36,22 @@ def find_db() -> Path:
 
 
 DB = find_db()
+if DB.exists():
+    live.tune_file(DB)  # a database built by an older version
 
 app = FastAPI(title="SaeimaRead", docs_url="/api/docs")
+
+
+def data_version():
+    """Changes whenever a page could look different: new database, promises or AI answers, or a new day (ages)."""
+    from saeimaread import llm
+
+    promised = DATA / "index" / "promises.json"
+    return (DB.stat().st_mtime_ns if DB.exists() else 0, promised.stat().st_mtime_ns if promised.exists() else 0,
+            llm.version(), date.today())
+
+
+cache.install(app, data_version)  # before the check of the host name below, which so runs first, also for kept answers
 # answer only to this computer's own names: otherwise a web page could point its domain at 127.0.0.1 (DNS
 # rebinding) and then read the app, start Claude runs or crawls as if it were the app itself
 HOSTS = ["localhost", "127.0.0.1", *filter(None, os.environ.get("SAEIMA_HOSTS", "").split(","))]
@@ -45,6 +69,7 @@ async def no_stale_assets(request, call_next):
 def q(sql: str, *args) -> list[dict]:
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA mmap_size=1000000000")  # read straight from the system's file cache
     try:
         return [dict(r) for r in con.execute(sql, args).fetchall()]
     finally:
@@ -96,9 +121,9 @@ def api_overview(term: int = 15):
     other_term = term - 1 if term - 1 in terms else (term + 1 if term + 1 in terms else term)
     other = topic_words(other_term)
     by_sitting = q(f"""SELECT sitting_id, date, topic, SUM(words) w FROM speeches WHERE {DEBATE} AND term=?
-                      GROUP BY sitting_id, topic ORDER BY date""", term)
+                      GROUP BY sitting_id, topic ORDER BY date, sitting_id, topic""", term)
     faction_topic = q(f"""SELECT faction, topic, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? AND faction IS NOT NULL
-                         GROUP BY faction, topic""", term)
+                         GROUP BY faction, topic ORDER BY faction, topic""", term)
     top = q(f"""SELECT s.person, s.speaker, SUM(s.words) words, COUNT(*) speeches, d.new,
                (SELECT s2.faction FROM speeches s2 WHERE s2.person=s.person AND s2.term=s.term AND s2.faction IS NOT NULL
                 GROUP BY s2.faction ORDER BY COUNT(*) DESC LIMIT 1) faction
@@ -111,7 +136,11 @@ def api_overview(term: int = 15):
 # ------------------------------------------------------------------ trending
 @app.get("/api/trending")
 def api_trending(term: int = 15, latest: int = Query(3, ge=1, le=20)):
-    sits = q(f"SELECT DISTINCT sitting_id, date FROM speeches WHERE {DEBATE} AND term=? ORDER BY date DESC", term)
+    sits = q(f"SELECT DISTINCT sitting_id, date FROM speeches WHERE {DEBATE} AND term=?", term)
+    # of two sittings on one day, the one that voted last is the later one
+    voted = {(r["sitting_id"], r["day"]): r["t"] for r in q("SELECT sitting_id, substr(time,1,10) day, MAX(time) t FROM votes WHERE term=? GROUP BY 1, 2", term)}
+    sits.sort(key=lambda s: s["sitting_id"])
+    sits.sort(key=lambda s: (s["date"], voted.get((s["sitting_id"], s["date"]), "")), reverse=True)
     recent = [s["sitting_id"] for s in sits[:latest]]
     if not recent:
         return {"recent": [], "topics": [], "words": []}
@@ -126,9 +155,13 @@ def api_trending(term: int = 15, latest: int = Query(3, ge=1, le=20)):
                     key=lambda x: -x["delta"])
     # rising words: log-odds with an informative prior (Monroe et al. 2008), recent vs everything else
     wr = {r["stem"]: r for r in q(f"SELECT stem, MAX(form) form, SUM(n) n FROM word_counts WHERE sitting_id IN ({ph}) GROUP BY stem", *recent)}
-    wb = {r["stem"]: r["n"] for r in q(f"SELECT stem, SUM(n) n FROM word_counts WHERE term=? AND sitting_id NOT IN ({ph}) GROUP BY stem", term, *recent)}
+    wb = {}
+    for r in q("SELECT stem, n FROM word_totals WHERE term=?", term):  # the term's words less those of the latest sittings
+        left = r["n"] - (wr[r["stem"]]["n"] if r["stem"] in wr else 0)
+        if left:
+            wb[r["stem"]] = left
     if not wb:  # first sittings of a term: compare with the previous term
-        wb = {r["stem"]: r["n"] for r in q("SELECT stem, SUM(n) n FROM word_counts WHERE term=? GROUP BY stem", term - 1)}
+        wb = {r["stem"]: r["n"] for r in q("SELECT stem, n FROM word_totals WHERE term=?", term - 1)}
     nr, nb = sum(r["n"] for r in wr.values()) or 1, sum(wb.values()) or 1
     a0 = 0.01
     scored = []
@@ -141,7 +174,7 @@ def api_trending(term: int = 15, latest: int = Query(3, ge=1, le=20)):
             scored.append({"stem": st, "form": r["form"], "recent": yr, "before": yb, "z": round(d / math.sqrt(var), 2)})
     scored.sort(key=lambda x: -x["z"])
     series = q(f"""SELECT sitting_id, date, topic, SUM(words) w FROM speeches WHERE {DEBATE} AND term=?
-                  GROUP BY sitting_id, topic ORDER BY date""", term)
+                  GROUP BY sitting_id, topic ORDER BY date, sitting_id, topic""", term)
     return {"recent": sits[:latest], "baseline": "earlier sittings of this term" if topic_words(term, f"AND sitting_id NOT IN ({ph})", tuple(recent)) else "previous term",
             "topics": topics, "words": scored[:30], "series": series}
 
@@ -156,12 +189,19 @@ def api_topic(topic: str, term: int = 15):
     # every period with a debate, also those in which the topic never came up
     over_time = [{"period": r["period"], "w": said.get(r["period"], 0), "share": said.get(r["period"], 0) / (r["w"] or 1)}
                  for r in q(f"SELECT {period} period, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? GROUP BY period ORDER BY period", term)]
-    speakers = q(f"""SELECT s.person, s.speaker, s.faction, SUM(s.words) w, COUNT(*) n, d.new FROM speeches s
+    speakers = q(f"""SELECT s.person, MAX(s.speaker) speaker, SUM(s.words) w, COUNT(*) n, d.new FROM speeches s
                     LEFT JOIN deputies d ON d.person=s.person AND d.term=s.term
-                    WHERE s.kind='member' AND s.role='debate' AND s.term=? AND s.topic=? GROUP BY s.person ORDER BY w DESC LIMIT 15""", term, topic)
+                    WHERE s.kind='member' AND s.role='debate' AND s.term=? AND s.topic=? GROUP BY s.person ORDER BY w DESC, s.person LIMIT 15""", term, topic)
+    party = {}  # of a deputy who changed party: the one they said most of it for
+    for r in q(f"SELECT person, faction FROM speeches WHERE {DEBATE} AND term=? AND topic=? GROUP BY person, faction ORDER BY SUM(words) DESC, faction", term, topic):
+        party.setdefault(r["person"], r["faction"])
+    for r in speakers:
+        r["faction"] = party[r["person"]]
     # one row per bill: many bills share a title ("Grozījumi Izglītības likumā"); items without a bill go by their text
-    items = q(f"""SELECT agenda, bill, MIN(date) date, COUNT(*) n, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? AND topic=?
+    items = q(f"""SELECT agenda, bill, MIN(date || sitting_id || printf('%06d', seq)) date, COUNT(*) n, SUM(words) w FROM speeches WHERE {DEBATE} AND term=? AND topic=?
                  GROUP BY COALESCE(bill, agenda) ORDER BY w DESC LIMIT 12""", term, topic)
+    for r in items:
+        r["date"] = r["date"][:10]  # the rest made it the first speech, whose agenda text the row shows
     return {"by_faction": by_faction, "positions": positions, "over_time": over_time, "speakers": speakers, "items": items}
 
 
@@ -270,7 +310,7 @@ def distinctive_words(person: str, term: int, texts: list[str]) -> list[dict]:
         for w in re.findall(r"[a-zāčēģīķļņšūž]{5,}", t.lower()):
             mine[w[:7]] += 1
             form[w[:7]][w] += 1
-    allw = {r["stem"]: r["n"] for r in q("SELECT stem, SUM(n) n FROM word_counts WHERE term=? GROUP BY stem", term)}
+    allw = {r["stem"]: r["n"] for r in q("SELECT stem, n FROM word_totals WHERE term=?", term)}
     tot_m, tot_a = sum(mine.values()) or 1, sum(allw.values()) or 1
     out = []
     for st, n in mine.items():
@@ -321,17 +361,18 @@ def api_search(text: str = "", term: str | None = None, faction: str | None = No
 
     tokens = re.findall(r"\w+", text)  # FTS5 syntax characters (quotes, colons, brackets) never reach the query
     terms = " ".join(f'"{t}"' + ("*" if len(t) > 3 else "") for t in tokens)
+    # CROSS JOIN: look the words up first, then the speeches found. Left to choose, SQLite goes through every speech of the term
     if tokens:
         rows = q(f"""SELECT s.id, s.date, s.term, s.speaker, s.person, s.faction, s.topic, s.position, s.agenda, s.words, s.sitting_id,
                        s.quote, s.quote_src, s.bill, snippet(speeches_fts, 0, '[[', ']]', ' … ', 28) snip, bm25(speeches_fts) score
-                    FROM speeches_fts JOIN speeches s ON s.rowid=speeches_fts.rowid
+                    FROM speeches_fts CROSS JOIN speeches s ON s.rowid=speeches_fts.rowid
                     WHERE speeches_fts MATCH ? AND {' AND '.join(where)} ORDER BY score LIMIT ?""", terms, *args, limit)
-        count = q(f"SELECT COUNT(*) n FROM speeches_fts JOIN speeches s ON s.rowid=speeches_fts.rowid WHERE speeches_fts MATCH ? AND {' AND '.join(where)}", terms, *args)[0]["n"]
+        count = q(f"SELECT COUNT(*) n FROM speeches_fts CROSS JOIN speeches s ON s.rowid=speeches_fts.rowid WHERE speeches_fts MATCH ? AND {' AND '.join(where)}", terms, *args)[0]["n"]
     else:
         rows = q(f"""SELECT s.id, s.date, s.term, s.speaker, s.person, s.faction, s.topic, s.position, s.agenda, s.words, s.sitting_id,
                        s.quote, s.quote_src, s.bill, substr(s.text,1,300) snip FROM speeches s WHERE {' AND '.join(where)} AND s.role='debate' ORDER BY s.date DESC, s.seq LIMIT ?""", *args, limit)
         count = q(f"SELECT COUNT(*) n FROM speeches s WHERE {' AND '.join(where)} AND s.role='debate'", *args)[0]["n"]
-    by_term = q(f"""SELECT s.term, COUNT(*) n FROM speeches_fts JOIN speeches s ON s.rowid=speeches_fts.rowid
+    by_term = q(f"""SELECT s.term, COUNT(*) n FROM speeches_fts CROSS JOIN speeches s ON s.rowid=speeches_fts.rowid
                    WHERE speeches_fts MATCH ? AND {any_term} GROUP BY s.term ORDER BY s.term DESC""", terms, *any_args) if tokens else []
     return {"count": count, "rows": rows, "by_term": by_term}
 
@@ -436,8 +477,11 @@ def api_bill(term: int, bill: str):
                                 UNION SELECT nr FROM votes WHERE term=? AND doc_nr=?)
                  AND v.par+v.pret+v.atturas>0 AND v.motive NOT LIKE '%sēdes turpināšan%' AND v.motive NOT LIKE '%pārtraukum%'
                  AND v.motive NOT LIKE '%reģistr%' ORDER BY v.time""", term, bill, term, bill)
+    split = defaultdict(list)
+    for r in q(f"SELECT nr, faction, par, pret, atturas, other FROM party_votes WHERE nr IN ({','.join('?' * len(votes))}) ORDER BY nr, faction", *[v["nr"] for v in votes]):
+        split[r.pop("nr")].append(r)
     for v in votes:
-        v["by_faction"] = q("SELECT faction, par, pret, atturas, other FROM party_votes WHERE nr=? ORDER BY faction", v["nr"])
+        v["by_faction"] = split[v["nr"]]
     answers = llm.answers("bill", _bill_key(term, bill))
     here = {s["id"] for s in speeches}
     for a in answers:  # an answer can be older than a correction of which bill a speech is about
@@ -504,12 +548,10 @@ def api_votes(term: int = 15, year: str = ""):
                 pairs[(a, b)][1] += d[a] == d[b]
     split = q(f"""SELECT v.nr, v.time, v.motive, v.doc_nr, v.par, v.pret, v.atturas, COUNT(*) n, GROUP_CONCAT(DISTINCT r.faction) parties
                   FROM rebels r JOIN votes v ON v.nr=r.nr WHERE {where} GROUP BY v.nr ORDER BY n DESC, v.time DESC LIMIT 15""", *args)
-    # each deputy's votes with a party line, counted in one pass (one count per deputy took seven seconds for a full term)
+    # out of each deputy's votes with a party line (counted beforehand, see saeimaread/live.py)
     rebels = q(f"""SELECT r.person, w.name, r.n, s.faction, o.of
                    FROM (SELECT r.person, COUNT(*) n FROM rebels r JOIN votes v ON v.nr=r.nr WHERE {where} GROUP BY r.person) r
-                   JOIN (SELECT c.person, COUNT(*) of FROM votes v JOIN vote_casts c ON c.nr=v.nr
-                         JOIN party_votes p ON p.nr=c.nr AND p.faction=c.faction
-                         WHERE {where} AND p.majority IS NOT NULL AND c.vote IN ('Par','Pret','Atturas') GROUP BY c.person) o ON o.person=r.person
+                   JOIN (SELECT person, SUM(n) of FROM line_votes WHERE term=?{' AND year=?' if len(args) > 1 else ''} GROUP BY person) o ON o.person=r.person
                    JOIN voters w ON w.person=r.person LEFT JOIN voting_stats s ON s.person=r.person AND s.term=? ORDER BY r.person""", *args, *args, term)
     rebels = sorted((r for r in rebels if r["of"] >= 20), key=lambda r: -r["n"] / r["of"])[:20]
     return {"votes": len({r["nr"] for r in rows}), "years": [r["y"] for r in q("SELECT DISTINCT substr(time,1,4) y FROM votes WHERE term=? ORDER BY y", term)],
@@ -703,9 +745,11 @@ async def api_archive_ask(request: Request):
     body = await request.json()
     _choose(body)
     try:
-        return ask.start_archive(body.get("question"), _lang(body), DB, semantic_index, embed.embed_texts)
+        job = ask.start_archive(body.get("question"), _lang(body), DB, semantic_index, embed.embed_texts)
     except ValueError as e:
         raise HTTPException(409, str(e)) from None
+    threading.Thread(target=_sem_warm, daemon=True).start()  # ready by the time Claude has planned the search
+    return job
 
 
 def _ask_target(body: dict) -> tuple[str, str, str, str]:
@@ -827,7 +871,9 @@ def api_claude_cancel(request: Request, id: str):
 
 
 # ------------------------------------------------------------------ semantic search
-_sem = {"index": None, "lock": __import__("threading").Lock()}
+# The model and the index take most of the app's memory, so they are let go when nobody has searched for a while.
+_sem = {"index": None, "lock": threading.Lock(), "used": 0.0, "watched": False}
+SEM_IDLE = 15 * 60  # seconds
 
 
 def semantic_index():
@@ -837,6 +883,10 @@ def semantic_index():
     if not vec.exists():
         raise HTTPException(503, "The meaning search index is not built yet: run an update (Methods → Update the data).")
     with _sem["lock"]:
+        _sem["used"] = time.monotonic()
+        if not _sem["watched"]:
+            _sem["watched"] = True
+            threading.Thread(target=_sem_watch, daemon=True).start()
         if _sem["index"] is None or _sem["index"].mtime != vec.stat().st_mtime or _sem.get("db") != DB.stat().st_mtime:
             try:
                 _sem["index"] = embed.Index()
@@ -847,7 +897,33 @@ def semantic_index():
             _sem["meta"] = {r["id"]: r for r in q("SELECT id, term, faction, topic, person FROM speeches WHERE kind='member' AND role!='procedural'")}
             _sem["db"] = DB.stat().st_mtime
         embed.model()  # load the model once, under the lock
-    return _sem["index"]
+        return _sem["index"]
+
+
+def _sem_watch(step: float = 60) -> None:
+    from saeimaread import embed
+
+    while True:
+        time.sleep(step)
+        with _sem["lock"]:
+            if time.monotonic() - _sem["used"] >= SEM_IDLE:
+                _sem.update(index=None, meta=None, watched=False)
+                embed.unload()
+                return
+
+
+def _sem_warm() -> None:
+    try:
+        semantic_index()
+    except Exception:  # no index yet: the search itself says so
+        pass
+
+
+@app.get("/api/semantic/warm")
+def api_semantic_warm():
+    """Load the model in the background, while the question is still being typed."""
+    threading.Thread(target=_sem_warm, daemon=True).start()
+    return {"loading": True}
 
 
 @app.get("/api/semantic")
@@ -882,14 +958,12 @@ def api_semantic(text: str, term: str | None = None, faction: str | None = None,
 # ------------------------------------------------------------------ data update
 # The pipeline writes ./data (raw cache, index, processed files, data/saeima.db). When the app serves a copy
 # elsewhere (the container's /tmp, for speed), the new database is copied over it once the build succeeds.
-DATA = ROOT.parent / "data"
 UPDATE = {"state": "idle", "started": None, "finished": None, "log": None, "error": None}
-_update_lock = __import__("threading").Lock()
+_update_lock = threading.Lock()
 UPDATE_MARK = DATA / "settings" / "update-running"  # exists while an update runs: left behind if the app stops meanwhile
 
 
 def _run_update(terms: list[str]) -> None:
-    import shutil
     import subprocess
     import sys
     from collections import deque
@@ -909,9 +983,7 @@ def _run_update(terms: list[str]) -> None:
             raise RuntimeError(f"the pipeline stopped with exit code {proc.returncode}")
         built = DATA / "saeima.db"
         if built.resolve() != DB.resolve():
-            tmp = DB.with_name(DB.name + ".new")
-            shutil.copyfile(built, tmp)
-            os.replace(tmp, DB)  # requests already running keep the old file; new ones open this one
+            live.copy(built, DB)  # requests already running keep the old file; new ones open this one
         log.append("The new data is live: reload the page.")
         UPDATE["state"] = "done"
     except Exception as e:
@@ -947,7 +1019,7 @@ def api_update(request: Request, terms: str = "15"):
     wanted = [t for t in terms.split(",") if t.strip() in {"12", "13", "14", "15"}] or ["15"]
     if not _update_lock.acquire(blocking=False):
         raise HTTPException(409, "an update is already running")
-    __import__("threading").Thread(target=_run_update, args=(wanted,), daemon=True).start()
+    threading.Thread(target=_run_update, args=(wanted,), daemon=True).start()
     return update_status()
 
 

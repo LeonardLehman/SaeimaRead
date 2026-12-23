@@ -147,9 +147,8 @@ api('meta').then(m => {
 
 // ---------------------------------------------------------------- overview
 async function overview() {
-  const d = await api('overview', {term});
+  const [d, tt] = await Promise.all([api('overview', {term}), api('terms_topics')]);
   const k = d.kpi, prev = d.other_term;
-  const tt = await api('terms_topics');
   const newRow = d.new.find(r => r.new === 1) || {}, oldRow = d.new.find(r => r.new === 0) || {};
   const newSeats = (d.new_total.find(r => r.new === 1) || {}).n || 0, seats = d.new_total.reduce((a, r) => a + r.n, 0);
   const tw = Object.values(d.topics).reduce((a, b) => a + b, 0) || 1, ow = Object.values(d.topics_other).reduce((a, b) => a + b, 0) || 1;
@@ -199,8 +198,9 @@ function termsHeat(tt) {
 }
 
 function spark(t, rows, sits, highlight = []) {
-  const tot = {}; rows.forEach(r => tot[r.sitting_id] = (tot[r.sitting_id] || 0) + r.w);
-  const v = sits.map(s => { const r = rows.find(x => x.sitting_id === s && x.topic === t); return {s, d: (rows.find(x => x.sitting_id === s) || {}).date, v: r ? r.w / tot[s] : 0}; });
+  const tot = {}, date = {}, said = {};
+  rows.forEach(r => { tot[r.sitting_id] = (tot[r.sitting_id] || 0) + r.w; date[r.sitting_id] = r.date; if (r.topic === t) said[r.sitting_id] = r.w; });
+  const v = sits.map(s => ({s, d: date[s], v: said[s] ? said[s] / tot[s] : 0}));
   const mx = Math.max(.05, ...v.map(x => x.v)), W = 170, H = 46, bw = W / Math.max(v.length, 1);
   return `<div class="card"><div class="small" style="color:var(--ink)">${topicLink(t)}</div><svg class="fill" viewBox="0 0 ${W} ${H}" height="${H}" preserveAspectRatio="none">${v.map((x, i) => `<rect x="${i * bw + 1}" y="${H - x.v / mx * H}" width="${Math.max(1, bw - 2)}" height="${x.v / mx * H}" rx="1" fill="${highlight.includes(x.s) ? 'var(--hi)' : 'var(--seq)'}" data-tip="${esc(x.d)}: ${pct(x.v, 1)}"/>`).join('')}<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="var(--axis)"/></svg></div>`;
 }
@@ -233,10 +233,11 @@ async function trending() {
 
 // ---------------------------------------------------------------- topics
 async function topics(arg) {
-  const ov = await api('overview', {term});
+  // a topic named in the address is asked for together with the list of topics
+  const [ov, named] = await Promise.all([api('overview', {term}), M.topics[arg] ? api('topic/' + arg, {term}) : null]);
   const list = Object.keys(ov.topics).filter(t => t !== 'other').sort((a, b) => ov.topics[b] - ov.topics[a]);
   const t = arg && M.topics[arg] ? arg : list[0];
-  const d = await api('topic/' + t, {term});
+  const d = named || await api('topic/' + t, {term});
   const facs = d.by_faction.filter(r => r.faction);
   const pos = {}; d.positions.forEach(r => { pos[r.faction] = pos[r.faction] || {}; pos[r.faction][r.position] = r.n; });
   const top = d.over_time.reduce((a, r) => r.share > a.share ? r : a, {share: 0}), mxT = Math.max(top.share, .01);
@@ -517,7 +518,7 @@ async function search() {
     const mine = ++runs, res = $('#sres'), text = $('#sq').value.trim();
     const f = {term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value};
     sessionStorage.setItem('q', text); sessionStorage.setItem('sf', JSON.stringify({...f, header: term}));
-    if (mode === 'meaning' && !text) { res.innerHTML = ''; return; }
+    if (mode === 'meaning' && !text) { res.innerHTML = ''; api('semantic/warm').catch(() => {}); return; }  // loads the model meanwhile
     res.innerHTML = `<p class="muted">${mode === 'meaning' ? L`Searching by meaning… (the first search loads the model, a few seconds)` : L`Searching…`}</p>`;
     let d;
     try { d = await api(mode === 'meaning' ? 'semantic' : 'search', {text, ...f, limit}); }
@@ -1109,7 +1110,7 @@ function compareBill(A, B, who, speeches) {
     [L`… supported / disputed / false / unverifiable`, a => ['supported', 'disputed', 'false', 'unverifiable'].map(k => vc(a, k)).join(' / ')],
     [L`Timeline events`, a => (a.timeline || []).length],
     [L`Import warnings`, a => (a._warnings || []).length],
-    [L`Cost`, a => a._usage?.plan ? L`Claude plan` : a._usage?.cost != null ? '$' + a.dec(_usage.cost.toFixed(2)) : '–'],
+    [L`Cost`, a => a._usage?.plan ? L`Claude plan` : a._usage?.cost != null ? '$' + dec(a._usage.cost.toFixed(2)) : '–'],
   ];
   const st = a => Object.fromEntries((a.speeches || []).map(s => [s.id, s.stance]));
   const sa = st(A), sb = st(B);
@@ -1373,7 +1374,7 @@ function aiPromises(ans, promises) {
   const vs = promises.map(p => p.verdicts[ans.id]).filter(Boolean);
   const n = k => vs.filter(v => v.status === k).length;
   const web = vs.filter(v => isWeb(v.evidence)).length;
-  return `<p class="small">${L`${esc(byModel(ans))} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.plan ? L` (through Claude Code, on your Claude plan)` : ans.usage?.cost != null ? L` (cost $${ans.dec(usage.cost.toFixed(2))})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.`}</p>
+  return `<p class="small">${L`${esc(byModel(ans))} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.plan ? L` (through Claude Code, on your Claude plan)` : ans.usage?.cost != null ? L` (cost $${dec(ans.usage.cost.toFixed(2))})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.`}</p>
    <div class="adds">${ORDER.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>${L`verdicts use web sources`}</span></div></div>
    ${vbar(vs)}${srcList(ans)}
    ${ans.warnings.length ? `<details><summary>${L`${ans.warnings.length} import warnings`}</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;

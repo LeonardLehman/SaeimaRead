@@ -12,6 +12,7 @@ import sqlite3
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
+from . import live
 from .common import PROCESSED, ROOT
 from .label import TOPIC_LABELS
 from .parse import add_until, day_of, fold, load_index, norm_faction
@@ -47,7 +48,6 @@ CREATE TABLE rebels(person TEXT, term INT, nr INT, faction TEXT, vote TEXT, part
 CREATE INDEX rb_person ON rebels(person, term);
 CREATE TABLE agreement(term INT, a TEXT, b TEXT, n INT, same INT, PRIMARY KEY(term, a, b)) WITHOUT ROWID;
 CREATE TABLE word_counts(sitting_id TEXT, term INT, stem TEXT, form TEXT, n INT);
-CREATE INDEX wc_stem ON word_counts(stem);
 CREATE INDEX wc_sit ON word_counts(sitting_id);
 CREATE TABLE people(person TEXT PRIMARY KEY, name TEXT, birth_year INT, birth_src TEXT, birth_url TEXT,
   terms TEXT, periods TEXT, first_year INT, years_total REAL, years_loaded REAL, words_loaded INT, words_per_year REAL);
@@ -387,6 +387,7 @@ def build() -> None:
     for k, v in meta.items():
         con.execute("INSERT INTO meta VALUES(?,?)", (k, json.dumps(v, ensure_ascii=False)))
     con.commit()
+    live.tune(con)
     n = con.execute("SELECT COUNT(*), SUM(words) FROM speeches WHERE kind='member'").fetchone()
     con.execute("VACUUM")
     con.close()

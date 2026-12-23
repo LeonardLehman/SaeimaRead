@@ -36,6 +36,10 @@ Port 8731 is set in `docker-compose.yml` (`ports`) and the `PORT` variable in th
 The app answers only to `localhost` and `127.0.0.1`, so other web pages cannot reach it through a domain
 of their own; add names with the `SAEIMA_HOSTS` variable (comma-separated) if you serve it elsewhere.
 
+The container reads its own copy of the database, made on the first start and again only when `data/saeima.db`
+has changed (`saeimaread/live.py`). Finished pages are kept in memory until the data changes (`app/cache.py`).
+The model for searching by meaning takes about 900 MB; it is loaded when needed and let go after 15 minutes without a search.
+
 ## Tabs
 
 | Tab | What it shows |
