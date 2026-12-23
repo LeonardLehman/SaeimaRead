@@ -142,6 +142,32 @@ def api_overview(term: Term = 15):
 
 
 # ------------------------------------------------------------------ trending
+def rising_words(term: int, sittings: list[str]) -> list[dict]:
+    """Words used far more in these sittings than in the rest of the term, the clearest first."""
+    ph = ",".join("?" * len(sittings))
+    # rising words: log-odds with an informative prior (Monroe et al. 2008), recent vs everything else
+    wr = {r["stem"]: r for r in q(f"SELECT stem, MAX(form) form, SUM(n) n FROM word_counts WHERE sitting_id IN ({ph}) GROUP BY stem", *sittings)}
+    wb = {}
+    for r in q("SELECT stem, n FROM word_totals WHERE term=?", term):  # the term's words less those of the latest sittings
+        left = r["n"] - (wr[r["stem"]]["n"] if r["stem"] in wr else 0)
+        if left:
+            wb[r["stem"]] = left
+    if not wb:  # first sittings of a term: compare with the previous term
+        wb = {r["stem"]: r["n"] for r in q("SELECT stem, n FROM word_totals WHERE term=?", term - 1)}
+    nr, nb = sum(r["n"] for r in wr.values()) or 1, sum(wb.values()) or 1
+    a0 = 0.01
+    scored = []
+    for st, r in wr.items():
+        yr, yb = r["n"], wb.get(st, 0)
+        prior = a0 * (yr + yb)
+        d = math.log((yr + prior) / (nr + a0 * (nr + nb) - yr - prior)) - math.log((yb + prior) / (nb + a0 * (nr + nb) - yb - prior))
+        var = 1 / (yr + prior) + 1 / (yb + prior)
+        if yr >= 4:
+            scored.append({"stem": st, "form": r["form"], "recent": yr, "before": yb, "z": round(d / math.sqrt(var), 2)})
+    scored.sort(key=lambda x: -x["z"])
+    return scored
+
+
 @app.get("/api/trending")
 def api_trending(term: Term = 15, latest: int = Query(3, ge=1, le=20)):
     sits = q(f"SELECT DISTINCT sitting_id, date FROM speeches WHERE {DEBATE} AND term=?", term)
@@ -161,30 +187,42 @@ def api_trending(term: Term = 15, latest: int = Query(3, ge=1, le=20)):
     topics = sorted(({"topic": t, "recent": rec.get(t, 0) / tr, "before": base.get(t, 0) / tb,
                       "delta": rec.get(t, 0) / tr - base.get(t, 0) / tb} for t in set(rec) | set(base)),
                     key=lambda x: -x["delta"])
-    # rising words: log-odds with an informative prior (Monroe et al. 2008), recent vs everything else
-    wr = {r["stem"]: r for r in q(f"SELECT stem, MAX(form) form, SUM(n) n FROM word_counts WHERE sitting_id IN ({ph}) GROUP BY stem", *recent)}
-    wb = {}
-    for r in q("SELECT stem, n FROM word_totals WHERE term=?", term):  # the term's words less those of the latest sittings
-        left = r["n"] - (wr[r["stem"]]["n"] if r["stem"] in wr else 0)
-        if left:
-            wb[r["stem"]] = left
-    if not wb:  # first sittings of a term: compare with the previous term
-        wb = {r["stem"]: r["n"] for r in q("SELECT stem, n FROM word_totals WHERE term=?", term - 1)}
-    nr, nb = sum(r["n"] for r in wr.values()) or 1, sum(wb.values()) or 1
-    a0 = 0.01
-    scored = []
-    for st, r in wr.items():
-        yr, yb = r["n"], wb.get(st, 0)
-        prior = a0 * (yr + yb)
-        d = math.log((yr + prior) / (nr + a0 * (nr + nb) - yr - prior)) - math.log((yb + prior) / (nb + a0 * (nr + nb) - yb - prior))
-        var = 1 / (yr + prior) + 1 / (yb + prior)
-        if yr >= 4:
-            scored.append({"stem": st, "form": r["form"], "recent": yr, "before": yb, "z": round(d / math.sqrt(var), 2)})
-    scored.sort(key=lambda x: -x["z"])
+    scored = rising_words(term, recent)
     series = q(f"""SELECT sitting_id, date, topic, SUM(words) w FROM speeches WHERE {DEBATE} AND term=?
                   GROUP BY sitting_id, topic ORDER BY date, sitting_id, topic""", term)
     return {"recent": sits[:latest], "baseline": "earlier sittings of this term" if topic_words(term, f"AND sitting_id NOT IN ({ph})", tuple(recent)) else "previous term",
             "topics": topics, "words": scored[:30], "series": series}
+
+
+@app.get("/api/sitting_day")
+def api_sitting_day(term: Term = 15, date: str = Query("", pattern=r"^(\d{4}-\d\d-\d\d)?$")):
+    """What one day's sittings debated: by day, because last week's sitting is often finished on the day of the next one.
+    Without a date, or on a date with no debate: the last such day up to then."""
+    days = [r["date"] for r in q(f"SELECT DISTINCT date FROM speeches WHERE {DEBATE} AND term=? ORDER BY date DESC", term)]
+    if not days:
+        return {"days": [], "day": None}
+    day = next((d for d in days if not date or d <= date), days[-1])
+    here, rest = topic_words(term, "AND date=?", (day,)), topic_words(term, "AND date<>?", (day,))
+    baseline = "the other sittings of this term"
+    if not rest:  # the first day of a term
+        rest, baseline = topic_words(term - 1), "previous term"
+    th, tr = sum(here.values()) or 1, sum(rest.values()) or 1
+    # one row per bill; an item without a bill goes by its text. Its topic is the one most of its words are about
+    items = {}
+    for r in q(f"""SELECT COALESCE(bill, agenda, '') k, bill, agenda, topic, COUNT(*) n, SUM(words) w FROM speeches
+                   WHERE {DEBATE} AND term=? AND date=? GROUP BY k, topic ORDER BY w DESC""", term, day):
+        i = items.setdefault(r["k"], {"bill": r["bill"], "agenda": r["agenda"], "topic": r["topic"], "n": 0, "w": 0})
+        i["n"] += r["n"]
+        i["w"] += r["w"]
+    known = {r["bill"] for r in q("SELECT bill FROM bills WHERE term=?", term)}
+    for i in items.values():
+        i["page"] = i["bill"] in known
+    sittings = q("SELECT id, title, transcript FROM sittings WHERE term=? AND date=? AND error IS NULL ORDER BY id", term, day)
+    total = q(f"SELECT COUNT(*) speeches, SUM(words) words_total, COUNT(DISTINCT person) speakers FROM speeches WHERE {DEBATE} AND term=? AND date=?", term, day)[0]
+    return {"days": days, "day": day, "baseline": baseline, **total, "sittings": sittings,
+            "topics": [{"topic": t, "share": w / th, "usual": rest.get(t, 0) / tr} for t, w in sorted(here.items(), key=lambda x: (-x[1], x[0] or ""))],
+            "items": sorted(items.values(), key=lambda i: -i["w"]),
+            "words": [w for w in rising_words(term, [s["id"] for s in sittings]) if w["z"] > 0][:20]}
 
 
 # ------------------------------------------------------------------ topics

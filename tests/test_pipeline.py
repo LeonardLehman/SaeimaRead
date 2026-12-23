@@ -876,6 +876,34 @@ class Server(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 server.api_bill_context(15, bill)
 
+    def test_one_sitting_day(self):
+        import sqlite3
+        from unittest import mock
+
+        from app import server
+        con = sqlite3.connect(":memory:")
+        con.row_factory = sqlite3.Row
+        self.addCleanup(con.close)
+        con.executescript("""CREATE TABLE speeches(sitting_id, term, date, kind, role, person, bill, agenda, topic, words);
+            CREATE TABLE sittings(id, term, date, title, transcript, error); CREATE TABLE bills(term, bill);
+            CREATE TABLE word_counts(sitting_id, term, stem, form, n); CREATE TABLE word_totals(term, stem, n);
+            INSERT INTO bills VALUES (15, '1/Lp15');
+            INSERT INTO sittings VALUES ('a', 15, '2026-12-03', 'A', '', NULL), ('b', 15, '2026-12-03', 'B', '', NULL), ('c', 15, '2026-12-10', 'C', '', NULL);
+            INSERT INTO speeches VALUES ('a', 15, '2026-12-03', 'member', 'debate', 'p', '1/Lp15', 'x', 'tax', 30), ('b', 15, '2026-12-03', 'member', 'debate', 'r', '1/Lp15', 'x', 'budget', 50),
+              ('b', 15, '2026-12-03', 'member', 'debate', 'r', NULL, 'y', 'tax', 20), ('c', 15, '2026-12-10', 'member', 'debate', 'p', '9/Lp15', 'z', 'tax', 10);
+            INSERT INTO word_counts VALUES ('a', 15, 'nodokl', 'nodokļi', 9), ('b', 15, 'nodokl', 'nodoklis', 9), ('c', 15, 'skol', 'skola', 5);
+            INSERT INTO word_totals VALUES (15, 'nodokl', 18), (15, 'skol', 5)""")
+        with mock.patch.object(server, "q", lambda sql, *a: [dict(r) for r in con.execute(sql, a)]):
+            last, day = server.api_sitting_day(15, ""), server.api_sitting_day(15, "2026-12-05")
+            before, none = server.api_sitting_day(15, "2020-01-01"), server.api_sitting_day(14, "")
+        self.assertEqual((last["day"], last["days"], last["items"][0]["page"]), ("2026-12-10", ["2026-12-10", "2026-12-03"], False))
+        # both sittings of the day, one row per bill with the topic most of its words are about
+        self.assertEqual((day["day"], day["speeches"], day["speakers"], day["words_total"], [s["id"] for s in day["sittings"]]), ("2026-12-03", 3, 2, 100, ["a", "b"]))
+        self.assertEqual([(i["bill"], i["topic"], i["n"], i["w"], i["page"]) for i in day["items"]], [("1/Lp15", "budget", 2, 80, True), (None, "tax", 1, 20, False)])
+        self.assertEqual(day["topics"], [{"topic": "budget", "share": .5, "usual": 0}, {"topic": "tax", "share": .5, "usual": 1}])
+        self.assertEqual([(w["stem"], w["recent"], w["before"]) for w in day["words"]], [("nodokl", 18, 0)])
+        self.assertEqual((before["day"], none["day"]), ("2026-12-03", None))
+
     def test_every_data_table_can_be_sorted(self):
         # tables that are a grid or a list of different figures, where an order of rows means nothing
         fixed = {'<table class="cmpt">', '<table class="cmpt matrix">', '<table class="who">'}

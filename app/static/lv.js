@@ -330,6 +330,42 @@ const LV = {
   "Tēmu sadalījums pa sēdēm",
  "One small chart per topic; each bar is a sitting (oldest left), height = topic's share of that sitting's debate words.":
   "Katrai tēmai mazs grafiks; katra josla ir viena sēde (vecākā pa kreisi), augstums = tēmas daļa šīs sēdes debašu vārdos.",
+ "Latest sittings compared":
+  "Pēdējo sēžu salīdzinājums",
+ "Last sitting: {0}":
+  "Pēdējā sēde: {0}",
+ "Sitting day: {0}":
+  "Sēdes diena: {0}",
+ "Sitting day":
+  "Sēdes diena",
+ "{0} debate speeches by {1} members, {2} words. Counted by day: last week's sitting is often finished on the day of the next one.":
+  "{0} {0|runa|runas} debatēs, runāja {1} {1|deputāts|deputāti}, {2} {2|vārds|vārdi}. Skaitīts pa dienām: iepriekšējās nedēļas sēdi bieži pabeidz nākamās sēdes dienā.",
+ "← Earlier":
+  "← Agrāk",
+ "Later →":
+  "Vēlāk →",
+ "Transcripts:":
+  "Stenogrammas:",
+ "Topics discussed":
+  "Par ko runāja",
+ "Share of the day's debate words. Thin grey line: the share in {0}. Click a topic for its analysis.":
+  "Daļa no dienas debašu vārdiem. Tievā pelēkā līnija: daļa salīdzinājumam ar {0}. Klikšķini uz tēmas, lai redzētu tās analīzi.",
+ "that day: {0} · otherwise: {1}":
+  "tajā dienā: {0} · citkārt: {1}",
+ "Words that stood out":
+  "Vārdi, kas izcēlās",
+ "Words used far more that day than in {0} (log-odds z-score). Click to search.":
+  "Vārdi, ko tajā dienā lietoja daudz biežāk, salīdzinot ar {0} (log-odds z vērtība). Klikšķini, lai meklētu.",
+ "That day":
+  "Tajā dienā",
+ "Otherwise":
+  "Citkārt",
+ "Too few words that day.":
+  "Tajā dienā bija pārāk maz vārdu.",
+ "What was debated":
+  "Ko apsprieda",
+ "Bills and agenda items with at least one debate speech: {0}. The topic is the one most of the words were about.":
+  "Likumprojekti un darba kārtības punkti ar vismaz vienu runu debatēs: {0}. Tēma ir tā, par kuru bija visvairāk vārdu.",
  "Trending in the latest sittings":
   "Aktuālais pēdējās sēdēs",
  "The latest <select id=\"latest\">{0}</select> sittings ({1}) compared with {2}.":
@@ -1664,6 +1700,7 @@ const LV = {
  "done": "gatavs",
  "failed": "neizdevās",
  "earlier sittings of this term": "iepriekšējām šī sasaukuma sēdēm",
+ "the other sittings of this term": "pārējām šī sasaukuma sēdēm",
  "previous term": "iepriekšējo sasaukumu",
  "key saved in the app": "atslēga saglabāta lietotnē",
  "ANTHROPIC_API_KEY on the server": "ANTHROPIC_API_KEY serverī",

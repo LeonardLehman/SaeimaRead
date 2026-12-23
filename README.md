@@ -46,7 +46,7 @@ The model for searching by meaning takes about 900 MB; it is loaded when needed 
 |---|---|
 | Overview | sittings, speeches, words; topic shares vs the previous term; who talks most; each party's agenda (heatmap); new vs returning members; topic mix per sitting |
 | AI research | what the AIs looked into last, newest first and grouped by day: bills, election promises and questions, each with the time, the model, a short summary and a link to the full answer; the tab counts what is new since your last visit |
-| Trending | rising/falling topics in the latest N sittings, rising words (log-odds), every topic over the term |
+| Trending | rising/falling topics in the latest N sittings, rising words (log-odds), every topic over the term; **Last sitting**: what one sitting day debated (topics against their usual share, items, words that stood out), with every earlier day a click away |
 | Topics | per topic: words by party, which side parties argued, over time, top members, agenda items |
 | Members | everyone, only the newly elected or only the returning; sortable; the party opens its page; each member has a page of their own; names match without diacritics; per member: age, years in the Saeima, words per year in the Saeima, topics, activity, positions, votes cast, loyalty to party, closest voters in other parties, distinctive words, earlier terms, every speech with its key quote highlighted |
 | Seat map | the real seating plan (saeima.lv seat chart) with each seat labelled "A. Surname"; find a seat by name; colour by party, new vs returning, words, words per year, age, years in the Saeima, heat, loyalty |

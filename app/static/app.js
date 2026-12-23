@@ -183,6 +183,7 @@ $('#term').addEventListener('change', async e => {
   const [name, arg] = place();
   // a bill belongs to one term, and a person may not have sat in the new one: show that term's list instead
   if (arg && name === 'bills') { location.hash = 'bills'; return; }
+  if (arg && name === 'trending' && arg !== 'last') { location.hash = 'trending/last'; return; }  // a day of the other term
   if (arg && name === 'parties' && !M.factions.some(f => f.term === term && f.faction === arg)) { location.hash = 'parties'; return; }
   if (arg && name === 'members' && !(await deputies().catch(() => [])).some(d => d.person === arg)) { location.hash = 'members'; return; }
   route();
@@ -331,7 +332,10 @@ function spark(t, rows, sits, highlight = []) {
 }
 
 // ---------------------------------------------------------------- trending
-async function trending() {
+const trendTabs = on => `<div class="chips">${[['#trending', L`Latest sittings compared`], ['#trending/last', L`Last sitting`]].map(([href, name], i) => `<a class="chip" href="${href}" ${i === on ? 'aria-current="page"' : ''}>${name}</a>`).join('')}</div>`;
+const wordRows = words => words.map(w => `<tr class="click" data-go="${findHref({text: w.form})}"><td><a href="${findHref({text: w.form})}">${esc(w.form)}</a></td><td class="num" data-s="${w.recent}">${num(w.recent)}</td><td class="num" data-s="${w.before}">${num(w.before)}</td><td class="num" data-s="${w.z}">${dec(w.z.toFixed(1))}</td></tr>`).join('');
+async function trending(arg) {
+  if (arg) return sittingDay(arg);
   const n = +(sessionStorage.getItem('latest') || 3);
   const d = await api('trending', {term, latest: n});
   const mx = Math.max(...d.topics.map(t => Math.abs(t.delta)), .01);
@@ -339,7 +343,7 @@ async function trending() {
   view.innerHTML = `
   <div class="head"><h1>${L`Trending in the latest sittings`}</h1>
    <p>${L`The latest <select id="latest">${[2, 3, 5, 8].map(x => `<option ${x === n ? 'selected' : ''}>${x}</option>`).join('')}</select> sittings
-   (${d.recent.map(r => esc(r.date)).join(', ')}) compared with ${esc(tr(d.baseline))}.`}</p></div>
+   (${d.recent.map(r => esc(r.date)).join(', ')}) compared with ${esc(tr(d.baseline))}.`}</p>${trendTabs(0)}</div>
   <div class="grid">
    <div class="card"><h3>${L`Rising and falling topics`}</h3><p class="small">${L`Change in share of debate words, percentage points. Blue: more talked about lately; red: less. Click a topic for its analysis.`}</p>
     ${d.topics.filter(t => t.topic !== 'other').map(t => `<div class="hbar" data-tip="${esc(T(t.topic))}<br>${L`latest: ${pct(t.recent, 1)} · before: ${pct(t.before, 1)}`}"><span>${topicLink(t.topic)}</span>
@@ -347,12 +351,43 @@ async function trending() {
      <em>${t.delta > 0 ? '+' : ''}${dec((t.delta * 100).toFixed(1))}</em></div>`).join('')}</div>
    <div class="card"><h3>${L`Words on the rise`}</h3><p class="small">${L`Words used far more in the latest sittings than before (log-odds z-score). Click to search.`}</p>
     <div class="scroll"><table data-sort="words"><thead><tr><th>${L`Word`}</th><th class="num">${L`Latest`}</th><th class="num">${L`Before`}</th><th class="num" data-init>z</th></tr></thead><tbody>
-    ${d.words.slice(0, 20).map(w => `<tr class="click" data-go="${findHref({text: w.form})}"><td><a href="${findHref({text: w.form})}">${esc(w.form)}</a></td><td class="num" data-s="${w.recent}">${num(w.recent)}</td><td class="num" data-s="${w.before}">${num(w.before)}</td><td class="num" data-s="${w.z}">${dec(w.z.toFixed(1))}</td></tr>`).join('')}
+    ${wordRows(d.words.slice(0, 20))}
     </tbody></table></div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>${L`Every topic over the term`}</h3><p class="small">${L`Orange bars are the latest sittings.`}</p>
    <div class="smalls">${Object.keys(M.topics).filter(t => t !== 'other').map(t => spark(t, d.series, sits, d.recent.map(r => r.sitting_id))).join('')}</div></div>`;
   $('#latest').onchange = e => { sessionStorage.setItem('latest', e.target.value); trending(); };
+  sortables();
+}
+// what one day's sittings debated: "#trending/last", or "#trending/2026-12-17"
+async function sittingDay(arg) {
+  const date = /^\d{4}-\d\d-\d\d$/.test(arg) ? arg : '';
+  const own = date && M.terms.find(t => t.first <= date && date <= t.last);  // a day brings its own term, as a bill does
+  if (own) setTerm(own.term);
+  const d = await api('sitting_day', {term, date});
+  if (!d.day) { view.innerHTML = `<div class="head"><h1>${L`Last sitting`}</h1>${trendTabs(1)}<p>${L`No debate speeches yet.`}</p></div>`; return; }
+  const at = d.days.indexOf(d.day), href = x => '#trending/' + x;  // the days run from the newest to the oldest
+  const long = new Date(d.day + 'T12:00').toLocaleDateString(LANG === 'lv' ? 'lv' : 'en-GB', {day: 'numeric', month: 'long', year: 'numeric'});
+  const step = (x, name) => x ? `<a class="chip" href="${href(x)}">${name}</a>` : `<button class="chip" disabled>${name}</button>`;
+  const known = d.topics.filter(t => t.topic && t.topic !== 'other'), rest = d.topics.filter(t => !known.includes(t));
+  const mx = Math.max(...known.flatMap(t => [t.share, t.usual]), ...rest.map(t => t.share), .01);
+  const parts = d.sittings.map(s => { const name = esc((s.title || d.day).replace(/^Stenogramma:\s*/, '').replace(/^Latvijas Republikas\s+/, '')); return s.transcript ? `<a href="${esc(s.transcript)}" target="_blank" rel="noopener">${name}</a>` : name; });
+  view.innerHTML = `
+  <div class="head"><h1>${at ? L`Sitting day: ${long}` : L`Last sitting: ${long}`}</h1>
+   <p>${L`${num(d.speeches)} debate speeches by ${d.speakers} members, ${num(d.words_total)} words. Counted by day: last week's sitting is often finished on the day of the next one.`}</p>
+   ${trendTabs(at ? -1 : 1)}
+   <div class="row">${step(d.days[at + 1], L`← Earlier`)}<select id="tday" aria-label="${L`Sitting day`}">${d.days.map(x => `<option ${x === d.day ? 'selected' : ''}>${x}</option>`).join('')}</select>${step(d.days[at - 1], L`Later →`)}</div>
+   <p class="small">${L`Transcripts:`} ${parts.join(' · ')}</p></div>
+  <div class="grid">
+   <div class="card"><h3>${L`Topics discussed`}</h3><p class="small">${L`Share of the day's debate words. Thin grey line: the share in ${esc(tr(d.baseline))}. Click a topic for its analysis.`}</p>
+    ${hbars([...known, ...rest].map(t => ({label: known.includes(t) ? topicLink(t.topic) : esc(T(t.topic)), v: t.share, b: t.usual, tip: `<b>${esc(T(t.topic))}</b><br>${L`that day: ${pct(t.share, 1)} · otherwise: ${pct(t.usual, 1)}`}`})), mx, v => pct(v, 1))}</div>
+   <div class="card"><h3>${L`What was debated`}</h3><p class="small">${L`Bills and agenda items with at least one debate speech: ${d.items.length}. The topic is the one most of the words were about.`}</p>
+    <div class="scroll"><table data-sort="dayitems"><thead><tr><th>${L`Item`}</th><th>${L`Topic`}</th><th class="num">${L`Speeches`}</th><th class="num" data-init>${L`Words`}</th></tr></thead><tbody>
+    ${d.items.map(i => `<tr ${i.page ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-tip="${esc(cut(i.agenda || '', 400))}">${i.page ? `<a href="${billHref(i.bill)}">${esc(shortTitle(i.agenda) || i.bill)}</a>` : esc(shortTitle(i.agenda) || '–')}${i.bill ? ` <span class="small nb">${esc(i.bill)}</span>` : ''}</td><td>${i.topic && i.topic !== 'other' ? topicLink(i.topic) : esc(T(i.topic))}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>
+   <div class="card span-all"><h3>${L`Words that stood out`}</h3><p class="small">${L`Words used far more that day than in ${esc(tr(d.baseline))} (log-odds z-score). Click to search.`}</p>
+    ${d.words.length ? `<div class="scroll"><table data-sort="daywords"><thead><tr><th>${L`Word`}</th><th class="num">${L`That day`}</th><th class="num">${L`Otherwise`}</th><th class="num" data-init>z</th></tr></thead><tbody>${wordRows(d.words)}</tbody></table></div>` : `<p class="small">${L`Too few words that day.`}</p>`}</div>
+  </div>`;
+  $('#tday').onchange = e => location.hash = href(e.target.value);
   sortables();
 }
 
