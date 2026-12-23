@@ -744,8 +744,8 @@ const LV = {
   "Importēt no tērzēšanas nokopēto atbildi",
  "⎘ Paste answer":
   "⎘ Ielīmēt atbildi",
- "Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import":
-  "Nosūtīt eksportu Claude no šīs lietotnes; atbildi pārbauda un saglabā tāpat kā importētu",
+ "Send the export to Claude from this app (through Claude Code, or the API if you chose it in the settings); the answer is checked and stored like an import":
+  "Nosūtīt eksportu Claude no šīs lietotnes (caur Claude Code vai API, ja tas izvēlēts iestatījumos); atbildi pārbauda un saglabā tāpat kā importētu",
  "✦ Ask Claude":
   "✦ Jautāt Claude",
  "Claude settings":
@@ -1680,6 +1680,11 @@ const LV = {
  "no speeches match the question": "jautājumam neatbilst neviena runa",
  "this is the export itself, not an answer: give it to the AI, then import what the AI replies": "tas ir pats eksports, nevis atbilde: iedod to MI un importē to, ko MI atbild",
  "the answer holds nothing usable (no verdict, summary or stance survived the checks)": "atbildē nav nekā izmantojama (pārbaudi neizturēja neviens slēdziens, kopsavilkums vai nostāja)",
+ "a part of the answer is not in the format the export asks for": "daļa atbildes nav formātā, ko prasa eksports",
+ "\"format\" must be \"saeimaread-enrichment/1\" (is the file from a SaeimaRead export?)": "laukā \"format\" jābūt \"saeimaread-enrichment/1\" (vai fails radies no SaeimaRead eksporta?)",
+ "\"kind\" must be \"bill\" or \"promises\"": "laukā \"kind\" jābūt \"bill\" vai \"promises\"",
+ "\"term\" must be a number": "laukā \"term\" jābūt skaitlim",
+ "no such party in this term": "šajā sasaukumā tādas partijas nav",
  "not an enrichment file": "tas nav MI atbildes fails",
  "The meaning search index is not built yet: run an update (Methods → Update the data).": "Meklēšana pēc nozīmes vēl nav sagatavota: palaid atjaunināšanu (Metodes → Atjaunināt datus).",
  "the data folder is read-only here (mount ./data without :ro)": "datu mape šeit ir tikai lasāma (pievieno ./data bez :ro)",
@@ -1715,6 +1720,8 @@ const LV_MESSAGES = [
  [/^Claude Code did not finish within (\d+) minutes$/, 'Claude Code nepabeidza {0} minūtēs'],
  [/^the API refused this key: (.*)$/s, 'API noraidīja šo atslēgu: {0}'],
  [/^not allowed \(403\): (.*)$/s, 'nav atļauts (403): {0}'],
+ [/^bill (.*) of the (\d+)th Saeima is not in the database$/, '{1}. Saeimas likumprojekta {0} nav datubāzē'],
+ [/^no promises of (.*) in the (\d+)th Saeima$/, '{1}. Saeimā nav {0} solījumu'],
  [/^not valid JSON: (.*)$/s, 'nav derīgs JSON: {0}'],
  [/^Claude Code (\S*) ?on this computer \(your Claude plan\)$/, 'Claude Code {0} šajā datorā (tavs Claude plāns)'],
  [/^(Claude .*) in Claude Code$/, '{0} ar Claude Code'],

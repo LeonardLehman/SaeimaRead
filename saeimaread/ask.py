@@ -75,7 +75,7 @@ def engine() -> str:
 
 
 def set_engine(e: str) -> dict:
-    if e not in ENGINES:
+    if not isinstance(e, str) or e not in ENGINES:
         raise ValueError("engine must be code or api")
     _save_settings(engine=e)
     return status()
@@ -146,7 +146,7 @@ KEY_RX = re.compile(r"^[A-Za-z0-9_\-]{20,300}$")
 
 def save_key(key: str) -> dict:
     """Check a key against the API (listing models is free), then keep it in data/secrets/."""
-    key = (key or "").strip()
+    key = key.strip() if isinstance(key, str) else ""
     if not KEY_RX.match(key):
         raise ValueError("that does not look like an API key (letters, digits, - and _ only)")
     try:

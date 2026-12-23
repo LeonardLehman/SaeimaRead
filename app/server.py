@@ -459,6 +459,16 @@ def _check_header(request: Request) -> None:
         raise HTTPException(403, "missing X-SaeimaRead header")
 
 
+async def _body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "the request must be a JSON object")
+    return body
+
+
 _LV_ORDER = str.maketrans({**dict(zip("āēīōū", "aeiou")), **{c: b + "\uffff" for c, b in zip("čģķļņŗšž", "cgklnrsz")}})
 
 
@@ -808,7 +818,7 @@ async def api_archive_ask(request: Request):
 
     _check_header(request)
     _claude_ready()
-    body = await request.json()
+    body = await _body(request)
     _choose(body)
     try:
         job = ask.start_archive(body.get("question"), _lang(body), DB, semantic_index, embed.embed_texts)
@@ -823,8 +833,10 @@ def _ask_target(body: dict) -> tuple[str, str, str, str]:
     kind = body.get("kind")
     try:
         term = int(body.get("term"))
-    except (TypeError, ValueError):
-        raise HTTPException(400, "term must be a number") from None
+    except (TypeError, ValueError, OverflowError):
+        term = -1
+    if not 0 <= term <= 99:
+        raise HTTPException(400, "term must be a number from 0 to 99")
     if kind == "bill":
         bill = str(body.get("bill") or "")
         return kind, _bill_key(term, bill), bill, _bill_export(term, bill, lang=_lang(body))
@@ -847,7 +859,7 @@ async def api_claude_engine(request: Request):
 
     _check_header(request)
     try:
-        return ask.set_engine((await request.json()).get("engine"))
+        return ask.set_engine((await _body(request)).get("engine"))
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
 
@@ -858,7 +870,7 @@ async def api_claude_choice(request: Request):
     from saeimaread import ask
 
     _check_header(request)
-    _choose(await request.json())
+    _choose(await _body(request))
     return ask.status()
 
 
@@ -889,7 +901,7 @@ async def api_claude_key(request: Request):
     from saeimaread import ask
 
     _check_header(request)
-    key = (await request.json()).get("key")
+    key = (await _body(request)).get("key")
     if not key:
         return ask.forget_key()
     try:
@@ -905,7 +917,7 @@ async def api_claude_estimate(request: Request):
     from saeimaread import ask
 
     _check_header(request)
-    body = await request.json()
+    body = await _body(request)
     _choose(body)
     kind, key, label, text = await run_in_threadpool(_ask_target, body)
     return {**await run_in_threadpool(ask.estimate, text, kind), "configured": ask.status()["configured"], "label": label}
@@ -919,7 +931,7 @@ async def api_claude_run(request: Request):
 
     _check_header(request)
     _claude_ready()
-    body = await request.json()
+    body = await _body(request)
     _choose(body)
     kind, key, label, text = await run_in_threadpool(_ask_target, body)
     try:

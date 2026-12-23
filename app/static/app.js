@@ -154,6 +154,8 @@ function place() {
 history.scrollRestoration = 'manual';
 let scrollTimer;
 addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(() => history.replaceState({...history.state, y: Math.round(scrollY)}, ''), 200); }, {passive: true});
+// the same page with another choice in it: a slower answer to the choice before is dropped, like one to another page
+const redraw = page => { ++routeSeq; page(); };
 async function route() {
   const mine = ++routeSeq;
   clearTimeout(scrollTimer);
@@ -185,7 +187,11 @@ $('#term').addEventListener('change', async e => {
   if (arg && name === 'bills') { location.hash = 'bills'; return; }
   if (arg && name === 'trending' && arg !== 'last') { location.hash = 'trending/last'; return; }  // a day of the other term
   if (arg && name === 'parties' && !M.factions.some(f => f.term === term && f.faction === arg)) { location.hash = 'parties'; return; }
-  if (arg && name === 'members' && !(await deputies().catch(() => [])).some(d => d.person === arg)) { location.hash = 'members'; return; }
+  if (arg && name === 'members') {
+    const mine = routeSeq, deps = await deputies().catch(() => []);
+    if (mine !== routeSeq) return;  // another page was opened meanwhile
+    if (!deps.some(d => d.person === arg)) { location.hash = 'members'; return; }
+  }
   route();
 });
 
@@ -356,7 +362,7 @@ async function trending(arg) {
   </div>
   <div class="card" style="margin-top:16px"><h3>${L`Every topic over the term`}</h3><p class="small">${L`Orange bars are the latest sittings.`}</p>
    <div class="smalls">${Object.keys(M.topics).filter(t => t !== 'other').map(t => spark(t, d.series, sits, d.recent.map(r => r.sitting_id))).join('')}</div></div>`;
-  $('#latest').onchange = e => { sessionStorage.setItem('latest', e.target.value); trending(); };
+  $('#latest').onchange = e => { sessionStorage.setItem('latest', e.target.value); redraw(trending); };
   sortables();
 }
 // what one day's sittings debated: "#trending/last", or "#trending/2026-12-17"
@@ -759,7 +765,7 @@ const runPick = (s, kind) => `<div class="runpick"><label>${L`Model`}<select dat
 const picked = root => { const v = k => root?.querySelector(`[data-pick=${k}]`)?.value; return v('model') ? {model: v('model'), effort: v('effort')} : {}; };
 const wirePick = (root, change) => root.querySelectorAll('[data-pick]').forEach(el => el.onchange = () => change(picked(root), el.dataset.pick));
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-  .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d; });
+  .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : r.status); return d; });
 function dialog(html) {
   const d = document.createElement('dialog');
   d.className = 'dlg'; d.innerHTML = html; document.body.append(d);
@@ -770,7 +776,7 @@ function dialog(html) {
 const aiTools = t => `<div class="aitools">
   <span class="split"><a class="chip" href="${esc(t.href)}" download data-tip="${L`Download a Markdown file with instructions, the official context and the evidence, for a chat LLM with web search (Claude, ChatGPT, Gemini)`}">${L`⤓ Export file`}</a><button class="chip" data-act="copy" data-tip="${L`Copy the same text to the clipboard, to paste into a chat LLM`}">${L`⧉ Copy`}</button></span>
   <span class="split"><label class="chip" data-tip="${L`Import the JSON answer an LLM gave, from a file`}"><input type="file" data-act="file" accept=".json,.txt,.md" hidden><span class="lbl">${L`⤒ Import file`}</span></label><button class="chip" data-act="paste" data-tip="${L`Import the answer you copied from the chat`}">${L`⎘ Paste answer`}</button></span>
-  <span class="split claude"><button class="chip" data-act="ask" data-tip="${L`Send the export to Claude through the Anthropic API from this app; the answer is checked and stored like an import`}">${L`✦ Ask Claude`}</button><button class="chip" data-act="cfg" aria-label="${L`Claude settings`}" data-tip="${L`Claude settings: model, effort, sign-in`}">⚙</button></span>
+  <span class="split claude"><button class="chip" data-act="ask" data-tip="${L`Send the export to Claude from this app (through Claude Code, or the API if you chose it in the settings); the answer is checked and stored like an import`}">${L`✦ Ask Claude`}</button><button class="chip" data-act="cfg" aria-label="${L`Claude settings`}" data-tip="${L`Claude settings: model, effort, sign-in`}">⚙</button></span>
   <span class="job small" id="aijob" data-key="${esc(t.key)}" aria-live="polite"></span></div>`;
 function wireAITools(t, done) {
   const root = $('.aitools'); if (!root) return;
@@ -838,7 +844,7 @@ async function sendAnswer(text, name, source, done) {
     .catch(e => ({ok: false, status: e.message, json: async () => ({})}));
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const dl = dialog(`<h3>${L`Import refused`}</h3><p>${esc(String(d.detail || r.status).replace(/^./, c => c.toUpperCase()))}.</p><p class="small">${L`Nothing was stored. The answer must be the JSON object in the format the export asks for (a chat reply that contains it in a code block works too).`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`);
+    const dl = dialog(`<h3>${L`Import refused`}</h3><p>${esc(trMsg(String(d.detail || r.status)).replace(/^./, c => c.toUpperCase()))}.</p><p class="small">${L`Nothing was stored. The answer must be the JSON object in the format the export asks for (a chat reply that contains it in a code block works too).`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`);
     dl.addEventListener('close', () => flash(toolBtn(act), L`✗ Refused`, 'fail'));  // the dialog covers the button until then
     return;
   }
@@ -1320,7 +1326,7 @@ function wireFullText(root) {
       box.innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? `\n\n${L`Source:`} <a href="${esc(s.transcript)}" target="_blank" rel="noopener">${esc(s.transcript)}</a>` : '');
     } catch (e) {
       delete det.dataset.loaded;  // opening it again tries again
-      if (!(e instanceof Stale)) box.textContent = L`Could not load the text: ${e.message}. Close and open to try again.`;
+      if (!(e instanceof Stale)) box.textContent = L`Could not load the text: ${trMsg(e.message)}. Close and open to try again.`;
     }
   }));
 }
@@ -1376,7 +1382,7 @@ async function votes() {
     <div class="scroll"><table data-sort="split"><thead><tr><th data-desc>${L`Vote`}</th><th class="num" data-tip="${esc(L`Sort by how clearly it passed: votes for minus against and abstained`)}">${L`For–against–abst.`}</th><th class="num" data-init>${L`Against the line`}</th></tr></thead><tbody>
     ${d.split.map(v => `<tr class="click" data-vote="${v.nr}"><td data-s="${esc(v.time)}"><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 130 ? v.motive.slice(0, 130) + '…' : v.motive)}</button></td><td class="num nb" data-s="${v.par - v.pret - v.atturas}">${v.par}–${v.pret}–${v.atturas}</td><td class="num" data-tip="${esc(v.parties)}">${v.n}</td></tr>`).join('')}</tbody></table></div></div>
   </div>`;
-  view.querySelectorAll('[data-y]').forEach(b => b.onclick = () => { sessionStorage.setItem('vy:' + term, b.dataset.y); votes(); });
+  view.querySelectorAll('[data-y]').forEach(b => b.onclick = () => { sessionStorage.setItem('vy:' + term, b.dataset.y); redraw(votes); });
   wireVotes(view);
   sortables();
 }
@@ -1673,7 +1679,7 @@ async function updateCard() {
   $('#updGo').onclick = async () => {
     $('#updGo').disabled = true;
     const r = await fetch('/api/update?terms=15', {method: 'POST', headers: {'X-SaeimaRead': '1'}});
-    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(`${L`Could not start the update:`} ` + (d.detail || r.status)); }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(`${L`Could not start the update:`} ` + trMsg(String(d.detail || r.status))); }
     updateCard();
   };
   if (running && !updTimer) updTimer = setInterval(updateCard, 2000);

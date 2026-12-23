@@ -282,26 +282,32 @@ def parse_answer(raw: str) -> dict:
         raise ImportError_(f"not valid JSON: {e}") from None
 
 
+def _list(v) -> list:
+    """A field that should hold a list, as AIs fill it in: one value without the brackets is a list of one."""
+    return v if isinstance(v, list) else [v] if isinstance(v, (str, dict)) and v else []
+
+
 def _check_sources(data: dict, warnings: list[str]) -> set[str]:
     ids = set()
     good = []
-    for s in data.get("sources") or []:
+    for s in _list(data.get("sources")):
         if not isinstance(s, dict) or not s.get("id"):
             continue
+        s = {k: None if s.get(k) is None else str(s[k]) for k in ("id", "title", "publisher", "date", "url", "type")}
         if not re.match(r"^https?://[^\s/]+\.[^\s]+$", str(s.get("url") or "")):
             warnings.append(f"source {s.get('id')} has no valid URL and was dropped")
             continue
         if s.get("type") not in SOURCE_TYPES:
             s["type"] = "other"
         ids.add(s["id"])
-        good.append({k: s.get(k) for k in ("id", "title", "publisher", "date", "url", "type")})
+        good.append(s)
     data["sources"] = good
     return ids
 
 
 def _refs(items, valid: set[str], speech_ids: set[str], warnings: list[str], where: str) -> list[str]:
     out = []
-    for r in items or []:
+    for r in _list(items):
         r = str(r)
         if r in valid or r in OFFICIAL_IDS or (r.startswith("SPEECH:") and r[7:] in speech_ids) or r.startswith("BILL:"):
             out.append(r)
@@ -315,6 +321,10 @@ def validate(data: dict, db: Path, promises: list[dict] | None = None) -> tuple[
     con = _con(db)
     try:
         return _validate(data, con, promises)
+    except ImportError_:
+        raise
+    except (TypeError, AttributeError, ValueError, OverflowError):  # a list where a text belongs, and the like
+        raise ImportError_("a part of the answer is not in the format the export asks for") from None
     finally:
         con.close()
 
@@ -330,8 +340,10 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
         raise ImportError_('"kind" must be "bill" or "promises"')
     try:
         term = int(data.get("term"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ImportError_('"term" must be a number') from None
+    if not 0 <= term <= 99:
+        raise ImportError_('"term" must be a number')
     data["term"] = term
     src = _check_sources(data, warnings)
     removed = clean_answer(data)
@@ -349,27 +361,33 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
             v = data.get(key)
             if isinstance(v, str):
                 v = {"text": v, "sources": []}
+            elif v and not isinstance(v, dict):
+                warnings.append(f"{key} is not in the format asked for and was dropped")
+                v = None
             data[key] = {"text": str((v or {}).get("text") or ""), "sources": _refs((v or {}).get("sources"), src, set(texts), warnings, key)} if v else None
         for key in ("what_changes", "who_is_affected", "background"):
             data[key] = [{"text": str(x.get("text") or ""), "sources": _refs(x.get("sources"), src, set(texts), warnings, key)}
-                         for x in data.get(key) or [] if isinstance(x, dict) and x.get("text")]
+                         for x in _list(data.get(key)) if isinstance(x, dict) and x.get("text")]
         data["timeline"] = [{"date": str(x.get("date") or ""), "event": str(x.get("event") or ""),
                              "sources": _refs(x.get("sources"), src, set(texts), warnings, "timeline")}
-                            for x in data.get("timeline") or [] if isinstance(x, dict) and x.get("event")]
+                            for x in _list(data.get("timeline")) if isinstance(x, dict) and x.get("event")]
         args = []
-        for a in data.get("arguments") or []:
+        for a in _list(data.get("arguments")):
             if not isinstance(a, dict) or not a.get("text"):
                 continue
-            unknown = [s for s in a.get("speeches") or [] if s not in texts]
+            named = [str(s).removeprefix("SPEECH:") for s in _list(a.get("speeches"))]
+            unknown = [s for s in named if s not in texts]
             if unknown:
                 warnings.append(f"argument {a.get('id')}: {len(unknown)} unknown speech ids dropped")
             args.append({"id": str(a.get("id") or f"A{len(args) + 1}"), "side": a.get("side") if a.get("side") in ("for", "against", "other") else "other",
-                         "text": str(a["text"]), "parties": [str(p) for p in a.get("parties") or []],
-                         "speeches": [s for s in a.get("speeches") or [] if s in texts]})
+                         "text": str(a["text"]), "parties": [str(p) for p in _list(a.get("parties"))],
+                         "speeches": [s for s in named if s in texts]})
         data["arguments"] = args
         speeches = []
-        for s in data.get("speeches") or []:
-            if not isinstance(s, dict) or s.get("id") not in texts:
+        for s in _list(data.get("speeches")):
+            if isinstance(s, dict):  # the export writes the ids as SPEECH:<id>
+                s["id"] = str(s.get("id") or "").removeprefix("SPEECH:")
+            if not isinstance(s, dict) or s["id"] not in texts:
                 warnings.append(f"speech {s.get('id') if isinstance(s, dict) else s!r} is not part of this bill and was dropped")
                 continue
             quote = str(s.get("quote") or "")
@@ -377,7 +395,7 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
             if quote and not quote_ok:
                 warnings.append(f"speech {s['id']}: quote not found word for word in the speech (kept, marked unverified)")
             claims = []
-            for c in s.get("claims") or []:
+            for c in _list(s.get("claims")):
                 if not isinstance(c, dict) or not c.get("claim"):
                     continue
                 verdict = c.get("verdict") if c.get("verdict") in VERDICTS else "unverifiable"
@@ -387,7 +405,7 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
                     verdict = "unverifiable"
                 claims.append({"claim": str(c["claim"]), "verdict": verdict, "explanation": str(c.get("explanation") or ""), "sources": refs})
             speeches.append({"id": s["id"], "stance": s.get("stance") if s.get("stance") in STANCES else "unclear",
-                             "quote": quote or None, "quote_ok": quote_ok, "arguments": [str(a) for a in s.get("arguments") or []], "claims": claims})
+                             "quote": quote or None, "quote_ok": quote_ok, "arguments": [str(a) for a in _list(s.get("arguments"))], "claims": claims})
         data["speeches"] = speeches
         key = f"{term}-{bill.replace('/', '_')}"
     else:
@@ -396,12 +414,12 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
         if not known:
             raise ImportError_(f"no promises of {party!r} in the {term}th Saeima")
         items = []
-        for p in data.get("promises") or []:
-            if not isinstance(p, dict) or p.get("id") not in known:
+        for p in _list(data.get("promises")):
+            if not isinstance(p, dict) or str(p.get("id")) not in known:
                 warnings.append(f"promise {p.get('id') if isinstance(p, dict) else p!r} is unknown and was dropped")
                 continue
             ev = []
-            for r in p.get("evidence") or []:
+            for r in _list(p.get("evidence")):
                 r = str(r)
                 if r.startswith("SPEECH:") and not con.execute("SELECT 1 FROM speeches WHERE id=?", (r[7:],)).fetchone():
                     warnings.append(f"{p['id']}: unknown speech {r} dropped")

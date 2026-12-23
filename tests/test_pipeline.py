@@ -282,6 +282,22 @@ class LLMImport(unittest.TestCase):
         data, _ = llm.validate(json.loads(json.dumps(ok)), self.db, promises)
         self.assertEqual(data["model"], "unknown model")                 # placeholder model name not kept
 
+    def test_wrongly_shaped_fields_are_refused_or_dropped(self):
+        import copy
+
+        from saeimaread import llm
+        good, _ = self.answer()
+        good = {k: v for k, v in good.items() if not k.startswith("_")}
+        for key in good:  # never an error of the program's own
+            for bad in (None, 5, True, "x", [1], [[1]], {"a": 1}, [{"id": [1]}], 10**30, float("inf")):
+                try:
+                    self.answer(**{**copy.deepcopy(good), key: bad})
+                except llm.ImportError_:
+                    pass
+        # one value without the brackets counts as a list of one
+        data, warnings = self.answer(summary={"text": "t", "sources": "OFFICIAL:memo"})
+        self.assertEqual((data["summary"]["sources"], [w for w in warnings if "summary" in w]), (["OFFICIAL:memo"], []))
+
     def test_app_fields_cannot_be_imported(self):
         data, _ = self.answer(_usage={"cost": 0}, _source="api", _model_id="x")
         self.assertFalse([k for k in data if k.startswith("_") and k != "_key"])
@@ -903,6 +919,17 @@ class Server(unittest.TestCase):
         self.assertEqual(day["topics"], [{"topic": "budget", "share": .5, "usual": 0}, {"topic": "tax", "share": .5, "usual": 1}])
         self.assertEqual([(w["stem"], w["recent"], w["before"]) for w in day["words"]], [("nodokl", 18, 0)])
         self.assertEqual((before["day"], none["day"]), ("2026-12-03", None))
+
+    def test_malformed_requests_are_refused(self):
+        from fastapi.testclient import TestClient
+
+        from app import server
+        c = TestClient(server.app, base_url="http://localhost", headers={"X-SaeimaRead": "1"})
+        for url in ("/api/claude/choice", "/api/claude/engine", "/api/claude/estimate", "/api/claude/key"):
+            for body in (b"", b"[]", b"5", b"{x", b"null", b"\xff\xfe"):
+                self.assertEqual(c.post(url, content=body).status_code, 400, (url, body))
+        self.assertEqual(c.post("/api/claude/engine", content=b'{"engine": [1]}').status_code, 422)
+        self.assertEqual(c.post("/api/claude/estimate", content=b'{"kind": "bill", "term": 1e400, "bill": "1/Lp15"}').status_code, 400)
 
     def test_every_data_table_can_be_sorted(self):
         # tables that are a grid or a list of different figures, where an order of rows means nothing

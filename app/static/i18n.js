@@ -8,10 +8,14 @@ const LANG = (() => {
 const singular = v => { const n = +String(v).replace(/<[^>]*>/g, '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'); return n % 10 === 1 && n % 100 !== 11; };
 const fill = (text, values) => text.replace(/\{(\d+)(?:\|([^{}|]*)\|([^{}|]*))?\}/g,
   (_, i, one, many) => one === undefined ? values[i] : singular(values[i]) ? one : many);
+// "1 speeches" → "1 speech": the English texts are written for several; one follows from them
+const ONE = /^ ((?:debate |checked |web |import |more |related |matching )?)(speeches|sittings|words|members|votes|claims|promises|passages|warnings|bills|sources|deputies)\b/;
+const english = (strings, values) => strings.reduce((a, s, i) => a + values[i - 1] + (String(values[i - 1]) !== '1' ? s
+  : s.replace(ONE, (_, before, word) => ` ${before}${word === 'speeches' ? 'speech' : word === 'deputies' ? 'deputy' : word.slice(0, -1)}`)));
 function L(strings, ...values) {
-  if (LANG !== 'lv') return strings.reduce((a, s, i) => a + values[i - 1] + s);
+  if (LANG !== 'lv') return english(strings, values);
   const key = strings.reduce((a, s, i) => `${a}{${i - 1}}${s}`).replace(/\s+/g, ' ');
-  if (LV[key] == null) { console.info('no Latvian text:', key); return strings.reduce((a, s, i) => a + values[i - 1] + s); }
+  if (LV[key] == null) { console.info('no Latvian text:', key); return english(strings, values); }
   return fill(LV[key], values);
 }
 // words that come as data: topics, kinds, positions, and messages from the server
