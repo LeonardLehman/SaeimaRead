@@ -490,6 +490,8 @@ def _load(f: Path) -> dict | None:
 def answers(kind: str, key: str) -> list[dict]:
     """The newest answer of every AI (model, effort and how it came in) for a bill or a party, newest first.
     Older answers of the same AI stay on disk and in the Methods list, but are not shown next to the data."""
+    if not re.fullmatch(r"[\w-]{1,80}", key):  # it comes from the address of a page: never a path to somewhere else
+        return []
     d = STORE / kind / key
     seen, out = set(), []
     for f in sorted(d.glob("*.json"), reverse=True) if d.is_dir() else []:

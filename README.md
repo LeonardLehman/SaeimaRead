@@ -58,6 +58,9 @@ The model for searching by meaning takes about 900 MB; it is loaded when needed 
 | Sessions | every downloaded sitting: transcript type, counts, votes linked, label source, failures |
 | Methods | how labels are made, accuracy of the automatic labels against hand labels, caveats; **Update the data** button; imported AI context (list, delete) |
 
+Tables sort by a click on a column heading (the arrow, where the heading is itself a link); rows and names open their pages.
+A number in a party or term heatmap opens the speeches behind it.
+
 ## Adding context with AI
 
 Every bill (Bills tab) and every party's promises (Promises tab) has one row of AI tools.

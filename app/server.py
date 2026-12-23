@@ -14,8 +14,10 @@ import time
 from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -82,6 +84,9 @@ def meta(key: str):
 
 
 DEBATE = "kind='member' AND role='debate'"
+Term = Annotated[int, Query(ge=0, le=99)]  # 0 = none in particular; a number SQLite cannot hold is refused
+
+
 def this_year() -> int:
     return __import__("datetime").date.today().year  # not fixed at start: the app may run over New Year
 
@@ -107,7 +112,7 @@ def api_sessions():
 
 # ------------------------------------------------------------------ overview
 @app.get("/api/overview")
-def api_overview(term: int = 15):
+def api_overview(term: Term = 15):
     k = q(f"""SELECT COUNT(DISTINCT sitting_id) sittings, COUNT(*) speeches, SUM(words) words, COUNT(DISTINCT person) speakers
               FROM speeches WHERE {DEBATE} AND term=?""", term)[0]
     k["votes"] = q("SELECT COUNT(*) n FROM votes WHERE term=? AND par+pret+atturas>0", term)[0]["n"]  # not attendance checks
@@ -135,7 +140,7 @@ def api_overview(term: int = 15):
 
 # ------------------------------------------------------------------ trending
 @app.get("/api/trending")
-def api_trending(term: int = 15, latest: int = Query(3, ge=1, le=20)):
+def api_trending(term: Term = 15, latest: int = Query(3, ge=1, le=20)):
     sits = q(f"SELECT DISTINCT sitting_id, date FROM speeches WHERE {DEBATE} AND term=?", term)
     # of two sittings on one day, the one that voted last is the later one
     voted = {(r["sitting_id"], r["day"]): r["t"] for r in q("SELECT sitting_id, substr(time,1,10) day, MAX(time) t FROM votes WHERE term=? GROUP BY 1, 2", term)}
@@ -181,7 +186,7 @@ def api_trending(term: int = 15, latest: int = Query(3, ge=1, le=20)):
 
 # ------------------------------------------------------------------ topics
 @app.get("/api/topic/{topic}")
-def api_topic(topic: str, term: int = 15):
+def api_topic(topic: str, term: Term = 15):
     by_faction = q(f"SELECT faction, SUM(words) w, COUNT(*) n FROM speeches WHERE {DEBATE} AND term=? AND topic=? GROUP BY faction ORDER BY w DESC", term, topic)
     positions = q(f"SELECT faction, position, COUNT(*) n FROM speeches WHERE {DEBATE} AND term=? AND topic=? GROUP BY faction, position", term, topic)
     period = "date" if term == 15 else "substr(date,1,7)"
@@ -207,7 +212,7 @@ def api_topic(topic: str, term: int = 15):
 
 # ------------------------------------------------------------------ members
 @app.get("/api/deputies")
-def api_deputies(term: int = 15):
+def api_deputies(term: Term = 15):
     from saeimaread import facts
 
     checked = facts.by_person(term, q)
@@ -236,7 +241,7 @@ def api_deputies(term: int = 15):
 
 
 @app.get("/api/deputy/{person}")
-def api_deputy(person: str, term: int = 15):
+def api_deputy(person: str, term: Term = 15):
     rec = q("SELECT * FROM deputies WHERE person=? ORDER BY term DESC", person)
     if not rec:
         raise HTTPException(404, "unknown deputy")
@@ -249,7 +254,7 @@ def api_deputy(person: str, term: int = 15):
                     GROUP BY sitting_id ORDER BY date""", person, term)
     positions = q(f"SELECT position, COUNT(*) n FROM speeches WHERE {DEBATE} AND person=? AND term=? GROUP BY position", person, term)
     consistency = q("SELECT consistency, COUNT(*) n FROM speeches WHERE person=? AND term=? AND consistency IS NOT NULL GROUP BY consistency", person, term)
-    speeches = q(f"""SELECT id, sitting_id, date, agenda, topic, topic_src, position, position_src, role, words, heat, sentiment,
+    speeches = q(f"""SELECT id, sitting_id, date, agenda, bill, topic, topic_src, position, position_src, role, words, heat, sentiment,
                     sentiment_src, tone, summary, quote, quote_src, quote_ok, vote_cast, vote_motive, consistency, voice, faction, applause,
                     text FROM speeches WHERE kind='member' AND person=? AND term=? AND role IN ('debate','rapporteur')
                     ORDER BY date DESC, seq DESC LIMIT 60""", person, term)
@@ -343,10 +348,15 @@ def api_terms_topics():
 
 
 # ------------------------------------------------------------------ search
+def _one_term(term: str | None) -> int | None:
+    """"14" → 14; "", "all" or anything else = every term."""
+    return int(term) if re.fullmatch(r"\s*[0-9]{1,2}\s*", term or "") else None
+
+
 @app.get("/api/search")
 def api_search(text: str = "", term: str | None = None, faction: str | None = None, topic: str | None = None,
                person: str | None = None, limit: int = Query(40, ge=1, le=200)):
-    term = int(term) if term and term.strip().isdigit() else None  # "" or "all" = every term
+    term = _one_term(term)
     where, args = ["s.kind='member'"], []
     if faction:
         where.append("s.faction=?"); args.append(faction)
@@ -435,7 +445,7 @@ BILL_SORT = {
 
 
 @app.get("/api/bills")
-def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = True, limit: int = Query(200, ge=1, le=5000),
+def api_bills(term: Term = 15, text: str = "", kind: str = "", debated: bool = True, limit: int = Query(200, ge=1, le=5000),
               sort: str = Query("date", pattern="^(" + "|".join(BILL_SORT) + ")$"), desc: bool = True):
     from saeimaread import llm
 
@@ -461,7 +471,7 @@ def api_bills(term: int = 15, text: str = "", kind: str = "", debated: bool = Tr
 
 
 @app.get("/api/bill")
-def api_bill(term: int, bill: str):
+def api_bill(term: Term, bill: str):
     from saeimaread import llm
 
     b = q("SELECT * FROM bills WHERE term=? AND bill=?", term, bill)
@@ -486,20 +496,20 @@ def api_bill(term: int, bill: str):
     here = {s["id"] for s in speeches}
     for a in answers:  # an answer can be older than a correction of which bill a speech is about
         gone = [s["id"] for s in a.get("speeches") or [] if s.get("id") not in here]
-        a["_moved"] = q(f"SELECT id, bill, speaker, faction FROM speeches WHERE id IN ({','.join('?' * len(gone))})", *gone) if gone else []
+        a["_moved"] = q(f"SELECT id, bill, speaker, person, faction FROM speeches WHERE id IN ({','.join('?' * len(gone))})", *gone) if gone else []
     return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "same_title": llm.same_title(term, bill, DB)}
 
 
 # ------------------------------------------------------------------ parties
 @app.get("/api/parties")
-def api_parties(term: int = 15):
+def api_parties(term: Term = 15):
     from saeimaread import parties
 
     return parties.overview(term, q)
 
 
 @app.get("/api/party")
-def api_party(party: str, term: int = 15):
+def api_party(party: str, term: Term = 15):
     from saeimaread import llm, parties
 
     d = parties.detail(term, party, q)
@@ -513,18 +523,20 @@ def api_party(party: str, term: int = 15):
 
 # ------------------------------------------------------------------ votes
 @app.get("/api/vote/{nr}")
-def api_vote(nr: int):
+def api_vote(nr: Annotated[int, PathParam(ge=1, le=2**62)]):
     """Who voted how in one vote, with the party's majority next to it."""
     v = q("SELECT * FROM votes WHERE nr=?", nr)
     if not v:
         raise HTTPException(404, "unknown vote")
-    casts = q("""SELECT c.person, w.name, c.faction, c.vote, p.majority FROM vote_casts c JOIN voters w ON w.person=c.person
+    # three votes name a bill that is in no agenda, and one voter is in no list of deputies: they have no page to open
+    casts = q("""SELECT c.person, w.name, c.faction, c.vote, p.majority, c.person IN (SELECT person FROM deputies) listed FROM vote_casts c JOIN voters w ON w.person=c.person
                  LEFT JOIN party_votes p ON p.nr=c.nr AND p.faction=c.faction WHERE c.nr=? ORDER BY c.faction, w.name""", nr)
-    return {**v[0], "casts": casts}
+    listed = q("SELECT 1 FROM bills WHERE term=? AND bill=?", v[0]["term"], v[0]["doc_nr"])
+    return {**v[0], "bill": v[0]["doc_nr"] if listed else None, "casts": casts}
 
 
 @app.get("/api/votes")
-def api_votes(term: int = 15, year: str = ""):
+def api_votes(term: Term = 15, year: str = ""):
     """How the parties voted: agreement between their majorities, cohesion, and who breaks the party line."""
     where, args = "v.term=?", [term]
     if year.isdigit():
@@ -569,6 +581,8 @@ def _context(term: int, bill: str) -> dict:
 
     from saeimaread import context
 
+    if not re.fullmatch(r"\d+/[A-Za-z]+\d+", bill):  # it becomes the name of a folder
+        raise HTTPException(404, "unknown bill")
     # two requests for the same bill (page + export) would download into the same files
     lock = _ctx_locks.setdefault(_bill_key(term, bill), threading.Lock())
     try:
@@ -579,7 +593,7 @@ def _context(term: int, bill: str) -> dict:
 
 
 @app.get("/api/bill_context")
-def api_bill_context(term: int, bill: str):
+def api_bill_context(term: Term, bill: str):
     """Titania page and explanatory memo; fetched from the Saeima on first use, then cached."""
     return _context(term, bill)
 
@@ -602,7 +616,7 @@ def _bill_export(term: int, bill: str, max_words: int = 60000, lang: str = "en")
 
 
 @app.get("/api/export/bill")
-def api_export_bill(term: int, bill: str, max_words: int = Query(60000, ge=2000, le=400000), lang: str = "en"):
+def api_export_bill(term: Term, bill: str, max_words: int = Query(60000, ge=2000, le=400000), lang: str = "en"):
     return _download(_bill_export(term, bill, max_words, lang), f"saeimaread-{_bill_key(term, bill)}.md")
 
 
@@ -621,7 +635,7 @@ def promises_data() -> list[dict]:
 
 
 @app.get("/api/promises")
-def api_promises(term: int = 15, party: str = ""):
+def api_promises(term: Term = 15, party: str = ""):
     from saeimaread import llm
 
     allp = promises_data()
@@ -630,9 +644,13 @@ def api_promises(term: int = 15, party: str = ""):
         parties.setdefault(p["term"], {}).setdefault(p["code"], {"code": p["code"], "list": p["list"], "year": p["year"], "n": 0, "source": p["source"]})
         parties[p["term"]][p["code"]]["n"] += 1
     mine = [dict(p) for p in allp if p["term"] == term and (not party or p["code"] == party)]  # copies: the list is cached
+    said = sorted({h["speech"] for p in mine for h in p["own"] + p["others"]}) if party else []
+    who = {r["id"]: r["person"] for r in q(f"SELECT id, person FROM speeches WHERE id IN ({','.join('?' * len(said))})", *said)} if said else {}
     answers = {}
     for p in mine:
         p["verdicts"] = {}
+        for k in ("own", "others"):
+            p[k] = [{**h, "person": who.get(h["speech"])} for h in p[k]]
     by_id = {p["id"]: p for p in mine}
     for code in {p["code"] for p in mine}:
         answers[code] = []
@@ -658,7 +676,7 @@ def _promises_export(term: int, party: str, lang: str = "en") -> str:
 
 
 @app.get("/api/export/promises")
-def api_export_promises(term: int, party: str, lang: str = "en"):
+def api_export_promises(term: Term, party: str, lang: str = "en"):
     return _download(_promises_export(term, party, lang), f"saeimaread-promises-{_party_key(term, party)}.md")
 
 
@@ -934,7 +952,7 @@ def api_semantic(text: str, term: str | None = None, faction: str | None = None,
     if not text.strip():
         return {"rows": []}
     idx = semantic_index()
-    term = int(term) if term and term.strip().isdigit() else None
+    term = _one_term(term)
     want = {k: v for k, v in (("term", term), ("faction", faction), ("topic", topic), ("person", person)) if v}
     allowed = None if not want else {sid for sid, m in _sem["meta"].items() if all(m[k] == v for k, v in want.items())}
     qv = embed.embed_texts([text[:500]])[0]

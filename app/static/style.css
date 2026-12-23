@@ -89,7 +89,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--state)}
 mark{background:light-dark(#fff1a8,#5a4a00);color:inherit;border-radius:2px}
 .prof{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px;margin-top:16px}
 @media(max-width:900px){.prof{grid-template-columns:1fr}}
-.words{display:flex;flex-wrap:wrap;gap:6px}.words span{background:var(--plane);border-radius:6px;padding:2px 8px;font-size:13px}
+.words{display:flex;flex-wrap:wrap;gap:6px}.words a{background:var(--plane);border-radius:6px;padding:2px 8px;font-size:13px}
 .chart svg{display:block;width:100%;overflow:visible}
 svg.fill{display:block;width:100%}
 .smalls{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
@@ -277,8 +277,16 @@ tr.click:hover{background:color-mix(in oklab,var(--card),var(--carmine) 8%)}
 .runpick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin:10px 0 12px}
 .runpick label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .runpick p{flex:1 0 100%;margin:0}
-button.sort{background:none;border:0;padding:0;font:inherit;color:inherit;letter-spacing:inherit;cursor:pointer;white-space:nowrap}
-button.sort span{display:inline-block;margin-left:4px;font-size:10px;opacity:.45}
+th a.tlink+button.sort{margin-left:2px;padding:4px 2px}
+.heat td.c a{color:inherit;text-decoration:none;display:block}.heat td.c a:hover{text-decoration:underline}
+.words a{color:inherit;text-decoration:none}
+.words a:hover{text-decoration:underline}
+table.who span.rebel{text-decoration:underline;text-decoration-thickness:2px;text-decoration-color:var(--warn);font-weight:600}
+.matrix td .link{color:inherit;font-weight:inherit}
+button.sort{background:none;border:0;padding:0;font:inherit;color:inherit;letter-spacing:inherit;cursor:pointer;white-space:nowrap;position:relative}
+/* the arrow stands in the cell's padding, so sorting does not make a wide table wider */
+button.sort span{position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:2px;font-size:9px;line-height:1;opacity:.45}
+th a.tlink+button.sort span{position:static;display:inline-block;transform:none;margin:0;font-size:10px}
 button.sort:hover,th:not([aria-sort=none])>button.sort{color:var(--ink)}th:not([aria-sort=none])>button.sort span{opacity:1}
 .askbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;max-width:900px}
 .askbox textarea{flex:1 1 320px;font:16px/1.45 var(--font);padding:12px 18px;border-radius:24px;border:1px solid transparent;background:var(--card);color:var(--ink);box-shadow:var(--e1-shadow);resize:vertical}

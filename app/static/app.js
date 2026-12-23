@@ -80,6 +80,65 @@ const hbars = (rows, max, fmt = num) => rows.map(r => `<div class="hbar" ${r.tip
 let M = {}, term = 15;
 const view = $('#view');
 
+// ---- tables: one way to sort and one way to click, everywhere
+// <table data-sort="name">: every heading gets a sort button (not one with data-nosort). A cell sorts by its data-s
+// (empty = unknown, always last) or else by its text; data-init marks the column the rows arrive sorted by.
+// data-first="15" shows only the first 15 rows of the current order. Call it again after the rows changed.
+const collate = new Intl.Collator('lv', {numeric: true, sensitivity: 'base'}).compare;
+const SORT_TIP = L`Sort by this column; click again to reverse`;
+const sortValue = (tr, i) => { const td = tr.cells[i]; return td.dataset.s ?? td.textContent.trim().replace(/^–$/, ''); };
+function sortables(root = view) {
+  root.querySelectorAll('table[data-sort]').forEach(table => {
+    const store = 'ts:' + table.dataset.sort, heads = [...table.tHead.rows[0].cells];
+    const apply = () => {
+      const [k, dir] = JSON.parse(table.dataset.by || '[]'), at = heads.findIndex(h => h.dataset.k === k), down = dir === 'descending';
+      heads.forEach((h, i) => { if (h.dataset.k == null) return; h.setAttribute('aria-sort', i === at ? dir : 'none'); h.querySelector('.sort span').textContent = i === at ? (down ? '▼' : '▲') : '↕'; });
+      const body = table.tBodies[0], rows = [...body.rows].filter(r => r.cells.length === heads.length);
+      if (at >= 0 && rows.length > 1) body.append(...rows.map(r => [sortValue(r, at), r]).sort(([x], [y]) => {
+        if (x === '' || y === '') return (x === '') - (y === '');
+        const c = isFinite(x) && isFinite(y) ? x - y : collate(x, y);
+        return down ? -c : c; }).map(x => x[1]));
+      const first = +table.dataset.first || Infinity;
+      [...body.rows].forEach((r, i) => { r.hidden = i >= first; });
+    };
+    if (!table.dataset.by) {
+      heads.forEach(h => {
+        if ('nosort' in h.dataset) return;
+        const name = h.textContent.trim(), link = h.querySelector('a');
+        h.dataset.k = name;
+        const b = document.createElement('button');
+        b.className = 'sort'; b.type = 'button';
+        if (!h.dataset.tip) b.dataset.tip = SORT_TIP;
+        if (link) b.setAttribute('aria-label', L`Sort by ${name}`); else b.append(...h.childNodes);  // a heading that is a link keeps it, the arrow sorts
+        b.insertAdjacentHTML('beforeend', '<span aria-hidden="true">↕</span>');
+        h.append(b);
+        b.onclick = () => {
+          const now = h.getAttribute('aria-sort'), largest = h.classList.contains('num') || 'desc' in h.dataset;
+          const dir = now === 'none' ? (largest ? 'descending' : 'ascending') : now === 'descending' ? 'ascending' : 'descending';
+          table.dataset.by = JSON.stringify([name, dir]); sessionStorage.setItem(store, table.dataset.by); apply();
+        };
+      });
+      const init = heads.find(h => 'init' in h.dataset), kept = sessionStorage.getItem(store);
+      table.dataset.by = kept && heads.some(h => h.dataset.k === JSON.parse(kept)[0]) ? kept : JSON.stringify(init ? [init.dataset.k, init.dataset.init || 'descending'] : []);
+    }
+    apply();
+  });
+}
+// a row with data-go opens that page wherever it is clicked; links and buttons in it do their own thing, and
+// marking text in it is not a click. Links that leave the app open in a new tab
+const inner = e => e.target.closest('a,button,summary,input,select,label') || String(getSelection());
+document.addEventListener('click', e => {
+  const out = e.target.closest?.('a[href^="http"]');
+  if (out) { out.target = '_blank'; out.rel = 'noopener noreferrer'; return; }
+  const row = e.target.closest?.('tr[data-go]');
+  if (!row || inner(e)) return;
+  if (e.ctrlKey || e.metaKey) open(row.dataset.go); else location.hash = row.dataset.go;
+});
+const billHref = b => '#bills/' + encodeURIComponent(b);
+const personLink = (p, name) => p ? `<a class="tlink" href="#members/${encodeURIComponent(p)}">${esc(name)}</a>` : esc(name);
+// the search page with these filters filled in: a real address, so it also opens in a new tab
+const findHref = o => '#search/' + encodeURIComponent('?' + new URLSearchParams({text: '', faction: '', topic: '', term, ...o}));
+
 // ---------------------------------------------------------------- routing
 const ROUTES = {overview, trending, topics, members, parties, seats, bills, votes, promises, ask, search, sessions, methods};
 // "#bills/19/Lp15" typed by hand works like the encoded link: everything after the first slash is the argument
@@ -139,6 +198,7 @@ api('meta').then(m => {
   $('#term').innerHTML = m.terms.map(t => `<option value="${t.term}">${ord(t.term)} Saeima (${t.first.slice(0, 4)}–${t.term === m.terms[0].term ? '' : t.last.slice(0, 4)})</option>`).join('');
   term = m.terms[0].term;
   setTerm(+sessionStorage.getItem('term'));
+  addEventListener('hashchange', () => document.querySelectorAll('dialog.dlg').forEach(d => d.close()));  // Back with a dialog open
   addEventListener('hashchange', route);  // only now: a page drawn before the topics and terms are known would fail
   route();
 }).catch(err => {
@@ -175,18 +235,19 @@ async function overview() {
     ${hbars(topics.map(t => ({label: topicLink(t), v: d.topics[t] / tw, b: (d.topics_other[t] || 0) / ow, tip: `${esc(T(t))}<br>${L`${term}th: ${pct(d.topics[t] / tw, 1)}`}<br>${L`${prev}th: ${pct((d.topics_other[t] || 0) / ow, 1)}`}`})), Math.max(...topics.map(t => Math.max(d.topics[t] / tw, (d.topics_other[t] || 0) / ow))), v => pct(v, 1))}</div>
    <div class="card"><h3>${L`Who talks most`}</h3><p class="small">${L`Debate words, ${term}th Saeima. Click a name for the member's profile.`}</p>
     <div class="hbars wide">${hbars(d.top_speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.words, color: fc(s.faction), tip: `${esc(s.speaker)} (${esc(s.faction)})<br>${L`${s.speeches} speeches, ${num(s.words)} words`}`})), d.top_speakers[0]?.words)}</div>
-    <div class="legend">${facs.map(f => `<span>${sw(f)}${esc(f)}</span>`).join('')}</div></div>
+    <div class="legend">${facs.map(f => `<span>${partyTag(f)}</span>`).join('')}</div></div>
   </div>
-  <div class="card" style="margin-top:16px"><h3>${L`Each party's agenda`}</h3><p class="small">${L`Share of each faction's debate words that went to each topic. Darker = bigger share of that party's speaking time.`}</p>
-   <div class="scroll"><table class="heat"><thead><tr><th>${L`Topic`}</th>${facs.map(f => `<th>${sw(f)}${esc(f)}</th>`).join('')}</tr></thead><tbody>
-   ${topics.map(t => `<tr><td>${topicLink(t)}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${v / maxShare > .55 ? '#fff' : 'inherit'}" data-tip="${esc(f)} · ${esc(T(t))}: ${L`${pct(v, 1)} of the party's words`}">${v ? pct(v) : ''}</td>`; }).join('')}</tr>`).join('')}
+  <div class="card" style="margin-top:16px"><h3>${L`Each party's agenda`}</h3><p class="small">${L`Share of each faction's debate words that went to each topic. Darker = bigger share of that party's speaking time.`} ${L`Click a number to read those speeches.`}</p>
+   <div class="scroll"><table class="heat" data-sort="agenda"><thead><tr><th>${L`Topic`}</th>${facs.map(f => `<th class="num">${partyTag(f)}</th>`).join('')}</tr></thead><tbody>
+   ${topics.map(t => `<tr><td>${topicLink(t)}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" data-s="${v}" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${v / maxShare > .55 ? '#fff' : 'inherit'}" data-tip="${esc(f)} · ${esc(T(t))}: ${L`${pct(v, 1)} of the party's words`}">${v ? `<a href="${findHref({faction: f, topic: t})}">${pct(v)}</a>` : ''}</td>`; }).join('')}</tr>`).join('')}
    </tbody></table></div></div>
   ${term === 15 ? `<div class="card" style="margin-top:16px"><h3>${L`New members vs returning members`}</h3><p class="small">${L`Share of seats compared with share of debate speeches and words.`}</p>
    ${hbars([{label: L`New: seats`, v: newSeats / (seats || 1), color: 'var(--new)'}, {label: L`New: speeches`, v: (newRow.speeches || 0) / ((newRow.speeches || 0) + (oldRow.speeches || 0) || 1), color: 'var(--new)'}, {label: L`New: words`, v: (newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1), color: 'var(--new)'}], 1, v => pct(v))}</div>` : ''}
-  <div class="card" style="margin-top:16px"><h3>${L`Topics across terms`}</h3><p class="small">${L`Share of each Saeima's debate words. Darker = bigger share. Automatic labels (see Methods).`}</p>
+  <div class="card" style="margin-top:16px"><h3>${L`Topics across terms`}</h3><p class="small">${L`Share of each Saeima's debate words. Darker = bigger share. Automatic labels (see Methods).`} ${L`Click a number to read those speeches.`}</p>
    ${termsHeat(tt)}</div>
   <div class="card" style="margin-top:16px"><h3>${L`Topic mix, sitting by sitting`}</h3><p class="small">${L`One small chart per topic; each bar is a sitting (oldest left), height = topic's share of that sitting's debate words.`}</p>
    <div class="smalls">${topics.slice(0, 12).map(t => spark(t, d.by_sitting, sitIds)).join('')}</div></div>`;
+  sortables();
 }
 
 function termsHeat(tt) {
@@ -194,7 +255,7 @@ function termsHeat(tt) {
   const share = {}; tt.forEach(r => share[r.term + '|' + r.topic] = r.share);
   const topics = Object.keys(M.topics).filter(t => t !== 'other').sort((a, b) => (share[terms.at(-1) + '|' + b] || 0) - (share[terms.at(-1) + '|' + a] || 0));
   const mx = Math.max(...tt.filter(r => r.topic !== 'other').map(r => r.share));
-  return `<div class="scroll"><table class="heat"><thead><tr><th>${L`Topic`}</th>${terms.map(t => `<th>${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${topicLink(t)}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" style="background:${seq(v / mx)};color:${v / mx > .55 ? '#fff' : 'inherit'}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}">${pct(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table class="heat" data-sort="terms"><thead><tr><th>${L`Topic`}</th>${terms.map(t => `<th class="num">${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${topicLink(t)}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" data-s="${v}" style="background:${seq(v / mx)};color:${v / mx > .55 ? '#fff' : 'inherit'}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}"><a href="${findHref({topic: t, term: x})}">${pct(v)}</a></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
 function spark(t, rows, sits, highlight = []) {
@@ -221,14 +282,14 @@ async function trending() {
      <span class="track" style="display:grid;grid-template-columns:1fr 1fr"><span style="position:relative">${t.delta < 0 ? `<i style="left:auto;right:0;width:${Math.abs(t.delta) / mx * 100}%;background:var(--neg);border-radius:4px 0 0 4px"></i>` : ''}</span><span style="position:relative;border-left:1px solid var(--axis)">${t.delta > 0 ? `<i style="width:${t.delta / mx * 100}%;background:var(--pos)"></i>` : ''}</span></span>
      <em>${t.delta > 0 ? '+' : ''}${dec((t.delta * 100).toFixed(1))}</em></div>`).join('')}</div>
    <div class="card"><h3>${L`Words on the rise`}</h3><p class="small">${L`Words used far more in the latest sittings than before (log-odds z-score). Click to search.`}</p>
-    <div class="scroll"><table><thead><tr><th>${L`Word`}</th><th class="num">${L`Latest`}</th><th class="num">${L`Before`}</th><th class="num">z</th></tr></thead><tbody>
-    ${d.words.slice(0, 20).map(w => `<tr class="click" data-q="${esc(w.form)}"><td><button class="link">${esc(w.form)}</button></td><td class="num">${w.recent}</td><td class="num">${w.before}</td><td class="num">${dec(w.z.toFixed(1))}</td></tr>`).join('')}
+    <div class="scroll"><table data-sort="words"><thead><tr><th>${L`Word`}</th><th class="num">${L`Latest`}</th><th class="num">${L`Before`}</th><th class="num" data-init>z</th></tr></thead><tbody>
+    ${d.words.slice(0, 20).map(w => `<tr class="click" data-go="${findHref({text: w.form})}"><td><a href="${findHref({text: w.form})}">${esc(w.form)}</a></td><td class="num" data-s="${w.recent}">${num(w.recent)}</td><td class="num" data-s="${w.before}">${num(w.before)}</td><td class="num" data-s="${w.z}">${dec(w.z.toFixed(1))}</td></tr>`).join('')}
     </tbody></table></div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>${L`Every topic over the term`}</h3><p class="small">${L`Orange bars are the latest sittings.`}</p>
    <div class="smalls">${Object.keys(M.topics).filter(t => t !== 'other').map(t => spark(t, d.series, sits, d.recent.map(r => r.sitting_id))).join('')}</div></div>`;
   $('#latest').onchange = e => { sessionStorage.setItem('latest', e.target.value); trending(); };
-  view.querySelectorAll('tr[data-q]').forEach(tr => tr.onclick = () => { sessionStorage.setItem('q', tr.dataset.q); sessionStorage.setItem('smode', 'words'); location.hash = 'search'; });
+  sortables();
 }
 
 // ---------------------------------------------------------------- topics
@@ -245,10 +306,10 @@ async function topics(arg) {
   <div class="head"><h1>${esc(T(t))}</h1><p>${L`Pick a topic to see which parties and members carry it, and which side they argue.`}</p>
    <div class="chips">${list.map(x => `<a class="chip" href="#topics/${x}" ${x === t ? 'aria-current="page"' : ''}>${esc(T(x))}</a>`).join('')}</div></div>
   <div class="grid">
-   <div class="card"><h3>${L`Words by party`}</h3>${hbars(facs.map(r => ({label: sw(r.faction) + esc(r.faction), v: r.w, color: fc(r.faction), tip: L`${esc(r.faction)}: ${r.n} speeches`})), facs[0]?.w)}</div>
+   <div class="card"><h3>${L`Words by party`}</h3>${hbars(facs.map(r => ({label: partyTag(r.faction), v: r.w, color: fc(r.faction), tip: L`${esc(r.faction)}: ${r.n} speeches`})), facs[0]?.w)}</div>
    <div class="card"><h3>${L`Which side parties argued`}</h3><p class="small">${L`Speeches with a clear call to vote for or against (hand labels or phrase rules). Grey: no clear call.`}</p>
     ${facs.map(r => { const p = pos[r.faction] || {}, s = p.support || 0, o = p.oppose || 0, u = (p.unclear || 0) + (p.mixed || 0), n = s + o + u || 1;
-      return `<div class="hbar" data-tip="${L`${esc(r.faction)}: ${s} for, ${o} against, ${u} unclear`}"><span>${sw(r.faction)}${esc(r.faction)}</span><span class="track" style="display:flex;gap:2px">
+      return `<div class="hbar" data-tip="${L`${esc(r.faction)}: ${s} for, ${o} against, ${u} unclear`}"><span>${partyTag(r.faction)}</span><span class="track" style="display:flex;gap:2px">
       <i style="position:static;width:${s / n * 100}%;background:var(--pos);border-radius:3px"></i><i style="position:static;width:${o / n * 100}%;background:var(--neg);border-radius:3px"></i><i style="position:static;width:${u / n * 100}%;background:var(--line);border-radius:3px"></i></span><em>${s}/${o}</em></div>`; }).join('')}
     <div class="legend"><span><i class="sw" style="background:var(--pos)"></i>${L`for`}</span><span><i class="sw" style="background:var(--neg)"></i>${L`against`}</span><span><i class="sw" style="background:var(--line)"></i>${L`unclear`}</span></div></div>
    <div class="card"><h3>${L`Over time`}</h3><p class="small">${L`Share of all debate words, by ${tr(term === 15 ? 'sitting' : 'month')}.`}</p>
@@ -256,9 +317,9 @@ async function topics(arg) {
     <div class="small">${esc(d.over_time[0]?.period || '')} → ${esc(d.over_time.at(-1)?.period || '')}${top.share ? ` ${L`· highest: ${pct(top.share)} (${esc(top.period)})`}` : ''}</div></div>
    <div class="card"><h3>${L`Members who speak on it most`}</h3><div class="hbars wide">${hbars(d.speakers.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.speaker)}</a> ${term === 15 ? badge(s) : ''}`, v: s.w, color: fc(s.faction), tip: L`${esc(s.faction)} · ${s.n} speeches`})), d.speakers[0]?.w)}</div></div>
   </div>
-  <div class="card" style="margin-top:16px"><h3>${L`Agenda items that drove it`}</h3><div class="scroll"><table><thead><tr><th>${L`Item`}</th><th>${L`First debated`}</th><th class="num">${L`Speeches`}</th><th class="num">${L`Words`}</th></tr></thead><tbody>
-   ${d.items.map(i => `<tr ${i.bill ? `class="click" data-b="${esc(i.bill)}"` : ''}><td>${i.bill ? `<a href="#bills/${encodeURIComponent(i.bill)}">${esc(i.agenda)}</a> <span class="small" style="white-space:nowrap">${esc(i.bill)}</span>` : esc(i.agenda)}</td><td>${esc(i.date)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>`;
-  view.querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
+  <div class="card" style="margin-top:16px"><h3>${L`Agenda items that drove it`}</h3><div class="scroll"><table data-sort="items"><thead><tr><th>${L`Item`}</th><th data-desc>${L`First debated`}</th><th class="num">${L`Speeches`}</th><th class="num" data-init>${L`Words`}</th></tr></thead><tbody>
+   ${d.items.map(i => `<tr ${i.bill ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-s="${esc(i.agenda)}">${i.bill ? `<a href="${billHref(i.bill)}">${esc(i.agenda)}</a> <span class="small nb">${esc(i.bill)}</span>` : esc(i.agenda)}</td><td class="nb">${esc(i.date)}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  sortables();
 }
 
 // ---------------------------------------------------------------- members
@@ -274,7 +335,7 @@ async function members(person) {
     return profile(person, L`${rec.name} did not sit in the ${ord(asked)} Saeima, so this is the ${ord(rec.term)}.`);
   }
   const st = JSON.parse(sessionStorage.getItem('mf') || '{}');
-  st.sort ||= 'words'; st.dir ||= -1; st.q ||= '';
+  st.q ||= '';
   const facs = [...new Set(deps.map(d => d.faction).filter(Boolean))].sort((a, b) => (RANK[a] || 99) - (RANK[b] || 99));
   if (!facs.includes(st.f)) st.f = '';  // the party chosen in another term does not sit in this one
   // who counts as new is known for the 15th Saeima only
@@ -298,7 +359,7 @@ async function members(person) {
    <div class="row" style="margin-top:10px"><input id="mq" type="search" placeholder="${L`Find a member`}" value="${esc(st.q)}" aria-label="${L`Find a member`}" style="width:min(100%,280px)">
    <select id="mf" aria-label="${L`Party`}"><option value="">${L`All parties`}</option>${facs.map(f => `<option ${f === st.f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select><span class="small" id="mcount" role="status"></span></div>
    ${groups.length ? `<div class="chips" id="mwho" role="group" aria-label="${L`New vs returning`}">${groups.map(([k, l, is]) => `<button class="chip" data-w="${k}">${l} ${deps.filter(is).length}</button>`).join('')}</div>` : ''}</div>
-  <div class="card"><div class="scroll"><table class="sticky1"><thead><tr>${cols.map(([k, l, t]) => `<th class="${numeric.has(k) ? 'num' : ''}" data-k="${k}" style="cursor:pointer" ${t ? `data-tip="${esc(t)}"` : ''}>${l}${st.sort === k ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody id="mt"></tbody></table></div></div>`;
+  <div class="card"><div class="scroll"><table class="sticky1" data-sort="members"><thead><tr>${cols.map(([k, l, t]) => `<th class="${numeric.has(k) ? 'num' : ''}" ${k === 'words' ? 'data-init' : ''} ${t ? `data-tip="${esc(t)}"` : ''}>${l}</th>`).join('')}</tr></thead><tbody id="mt"></tbody></table></div></div>`;
   const draw = () => {
     sessionStorage.setItem('mf', JSON.stringify(st));
     const qf = fold(st.q);
@@ -306,21 +367,15 @@ async function members(person) {
     const rows = found.filter(inGroup), hidden = found.length - rows.length;
     view.querySelectorAll('[data-w]').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === (st.who || 'all')));
     $('#mcount').textContent = L`${rows.length} of ${deps.length}`;
-    const key = st.sort === 'name' ? (d => fold(d.last + ' ' + d.first)) : st.sort === 'top_topic' ? (d => T(d.top_topic)) : (d => d[st.sort]);
-    rows.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * st.dir; });
-    $('#mt').innerHTML = rows.map(d => `<tr class="click" data-p="${esc(d.person)}"><td><a class="rowlink" href="#members/${encodeURIComponent(d.person)}"><b>${esc(d.name)}</b></a> ${term === 15 ? badge(d) : ''}${term === 15 && d.status === 'previous' ? ` <span class="small">${L`(left)`}</span>` : ''}</td><td class="nb">${partyTag(d.faction)}</td>
-      <td class="num">${d.age ?? '–'}</td><td class="num">${d.speeches}</td><td class="num">${num(d.words)}</td><td>${esc(d.top_topic ? T(d.top_topic) : '–')}</td>
-      <td class="num">${yrs(d.years_total)}</td><td class="num">${num(d.words_per_year)}</td><td class="num">${d.heat == null ? '–' : dec(d.heat.toFixed(2))}</td>
-      ${voted ? `<td class="num">${pct(d.participation)}</td><td class="num">${pct(d.with_faction)}</td>` : ''}
-      ${checked ? `<td class="num">${d.claims || '–'}</td><td class="num" ${d.facts ? `data-tip="${esc(factTip(d.facts))}"` : ''}>${pct(d.claims_true)}</td><td class="num" ${d.facts ? `data-tip="${esc(factTip(d.facts))}"` : ''}>${pct(d.claims_false)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? L`Nobody in this group matches, but ${hidden} other ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : L`Nobody matches.`}</td></tr>`;
+    const n = (d, k, shown, more = '') => `<td class="num" data-s="${d[k] ?? ''}" ${more}>${shown}</td>`;
+    $('#mt').innerHTML = rows.map(d => `<tr class="click" data-go="#members/${encodeURIComponent(d.person)}"><td data-s="${esc(d.last ? d.last + ' ' + d.first : d.name)}"><a class="rowlink" href="#members/${encodeURIComponent(d.person)}"><b>${esc(d.name)}</b></a> ${term === 15 ? badge(d) : ''}${term === 15 && d.status === 'previous' ? ` <span class="small">${L`(left)`}</span>` : ''}</td><td class="nb">${partyTag(d.faction)}</td>
+      ${n(d, 'age', d.age ?? '–')}${n(d, 'speeches', num(d.speeches))}${n(d, 'words', num(d.words))}<td>${d.top_topic ? topicLink(d.top_topic) : '–'}</td>
+      ${n(d, 'years_total', yrs(d.years_total))}${n(d, 'words_per_year', num(d.words_per_year))}${n(d, 'heat', d.heat == null ? '–' : dec(d.heat.toFixed(2)))}
+      ${voted ? n(d, 'participation', pct(d.participation)) + n(d, 'with_faction', pct(d.with_faction)) : ''}
+      ${checked ? n(d, 'claims', d.claims || '–') + ['claims_true', 'claims_false'].map(k => n(d, k, pct(d[k]), d.facts ? `data-tip="${esc(factTip(d.facts))}"` : '')).join('') : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? L`Nobody in this group matches, but ${hidden} other ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : L`Nobody matches.`}</td></tr>`;
     if ($('#mall')) $('#mall').onclick = () => { st.who = 'all'; draw(); };
-    view.querySelectorAll('#mt tr[data-p]').forEach(tr => tr.onclick = e => { if (!e.target.closest('a')) location.hash = 'members/' + encodeURIComponent(tr.dataset.p); });
+    sortables();
   };
-  view.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
-    const k = th.dataset.k; st.dir = st.sort === k ? -st.dir : (numeric.has(k) ? -1 : 1); st.sort = k;
-    view.querySelectorAll('th[data-k]').forEach(h => h.textContent = h.textContent.replace(/ [▲▼]$/, ''));
-    th.textContent += st.dir > 0 ? ' ▲' : ' ▼'; draw();
-  });
   $('#mq').oninput = e => { st.q = e.target.value; draw(); };
   $('#mf').onchange = e => { st.f = e.target.value; draw(); };
   view.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { st.who = b.dataset.w; draw(); });
@@ -346,7 +401,8 @@ function factSection(f) {
 function wireFacts(root, f) {
   const box = root.querySelector('#fclaims'); if (!box) return;
   const draw = v => {
-    box.querySelector('#flist').innerHTML = `<div class="scroll"><table class="facts"><thead><tr><th>${L`Verdict`}</th><th>${L`Claim`}</th><th>${L`Debate`}</th><th>${L`Why`}</th></tr></thead><tbody>${f.claims.filter(c => v === 'all' || c.verdict === v).map(c => `<tr><td>${stat(VERDICT[c.verdict])}</td><td>${esc(c.claim)}</td><td class="small nb"><a href="#bills/${encodeURIComponent(c.bill)}">${esc(c.bill)}</a><br>${esc(c.date)}</td><td class="small">${esc(c.explanation)} ${cite(c.refs, c)} <span class="nb">· ${esc(c.model)}</span></td></tr>`).join('')}</tbody></table></div>`;
+    box.querySelector('#flist').innerHTML = `<div class="scroll"><table class="facts" data-sort="claims"><thead><tr><th>${L`Verdict`}</th><th>${L`Claim`}</th><th data-desc>${L`Debate`}</th><th data-nosort>${L`Why`}</th></tr></thead><tbody>${f.claims.filter(c => v === 'all' || c.verdict === v).map(c => `<tr><td data-s="${FACTS.indexOf(c.verdict)}">${stat(VERDICT[c.verdict])}</td><td>${esc(c.claim)}</td><td class="small nb" data-s="${esc(c.date)}"><a href="${billHref(c.bill)}">${esc(c.bill)}</a><br>${esc(c.date)}</td><td class="small">${esc(c.explanation)} ${cite(c.refs, c)} <span class="nb">· ${esc(c.model)}</span></td></tr>`).join('')}</tbody></table></div>`;
+    sortables(box);
     box.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
   };
   box.querySelectorAll('[data-v]').forEach(b => b.onclick = () => draw(b.dataset.v));
@@ -389,13 +445,13 @@ async function profile(person, note) {
      <p class="small">${L`Calls to vote: ${pos.support || 0} for · ${pos.oppose || 0} against · ${(pos.unclear || 0) + (pos.mixed || 0)} no clear call`}</p>
      ${d.closest_outside.length ? `<h3 style="margin-top:14px">${L`Votes most like… (other parties)`}</h3>${hbars(d.closest_outside.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: L`${esc(s.faction)} · same vote in ${pct(s.agree)} of ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
      ${d.furthest.length ? `<h3 style="margin-top:14px">${L`Votes least like…`}</h3>${hbars(d.furthest.slice(0, 5).map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: L`${esc(s.faction)} · ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
-     ${d.rebels.length ? `<h3 style="margin-top:14px">${L`Votes against their party's majority (${d.rebels_total})`}</h3><div class="scroll" style="max-height:300px;overflow:auto"><table><tbody>${d.rebels.map(v => `<tr class="click" data-vote="${v.nr}"><td><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 110 ? v.motive.slice(0, 110) + '…' : v.motive)}</button></td><td class="small nb">${L`voted ${esc(voteWord(v.vote))}`}<br>${esc(v.faction)}: ${esc(voteWord(v.party_vote))}</td></tr>`).join('')}</tbody></table></div>${d.rebels_total > d.rebels.length ? `<p class="small">${L`The newest ${d.rebels.length} are shown.`}</p>` : ''}` : ''}
-     ${d.words.length ? `<h3 style="margin-top:14px">${L`Their distinctive words`}</h3><div class="words">${d.words.map(w => `<span data-tip="${L`${w.n} times, ${w.ratio}× the Saeima average`}">${esc(w.form)}</span>`).join('')}</div>` : ''}
+     ${d.rebels.length ? `<h3 style="margin-top:14px">${L`Votes against their party's majority (${d.rebels_total})`}</h3><div class="scroll" style="max-height:300px;overflow:auto"><table data-sort="rebel"><thead><tr><th data-init>${L`Vote`}</th><th>${L`Voted`}</th></tr></thead><tbody>${d.rebels.map(v => `<tr class="click" data-vote="${v.nr}"><td data-s="${esc(v.time)}"><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 110 ? v.motive.slice(0, 110) + '…' : v.motive)}</button></td><td class="small nb" data-s="${esc(voteWord(v.vote))}">${L`voted ${esc(voteWord(v.vote))}`}<br>${esc(v.faction)}: ${esc(voteWord(v.party_vote))}</td></tr>`).join('')}</tbody></table></div>${d.rebels_total > d.rebels.length ? `<p class="small">${L`The newest ${d.rebels.length} are shown.`}</p>` : ''}` : ''}
+     ${d.words.length ? `<h3 style="margin-top:14px">${L`Their distinctive words`}</h3><div class="words">${d.words.map(w => `<a href="${findHref({text: w.form, faction: rec.faction || ''})}" data-tip="${L`${w.n} times, ${w.ratio}× the Saeima average`}">${esc(w.form)}</a>`).join('')}</div>` : ''}
      ${prevT ? `<h3 style="margin-top:14px">${L`In the ${prevT.term}th Saeima`}</h3><p class="small">${L`${prevT.speeches} debate speeches, ${num(prevT.words)} words. Main topics: ${prevTopics.map(t => esc(T(t.topic))).join(', ') || '–'}.`}</p>` : ''}
     </div>
     <div class="card"><h3>${L`Speeches`}</h3><p class="small">${L`${d.speeches_total > d.speeches.length ? L`The newest ${d.speeches.length} of ${num(d.speeches_total)}.` : L`Newest first.`} Labels marked <span class="badge src">rules</span> are automatic.`}</p>
-     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : ''}<span>${esc(T(s.topic))}</span>${srcBadge(s.topic_src)}<span>${esc(tr(s.role))}</span>${s.vote_cast ? `<span>${L`voted <b>${esc(voteWord(s.vote_cast))}</b>${s.consistency ? ' (' + esc(tr(s.consistency)) + ')' : ''}`}</span>` : ''}${s.applause ? `<span>${L`${s.applause} applause`}</span>` : ''}</div>
-       <div style="font-size:13px;margin-top:2px">${esc(s.agenda)}</div>
+     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : ''}<span>${topicLink(s.topic)}</span>${srcBadge(s.topic_src)}<span>${esc(tr(s.role))}</span>${s.vote_cast ? `<span>${L`voted <b>${esc(voteWord(s.vote_cast))}</b>${s.consistency ? ' (' + esc(tr(s.consistency)) + ')' : ''}`}</span>` : ''}${s.applause ? `<span>${L`${s.applause} applause`}</span>` : ''}</div>
+       <div style="font-size:13px;margin-top:2px">${s.bill ? `<a class="tlink" href="${billHref(s.bill)}">${esc(s.agenda)}</a> <span class="small nb">${esc(s.bill)}</span>` : esc(s.agenda)}</div>
        ${s.summary ? `<p style="margin:4px 0">${esc(s.summary)}</p>` : ''}
        <p class="ctx">${esc(s.pre)}${s.hit ? qmark(s.hit, s.quote_src) : ''}${esc(s.post)}</p>
        <details data-id="${esc(s.id)}"><summary>${L`Full text (${s.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`).join('') || `<p class="small">${L`None in this term.`}</p>`}
@@ -404,6 +460,7 @@ async function profile(person, note) {
   wireFullText(view);
   wireVotes(view);
   wireFacts(view, d.facts);
+  sortables();
 }
 
 // ---------------------------------------------------------------- seat map
@@ -491,10 +548,18 @@ function layoutSeats(deps) {
 }
 
 // ---------------------------------------------------------------- search
-async function search() {
+async function search(arg) {
   // the filters stay while the term in the header stays the same
   const kept = JSON.parse(sessionStorage.getItem('sf') || '{}');
   const st = {text: sessionStorage.getItem('q') || '', faction: kept.faction || '', topic: kept.topic || '', term: kept.header === term ? kept.term : String(term)};
+  // "#search/?text=…&faction=…": a link from another page brings its own search; from then on it is the page's own state
+  if (arg?.startsWith('?')) {
+    const o = Object.fromEntries(new URLSearchParams(arg.slice(1)));
+    for (const k of ['text', 'faction', 'topic', 'term']) if (k in o) st[k] = o[k];
+    sessionStorage.setItem('q', st.text); sessionStorage.setItem('smode', 'words');
+    sessionStorage.setItem('sf', JSON.stringify({term: st.term, faction: st.faction, topic: st.topic, header: term}));
+    history.replaceState(history.state, '', '#search');
+  }
   const mode = sessionStorage.getItem('smode') || 'words';
   const EX = mode === 'words' ? ['airBaltic', 'valsts valoda', 'pensijas', 'Rail Baltica'] : ['pensiju palielināšana', 'skolotāju trūkums laukos', 'robežas aizsardzība pret droniem'];
   view.innerHTML = `<div class="head"><h1>${L`Search speeches`}</h1>
@@ -510,7 +575,7 @@ async function search() {
   $('#st').value = st.term; $('#sfac').value = st.faction; $('#stop').value = st.topic;
   view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('q', $('#sq').value); sessionStorage.setItem('smode', b.dataset.mode); search(); });
   view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { $('#sq').value = b.dataset.ex; run(); });
-  const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${sw(r.faction)}${esc(r.faction || '')}</span><span>${esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(tr(r.position))}</span>` : ''}${extra}${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
+  const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${r.term === term ? partyTag(r.faction) : sw(r.faction) + esc(r.faction || '')}</span><span>${r.term === term ? topicLink(r.topic) : esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(tr(r.position))}</span>` : ''}${extra}${r.bill ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : ''}</div>
     <div style="font-size:13px">${esc(r.agenda)}</div>${body}
     <details data-id="${esc(r.id)}"><summary>${L`Full text (${r.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`;
   let runs = 0;  // typing or changing a filter starts a new search: only the last one may draw
@@ -625,7 +690,7 @@ function wireAITools(t, done) {
     if (j.status === 'done') el.innerHTML = `<span class="okline">${L`✓ Claude answered ${esc(when(j.finished * 1000))}`}</span> <button class="link" data-show>${L`Show it`}</button>`;
     else jobEnded(el, j);
     const show = el.querySelector('[data-show]');
-    if (show) show.onclick = () => { seeJob(j.id); done(j.answer); };
+    if (show) show.onclick = () => { seeJob(j.id); depCache = {}; done(j.answer); };
   }).catch(() => {});
 }
 const jobsSeen = () => JSON.parse(localStorage.getItem('jobsSeen') || '[]');
@@ -678,6 +743,7 @@ async function sendAnswer(text, name, source, done) {
     dl.addEventListener('close', () => flash(toolBtn(act), L`✗ Refused`, 'fail'));  // the dialog covers the button until then
     return;
   }
+  depCache = {};  // members' claims are counted anew
   await done(d.id);  // redraws the page with the new answer; then light up the button of the new page
   if (!d.warnings.length) { flash(toolBtn(act), L`✓ Imported`); return; }
   dialog(`<h3>${L`Imported, with ${d.warnings.length} warnings`}</h3><p class="small">${L`The answer is shown; these parts were dropped or marked:`}</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`)
@@ -795,6 +861,7 @@ function watchJob(id, key, done) {
     } else if (j.status === 'done') {
       el.innerHTML = '';
       seeJob(j.id);
+      depCache = {};
       await done(j.answer);
       flash(toolBtn('ask'), L`✓ Answered`, 'ok');
       if (j.warnings.length) dialog(`<h3>${L`Claude answered, with ${j.warnings.length} warnings`}</h3><ul class="small">${j.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
@@ -866,11 +933,11 @@ async function parties(arg) {
   <div class="grid"><div class="card span-all"><h3>${L`Who fills the debate`}</h3><p class="small">${L`Bar: share of all debate words. Thin grey line: share of the seats. A longer bar than line means the party speaks more than its size.`}</p>
    <div class="hbars wide">${hbars(P.map(p => ({label: `${sw(p.faction)}${partyLink(p.faction)}`, v: p.word_share, b: p.seat_share, color: fc(p.faction), tip: `<b>${esc(fname(p.faction))}</b><br>${L`${pct(p.word_share, 1)} of the words, ${pct(p.seat_share, 1)} of the seats`}<br>${L`${num(p.speeches)} speeches, ${num(p.words)} words`}`})), mx, v => pct(v, 1))}</div></div></div>
   <div class="card" style="margin-top:16px"><h3>${L`Side by side`}</h3><p class="small">${d.seats_now ? L`Seats are today's.` : L`This term is over: seats are the average number of the party's members at a vote, because members changed parties.`} ${conf ? L`Government: the <button class="link" data-vote="${conf.nr}">vote of confidence of ${esc(conf.time.slice(0, 10))}</button>.` : ''}</p>
-   <div class="scroll"><table class="sticky1"><thead><tr><th>${L`Party`}</th><th class="num">${L`Seats`}</th>${conf ? `<th>${L`Government`}</th>` : ''}<th class="num">${L`Speeches`}</th><th class="num" data-tip="${L`Debate words divided by seats`}">${L`Words per seat`}</th><th class="num" data-tip="${L`Members who have spoken in a debate`}">${L`Spoke`}</th><th class="num" data-tip="${L`Share of the votes its members took part in`}">${L`Votes cast`}</th><th class="num" data-tip="${L`Share of votes cast with the party's majority`}">${L`Voted together`}</th><th class="num" data-tip="${L`Bills, draft decisions and requests with more than half of the signatures from this party, and how many of them passed`}">${L`Handed in`}</th>${d.facts.bills ? `<th data-tip="${L`Verdicts of the AI fact-checks on claims made by its members`}">${L`Fact-checks`}</th>` : ''}</tr></thead><tbody>
-   ${P.map(p => `<tr class="click" data-party="${esc(p.faction)}"><td>${sw(p.faction)}<a class="rowlink" href="#parties/${encodeURIComponent(p.faction)}"><b>${esc(p.faction === 'IND' ? FNAME.IND : p.faction)}</b></a></td><td class="num">${num(p.seats)}</td>${conf ? `<td class="nb">${lineTag(p.confidence)}</td>` : ''}<td class="num">${num(p.speeches)}</td><td class="num">${num(p.words / p.seats)}</td><td class="num">${L`${p.spoke} of ${p.members}`}</td><td class="num">${pct(p.cast)}</td><td class="num">${pct(p.cohesion, 1)}</td><td class="num">${p.bills}${p.passed ? ` <span class="small">${L`(${p.passed} passed)`}</span>` : ''}</td>${d.facts.bills ? `<td style="min-width:120px">${factBar(p.facts) || '–'}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+   <div class="scroll"><table class="sticky1" data-sort="parties"><thead><tr><th>${L`Party`}</th><th class="num">${L`Seats`}</th>${conf ? `<th>${L`Government`}</th>` : ''}<th class="num">${L`Speeches`}</th><th class="num" data-tip="${L`Debate words divided by seats`}">${L`Words per seat`}</th><th class="num" data-tip="${L`Members who have spoken in a debate`}">${L`Spoke`}</th><th class="num" data-tip="${L`Share of the votes its members took part in`}">${L`Votes cast`}</th><th class="num" data-tip="${L`Share of votes cast with the party's majority`}">${L`Voted together`}</th><th class="num" data-tip="${L`Bills, draft decisions and requests with more than half of the signatures from this party, and how many of them passed`}">${L`Handed in`}</th>${d.facts.bills ? `<th data-desc data-tip="${esc(L`Verdicts of the AI fact-checks on claims made by its members. Sorts by the share that is true, from ${FEW} claims.`)}">${L`Fact-checks`}</th>` : ''}</tr></thead><tbody>
+   ${P.map(p => `<tr class="click" data-go="#parties/${encodeURIComponent(p.faction)}"><td>${sw(p.faction)}<a class="rowlink" href="#parties/${encodeURIComponent(p.faction)}"><b>${esc(p.faction === 'IND' ? FNAME.IND : p.faction)}</b></a></td><td class="num" data-s="${p.seats ?? ''}">${num(p.seats)}</td>${conf ? `<td class="nb">${lineTag(p.confidence)}</td>` : ''}<td class="num" data-s="${p.speeches}">${num(p.speeches)}</td><td class="num" data-s="${p.seats ? p.words / p.seats : ''}">${p.seats ? num(p.words / p.seats) : '–'}</td><td class="num" data-s="${p.spoke}">${L`${p.spoke} of ${p.members}`}</td><td class="num" data-s="${p.cast ?? ''}">${pct(p.cast)}</td><td class="num" data-s="${p.cohesion ?? ''}">${pct(p.cohesion, 1)}</td><td class="num" data-s="${p.bills}">${p.bills}${p.passed ? ` <span class="small">${L`(${p.passed} passed)`}</span>` : ''}</td>${d.facts.bills ? `<td style="min-width:120px" data-s="${enough(p.facts) ? p.facts.supported / p.facts.n : ''}">${factBar(p.facts) || '–'}</td>` : ''}</tr>`).join('')}</tbody></table></div>
    ${d.facts.bills ? `${factLegend(d.facts.all)}<p class="small">${L`Fact-checks cover the debates on ${d.facts.bills} bills only. The figures above are for all parties together.`}</p>` : ''}</div>`;
   wireVotes(view);
-  view.querySelectorAll('tr[data-party]').forEach(tr => tr.onclick = () => { location.hash = 'parties/' + encodeURIComponent(tr.dataset.party); });
+  sortables();
 }
 const OUTCOME = {passed: ['good', L`Passed`], rejected: ['bad', L`Rejected`], open: ['none', L`Open`]};
 async function partyView(f) {
@@ -879,8 +946,8 @@ async function partyView(f) {
   const tp = d.topics.filter(t => t.topic !== 'other').slice(0, 10).map(t => ({...t, v: t.w / tw, b: (d.topics_all[t.topic] || 0) / aw}));
   const mxS = Math.max(...d.timeline.map(x => x.share), d.seat_share, .01), color = fc(f), c = d.facts.counts;
   const own = d.submitted.filter(b => b.own), co = d.submitted.length - own.length, n = k => own.filter(b => b.outcome === k).length;
-  const subRows = list => list.map(b => `<tr><td class="nb"><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a></td><td data-tip="${esc(cut(b.title, 400))}">${esc(shortTitle(b.title))}${b.with.length ? `<div class="small">${L`with ${b.with.map(x => sw(x) + esc(x)).join(' ')}`}</div>` : ''}</td><td class="nb">${esc(b.last_date || '')}</td><td>${stat(OUTCOME[b.outcome])}<div class="small">${result(b.last_result)}</div></td></tr>`).join('');
-  const subHead = `<thead><tr><th>${L`Number`}</th><th>${L`Title`}</th><th>${L`Last sitting`}</th><th>${L`State`}</th></tr></thead>`;
+  const subRows = list => list.map(b => `<tr class="click" data-go="${billHref(b.bill)}"><td class="nb"><a href="${billHref(b.bill)}">${esc(b.bill)}</a></td><td data-tip="${esc(cut(b.title, 400))}">${esc(shortTitle(b.title))}${b.with.length ? `<div class="small">${L`with ${b.with.map(x => partyTag(x)).join(' ')}`}</div>` : ''}</td><td class="nb">${esc(b.last_date || '')}</td><td>${stat(OUTCOME[b.outcome])}<div class="small">${result(b.last_result)}</div></td></tr>`).join('');
+  const subHead = `<thead><tr><th>${L`Number`}</th><th>${L`Title`}</th><th data-init>${L`Last sitting`}</th><th>${L`State`}</th></tr></thead>`;
   const status = Object.entries(STATUS).filter(([k]) => d.promises.status[k]);
   view.innerHTML = `<p><a href="#parties">${L`← All parties`}</a></p>
   <div class="head"><h1>${esc(fname(f))}</h1><p>${sw(f)}${esc(f === 'IND' ? '' : f + ' · ')}${ord(term)} Saeima${d.confidence ? ` · ${L`<button class="link" data-vote="${d.confidence_vote.nr}">vote of confidence in the government, ${esc(d.confidence_vote.time.slice(0, 10))}</button>:`} ${lineTag(d.confidence)}` : ''}</p>
@@ -906,11 +973,11 @@ async function partyView(f) {
     <svg class="fill" viewBox="0 0 600 90" height="110" preserveAspectRatio="none" role="img" aria-label="${L`Share of the debate over time`}">${d.timeline.map((x, i, a) => { const bw = 600 / a.length, h = x.share / mxS * 82; return `<rect x="${i * bw}" y="0" width="${bw}" height="85" fill="transparent" data-tip="${esc(x.period)}: ${L`${pct(x.share, 1)} of the debate, ${x.n} speeches`}"/><rect x="${i * bw + Math.min(1.5, bw * .1)}" y="${85 - h}" width="${Math.min(60, bw - Math.min(3, bw * .2))}" height="${h}" rx="1.5" fill="${color}" pointer-events="none"/>`; }).join('')}<line x1="0" x2="600" y1="${85 - d.seat_share / mxS * 82}" y2="${85 - d.seat_share / mxS * 82}" stroke="var(--ink)" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" pointer-events="none"/><line x1="0" x2="600" y1="85" y2="85" stroke="var(--axis)" vector-effect="non-scaling-stroke"/></svg>
     <div class="row small" style="justify-content:space-between"><span>${esc(d.timeline[0]?.period || '')}</span><span>${esc(d.timeline.at(-1)?.period || '')}</span></div></div>
    <div class="card span-all"><h3>${L`What it spoke about most`}</h3><p class="small">${L`Bills and agenda items by the party's debate words, and how it voted in the last vote on them.`}</p>
-    <div class="scroll"><table><thead><tr><th>${L`Bill or agenda item`}</th><th>${L`Topic`}</th><th class="num">${L`Speeches`}</th><th class="num">${L`Words`}</th><th>${L`Calls to vote`}</th><th>${L`Party's vote`}</th></tr></thead><tbody>
-    ${d.items.map(i => `<tr><td data-tip="${esc(cut(i.title || '', 400))}">${i.bill ? `<a href="#bills/${encodeURIComponent(i.bill)}">${esc(shortTitle(i.title))}</a> <span class="small nb">${esc(i.bill)}</span>` : esc(shortTitle(i.title) || '–')}</td><td>${topicLink(i.topic)}</td><td class="num">${i.n}</td><td class="num">${num(i.w)}</td><td class="small nb">${i.sup || i.opp ? L`${i.sup} for · ${i.opp} against` : '–'}</td><td class="nb">${i.vote ? `<button class="link" data-vote="${i.vote.nr}">${lineTag(i.vote)}</button>` : '–'}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="scroll"><table data-sort="partyitems"><thead><tr><th>${L`Bill or agenda item`}</th><th>${L`Topic`}</th><th class="num">${L`Speeches`}</th><th class="num" data-init>${L`Words`}</th><th data-desc data-tip="${esc(L`Sort by calls to vote for minus calls to vote against`)}">${L`Calls to vote`}</th><th>${L`Party's vote`}</th></tr></thead><tbody>
+    ${d.items.map(i => `<tr ${i.bill ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-tip="${esc(cut(i.title || '', 400))}">${i.bill ? `<a href="${billHref(i.bill)}">${esc(shortTitle(i.title))}</a> <span class="small nb">${esc(i.bill)}</span>` : esc(shortTitle(i.title) || '–')}</td><td>${topicLink(i.topic)}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td><td class="small nb" data-s="${i.sup || i.opp ? i.sup - i.opp : ''}">${i.sup || i.opp ? L`${i.sup} for · ${i.opp} against` : '–'}</td><td class="nb">${i.vote ? `<button class="link" data-vote="${i.vote.nr}">${lineTag(i.vote)}</button>` : '–'}</td></tr>`).join('')}</tbody></table></div></div>
    <div class="card span-all"><h3>${L`Bills and requests it handed in`}</h3><p class="small">${L`More than half of the signatures are the party's: ${own.length} (${n('passed')} passed, ${n('rejected')} rejected, ${n('open')} open). The government and committees hand in most other bills.`}</p>
-    ${own.length ? `<div class="scroll"><table>${subHead}<tbody id="psub">${subRows(own.slice(0, 15))}</tbody></table></div>${own.length > 15 ? `<p><button class="chip" id="pmore">${L`Show all ${own.length}`}</button></p>` : ''}` : `<p class="small">${L`None so far.`}</p>`}
-    ${co ? `<details><summary>${L`${co} more signed together with a majority from other parties`}</summary><div class="scroll"><table>${subHead}<tbody>${subRows(d.submitted.filter(b => !b.own).slice(0, 100))}</tbody></table></div>${co > 100 ? `<p class="small">${L`The newest ${100} are shown.`}</p>` : ''}</details>` : ''}</div>
+    ${own.length ? `<div class="scroll"><table data-sort="handed" data-first="15" id="psub">${subHead}<tbody>${subRows(own)}</tbody></table></div>${own.length > 15 ? `<p><button class="chip" id="pmore">${L`Show all ${own.length}`}</button></p>` : ''}` : `<p class="small">${L`None so far.`}</p>`}
+    ${co ? `<details><summary>${L`${co} more signed together with a majority from other parties`}</summary><div class="scroll"><table data-sort="signed">${subHead}<tbody>${subRows(d.submitted.filter(b => !b.own))}</tbody></table></div></details>` : ''}</div>
    ${d.agree.length ? `<div class="card"><h3>${L`Votes like…`}</h3><p class="small">${L`How often the majorities of the two parties voted the same, in ${num(d.votes)} votes.`}</p>
     <div class="hbars wide">${hbars(d.agree.map(x => ({label: `${sw(x.faction)}${partyLink(x.faction)}`, v: x.agree, color: fc(x.faction), tip: L`${num(x.n)} votes with a clear line in both parties`})), 1, v => pct(v))}</div>
     ${d.rebels.length ? `<h3 style="margin-top:14px">${L`Most often against the party's majority`}</h3><p class="small">${d.rebels.map(r => `<a href="#members/${encodeURIComponent(r.person)}">${esc(r.name)}</a> ${num(r.n)}`).join(' · ')}</p>` : ''}</div>` : ''}
@@ -920,8 +987,9 @@ async function partyView(f) {
     ${hbars(status.map(([k, [, label]]) => ({label: esc(label), v: d.promises.status[k], color: `var(--${{good: 'good', warn: 'warn', bad: 'bad'}[STATUS[k][0]] || 'axis'})`})), Math.max(...Object.values(d.promises.status)))}</div>` : ''}
   </div>`;
   wireVotes(view);
-  if ($('#pmem')) $('#pmem').onclick = () => { sessionStorage.setItem('mf', JSON.stringify({who: 'all', f, q: '', sort: 'words', dir: -1})); location.hash = 'members'; };
-  if ($('#pmore')) $('#pmore').onclick = () => { $('#psub').innerHTML = subRows(own); $('#pmore').parentElement.remove(); };
+  if ($('#pmem')) $('#pmem').onclick = () => { sessionStorage.setItem('mf', JSON.stringify({who: 'all', f, q: ''})); location.hash = 'members'; };
+  if ($('#pmore')) $('#pmore').onclick = () => { delete $('#psub').dataset.first; sortables(); $('#pmore').parentElement.remove(); };
+  sortables();
 }
 
 // ---------------------------------------------------------------- bills
@@ -951,11 +1019,10 @@ async function bills(arg) {
     const rows = d.rows;
     $('#blist').innerHTML = rows.length ? `<p class="small">${L`${num(d.total)} debated in the ${ord(term)} Saeima${d.total > rows.length ? L`, the first ${rows.length} shown – filter above or <button class="link" id="ball">show all</button>` : ''}. Results: votes for–against–abstained. Bars: debate speeches per party; striped part argued against.`}</p>
      <div class="card"><div class="scroll"><table class="stack"><thead><tr>${Object.keys(BILL_COLS).map(head).join('')}</tr></thead><tbody>
-     ${rows.map(r => `<tr class="click" data-b="${esc(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td><a class="rowlink clamp" href="#bills/${encodeURIComponent(r.bill)}">${esc(r.title)}</a><div class="small">${esc(tr(r.kind || ''))}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
+     ${rows.map(r => `<tr class="click" data-go="${billHref(r.bill)}"><td style="white-space:nowrap">${esc(r.bill)}</td><td><a class="rowlink clamp" href="#bills/${encodeURIComponent(r.bill)}">${esc(r.title)}</a><div class="small">${esc(tr(r.kind || ''))}${r.submitter ? ' · ' + esc(r.submitter.slice(0, 90)) : ''}</div></td>
        <td style="white-space:nowrap">${esc(r.last_date || '')}</td><td class="small">${result(r.last_result)}</td><td class="num"><span class="only-phone">${L`speeches:`} </span>${r.speeches}</td>
        <td>${sides(r.sides)}</td><td>${r.llm ? `<span class="badge ai" data-tip="${L`${r.llm} AI answer${r.llm > 1 ? L`s – open the bill to compare them` : ''}`}">${L`AI`}${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
       : ($('#bq').value || $('#bk').value) ? `<p>${L`No bill of the ${ord(term)} Saeima matches.`}</p>` : `<p>${L`No debated bills found. Bill numbers come from the Titania agendas: run an update (Methods → Update the data).`}</p>`;
-    $('#blist').querySelectorAll('tr[data-b]').forEach(tr => tr.onclick = () => location.hash = 'bills/' + encodeURIComponent(tr.dataset.b));
     if ($('#ball')) $('#ball').onclick = () => run(true);
     $('#bsort').value = `${by}:${+down}`;
     $('#blist').querySelectorAll('[data-sort]').forEach(b => b.onclick = async () => {
@@ -977,6 +1044,7 @@ async function billView(bill) {
   const b = d.bill, answers = d.llm || [];
   const byId = Object.fromEntries(answers.map(a => [a._id, a]));
   const who = Object.fromEntries([...answers.flatMap(a => a._moved || []), ...d.speeches].map(s => [s.id, `${s.speaker} (${s.faction || '?'})`]));
+  const people = Object.fromEntries([...answers.flatMap(a => a._moved || []), ...d.speeches].map(s => [s.id, s.person]));
   const same = d.same_title || [], twin = x => `<a href="#bills/${encodeURIComponent(x.bill)}" data-tip="${esc(x.submitter || '')}">${esc(x.bill)}</a> (${x.speeches ? L`${x.speeches} speech${x.speeches > 1 ? 'es' : ''}` : L`not debated`}${x.last_date ? ', ' + esc(x.last_date) : ''})`;
   const target = {kind: 'bill', term: b.term, bill: b.bill, key: billKey(b.term, b.bill), href: `/api/export/bill?term=${b.term}&bill=${encodeURIComponent(b.bill)}&lang=${LANG}`};
   const sk = 'bill:' + target.key;
@@ -990,7 +1058,7 @@ async function billView(bill) {
   <div class="grid">
    <div class="card"><h3>${L`Official context`}</h3><div id="bctx"><p class="muted">${L`Fetching the Titania page and the explanatory memo…`}</p></div></div>
    <div class="card"><h3>${L`Who argued what`}</h3><p class="small">${L`Debate speeches per party; blue = called to vote for, red = against (automatic rules or hand labels).`}</p>
-    ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${sw(f)}${esc(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || `<p class="small">${L`No debate speeches.`}</p>`}</div>
+    ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${partyTag(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || `<p class="small">${L`No debate speeches.`}</p>`}</div>
   </div>
   <div class="card ai" style="margin-top:16px" id="aicard"></div>
   <div class="card" style="margin-top:16px"><h3>${L`Votes`}${d.votes.length > 1 ? ` <span class="small">${num(d.votes.length)}</span>` : ''}</h3>${d.votes.length ? voteTable(d.votes, d.bill.title)
@@ -998,14 +1066,16 @@ async function billView(bill) {
   <h2>${L`Speeches (${d.speeches.length})`}</h2><div id="splist"></div>`;
   const draw = () => {
     const sel = aiSel(sk, answers), A = byId[sel.a], B = sel.mode === 'compare' ? byId[sel.b] : null;
-    $('#aicard').innerHTML = `<h3>${L`AI context`}</h3>${answers.length ? aiPicker(answers, sel) + (B ? movedNote(A) + movedNote(B) + compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length))
+    $('#aicard').innerHTML = `<h3>${L`AI context`}</h3>${answers.length ? aiPicker(answers, sel) + (B ? movedNote(A) + movedNote(B) + compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length, people))
       : `<p class="small">${L`None yet. <b>Ask Claude</b> above, or export this bill to any chat LLM with web search and import its answer. The request asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Answers from several AIs are kept side by side, so you can compare them.`}</p>`}`;
     wireAiPicker($('#aicard'), sk, answers, draw);
+    sortables($('#aicard'));
     $('#splist').innerHTML = d.speeches.map(s => speechCard(s, A, B, who)).join('');
     wireFullText($('#splist'));
   };
   draw();
   wireVotes(view);
+  sortables();
   wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); return billView(bill); });
   const c = await api('bill_context', {term: b.term, bill: b.bill}).catch(e => e instanceof Stale ? null : {error: e.message});
   if (!c || !$('#bctx')) return;
@@ -1029,13 +1099,13 @@ function voteTable(votes, title) {
   };
   const parties = [...new Set(votes.flatMap(v => v.by_faction.map(f => f.faction)))].filter(Boolean).sort((a, b) => (RANK[a] || 99) - (RANK[b] || 99));
   const cell = f => {
-    if (!f) return '<td></td>';
+    if (!f) return '<td data-s=""></td>';
     const opts = [[L`For`, f.par, 'support'], [L`Against`, f.pret, 'oppose'], [L`Abst.`, f.atturas, 'mixed']].sort((a, b) => b[1] - a[1]);
     const [label, n, cls] = opts[0];
-    return `<td class="num" data-tip="${esc(L`${f.faction}: ${f.par} for, ${f.pret} against, ${f.atturas} abstained, ${f.other} did not vote`)}">${n ? `<span class="tag ${cls}">${label}</span>` : '–'}${opts[1][1] ? '<sup>*</sup>' : ''}</td>`;
+    return `<td class="num" data-s="${n ? f.par - f.pret - f.atturas : ''}" data-tip="${esc(L`${f.faction}: ${f.par} for, ${f.pret} against, ${f.atturas} abstained, ${f.other} did not vote`)}">${n ? `<span class="tag ${cls}">${label}</span>` : '–'}${opts[1][1] ? '<sup>*</sup>' : ''}</td>`;
   };
-  return `<p class="small">${L`How each party's majority voted; * = the party split. Hover for numbers; click a vote to see who voted how.`}</p><div class="scroll${votes.length > 12 ? ' tall' : ''}"><table><thead><tr><th>${L`Vote`}</th><th class="num">${L`For–against–abst.`}</th>${parties.map(p => `<th class="num">${sw(p)}${esc(p)}</th>`).join('')}</tr></thead><tbody>
-    ${votes.map(v => `<tr class="click" data-vote="${v.nr}"><td style="min-width:260px"><span class="small">${esc(v.time.slice(0, 16).replace('T', ' '))}</span><br><button class="link">${esc(name(v.motive))}</button></td><td class="num">${v.par}–${v.pret}–${v.atturas}</td>
+  return `<p class="small">${L`How each party's majority voted; * = the party split. Hover for numbers; click a vote to see who voted how.`}</p><div class="scroll${votes.length > 12 ? ' tall' : ''}"><table data-sort="billvotes"><thead><tr><th data-desc>${L`Vote`}</th><th class="num" data-tip="${esc(L`Sort by how clearly it passed: votes for minus against and abstained`)}">${L`For–against–abst.`}</th>${parties.map(p => `<th class="num">${partyTag(p)}</th>`).join('')}</tr></thead><tbody>
+    ${votes.map(v => `<tr class="click" data-vote="${v.nr}"><td style="min-width:min(260px,44vw)" data-s="${esc(v.time)}"><span class="small">${esc(v.time.slice(0, 16).replace('T', ' '))}</span><br><button class="link">${esc(name(v.motive))}</button></td><td class="num" data-s="${v.par - v.pret - v.atturas}">${v.par}–${v.pret}–${v.atturas}</td>
       ${parties.map(p => cell(v.by_faction.find(f => f.faction === p))).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 // AI context: every point says whether it only restates the Saeima's records or brings something from the web
@@ -1048,7 +1118,7 @@ function movedNote(a) {
   const m = a._moved || [], to = [...new Set(m.map(s => s.bill).filter(Boolean))];
   return m.length ? `<p class="moved">${L`<b>This answer is out of date.</b> ${m.length} of the ${a.speeches.length} speeches it read are about ${to.length ? to.map(x => `<a href="#bills/${encodeURIComponent(x)}">${esc(x)}</a>`).join(', ') + L`, not this bill` : L`something else`}; the app had filed them here by mistake. Ask again for an answer about the right speeches.`}</p>` : '';
 }
-function llmBill(a, who, nSpeeches) {
+function llmBill(a, who, nSpeeches, people = {}) {
   const point = x => `<li>${esc(x.text)} ${origin(x.sources)}${cite(x.sources, a, who)}</li>`;
   const points = [a.summary, ...(a.what_changes || []), ...(a.who_is_affected || []), ...(a.background || []), ...(a.timeline || []), a.outcome].filter(Boolean);
   const web = points.filter(x => isWeb(x.sources)).length;
@@ -1074,8 +1144,8 @@ function llmBill(a, who, nSpeeches) {
      ${a.outcome ? `<h4>${L`Outcome so far`}</h4><p>${esc(a.outcome.text)} ${origin(a.outcome.sources)}${cite(a.outcome.sources, a, who)}</p>` : ''}</div>
    </div>
    ${a.arguments?.length ? `<h4>${L`Arguments in the debate`}</h4><div class="args">${[['for', L`For`], ['against', L`Against`], ['other', L`Other`]].map(([side, label]) => args(side).length ? `<div class="side ${side}"><b>${label}</b><ul>${args(side).map(x => `<li>${esc(x.text)}<div class="small">${x.parties.map(p => sw(p) + esc(p)).join(' ')}${x.speeches.length ? ` · ${L`${x.speeches.length} speech${x.speeches.length > 1 ? 'es' : ''}`}` : ''}</div></li>`).join('')}</ul></div>` : '').join('')}</div>` : ''}
-   ${claims.length ? `<h4>${L`Fact-checks of claims made in the debate`}</h4><div class="scroll"><table class="facts"><thead><tr><th>${L`Verdict`}</th><th>${L`Claim`}</th><th>${L`Said by`}</th><th>${L`Why`}</th></tr></thead><tbody>
-     ${claims.map(c => `<tr><td>${stat(VERDICT[c.verdict] || VERDICT.unverifiable)}</td><td>${esc(c.claim)}</td><td class="small">${esc(who[c.speech] || '')}</td><td class="small">${esc(c.explanation)} ${cite(c.sources, a, who)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+   ${claims.length ? `<h4>${L`Fact-checks of claims made in the debate`}</h4><div class="scroll"><table class="facts" data-sort="billclaims"><thead><tr><th>${L`Verdict`}</th><th>${L`Claim`}</th><th>${L`Said by`}</th><th data-nosort>${L`Why`}</th></tr></thead><tbody>
+     ${claims.map(c => `<tr><td data-s="${FACTS.indexOf(c.verdict)}">${stat(VERDICT[c.verdict] || VERDICT.unverifiable)}</td><td>${esc(c.claim)}</td><td class="small">${personLink(people[c.speech], who[c.speech] || '')}</td><td class="small">${esc(c.explanation)} ${cite(c.sources, a, who)}</td></tr>`).join('')}</tbody></table></div>` : ''}
    ${a.sources?.length ? `<details><summary>${L`${a.sources.length} web sources${redirects ? L` – ${redirects} link through a search tool's redirect and may stop working` : ''}`}</summary><ol class="small srcs">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ` <span class="badge src" data-tip="${L`The link goes through a search tool's redirect, not to the page itself; it may stop working`}">${L`redirect`}</span>` : ''}</li>`).join('')}</ol></details>` : ''}
    ${a._warnings?.length ? `<details><summary>${L`${a._warnings.length} import warnings`}</summary><ul class="small">${a._warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
 }
@@ -1087,7 +1157,7 @@ function speechCard(s, A, B, who) {
   const tag = (v, label, tip) => v ? `<span class="tag ${STANCE_CLS[v.stance] || 'mixed'}${differ ? ' differ' : ''}" data-tip="${esc(tip)}">${label} ${esc(tr(v.stance))}</span>` : '';
   const claims = (v, a, mark) => (v?.claims || []).map(c => `<li>${mark}${stat(VERDICT[c.verdict] || VERDICT.unverifiable)} ${esc(c.claim)} <span class="small">${esc(c.explanation)}</span> ${cite(c.sources, a, who)}</li>`).join('');
   const cl = B ? claims(x, A, AB('a') + ' ') + claims(y, B, AB('b') + ' ') : claims(x, A, '');
-  return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span><span>${esc(tr(s.role || ''))}</span>
+  return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${partyTag(s.faction)}</span><span>${esc(tr(s.role || ''))}</span>
      ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="${L`How this deputy voted on the motion argued about`}">${L`voted ${esc(voteWord(s.vote_cast))}`}</span>` : ''}
      ${B ? tag(x, AB('a'), L`Stance according to ${A.model}${differ ? L` – the two AIs disagree` : ''}`) + tag(y, AB('b'), L`Stance according to ${B.model}${differ ? L` – the two AIs disagree` : ''}`)
          : tag(x, L`AI:`, L`Stance according to ${A?.model || L`the AI answer`}`)}</div>
@@ -1128,8 +1198,8 @@ function compareBill(A, B, who, speeches) {
    <h4>${L`Stances of the speakers`}</h4>
    <p>${both.length ? L`Both judged ${both.length} speeches and give the same stance for <b>${both.length - differ.length}</b> (${Math.round((both.length - differ.length) / both.length * 100)}%).` : L`No speech was judged by both.`}
     ${onlyA || onlyB ? `<span class="small">${L`Judged by one only: ${onlyA} by ${AB('a')}, ${onlyB} by ${AB('b')}.`}</span>` : ''}</p>
-   ${differ.length ? `<div class="scroll"><table class="cmpt"><thead><tr><th>${L`Where they disagree`}</th><th>${AB('a')}</th><th>${AB('b')}</th><th>${L`Rules`}</th><th>${L`Voted`}</th></tr></thead><tbody>
-     ${differ.map(s => `<tr><td>${esc(who[s.id])}<div class="small">${esc(s.date)}</div></td><td>${tag(sa[s.id])}</td><td>${tag(sb[s.id])}</td><td>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : '–'}</td><td>${esc(voteWord(s.vote_cast) || '–')}</td></tr>`).join('')}</tbody></table></div>
+   ${differ.length ? `<div class="scroll"><table class="cmpt" data-sort="disagree"><thead><tr><th>${L`Where they disagree`}</th><th>${AB('a')}</th><th>${AB('b')}</th><th>${L`Rules`}</th><th>${L`Voted`}</th></tr></thead><tbody>
+     ${differ.map(s => `<tr><td>${personLink(s.person, who[s.id])}<div class="small">${esc(s.date)}</div></td><td>${tag(sa[s.id])}</td><td>${tag(sb[s.id])}</td><td>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : '–'}</td><td>${esc(voteWord(s.vote_cast) || '–')}</td></tr>`).join('')}</tbody></table></div>
      <p class="small">${L`"Rules" is the app's own reading of the speaker's call to vote; "voted" is the recorded vote, where there is one.`}</p>` : ''}
    <h4>${L`In short`}</h4>${two(a => para(a.summary))}
    <h4>${L`Outcome so far`}</h4>${two(a => para(a.outcome))}
@@ -1159,21 +1229,26 @@ function wireFullText(root) {
 // ---------------------------------------------------------------- votes
 // who voted how in one vote, in a dialog; those who broke their party's line stand out
 function wireVotes(root) {
-  root.querySelectorAll('[data-vote]').forEach(tr => tr.onclick = async () => {
+  root.querySelectorAll('[data-vote]').forEach(tr => tr.onclick = async e => {
+    if (tr.matches('tr') && (e.target.closest('a') || String(getSelection()))) return;
     const d = dialog(`<p class="muted">${L`Loading…`}</p>`);
     d.classList.add('wide');
     let v;
     try { v = await api('vote/' + tr.dataset.vote); }
-    catch (e) { d.close(); if (e instanceof Stale) throw e; return; }
+    catch (e) {
+      if (e instanceof Stale) { d.close(); throw e; }
+      d.innerHTML = `<p>${L`Could not load this vote: ${esc(trMsg(e.message))}`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`;
+      return;
+    }
     const parties = [...new Set(v.casts.map(c => c.faction))].sort((a, b) => (RANK[a] || 99) - (RANK[b] || 99));
     const cast = ['Par', 'Pret', 'Atturas'], off = c => c.majority && cast.includes(c.vote) && c.vote !== c.majority;
-    const names = cs => cs.map(c => `<a href="#members/${encodeURIComponent(c.person)}" class="${off(c) ? 'rebel' : ''}">${esc(c.name)}</a>`).join(', ');
+    const names = cs => cs.map(c => c.listed ? `<a href="#members/${encodeURIComponent(c.person)}" class="${off(c) ? 'rebel' : ''}">${esc(c.name)}</a>` : `<span class="${off(c) ? 'rebel' : ''}">${esc(c.name)}</span>`).join(', ');
     d.innerHTML = `<h3>${esc(v.motive)}</h3>
-     <p class="small">${esc(v.time.slice(0, 16).replace('T', ' '))} · ${L`for ${v.par}, against ${v.pret}, abstained ${v.atturas}`}${v.doc_nr ? ` · <a href="#bills/${encodeURIComponent(v.doc_nr)}">${esc(v.doc_nr)}</a>` : ''}. ${L`Underlined: voted against their party's majority.`}</p>
+     <p class="small">${esc(v.time.slice(0, 16).replace('T', ' '))} · ${L`for ${v.par}, against ${v.pret}, abstained ${v.atturas}`}${v.bill ? ` · <a href="${billHref(v.bill)}">${esc(v.bill)}</a>` : v.doc_nr ? ` · ${esc(v.doc_nr)}` : ''}. ${L`Underlined: voted against their party's majority.`}</p>
      <div class="scroll"><table class="who"><thead><tr><th></th><th>${L`For`}</th><th>${L`Against`}</th><th>${L`Abstained`}</th><th>${L`Did not vote`}</th></tr></thead><tbody>
-     ${parties.map(p => { const mine = v.casts.filter(c => c.faction === p); return `<tr><td class="nb">${sw(p)}${esc(p || FNAME.IND)}</td>${[...cast, null].map(k => `<td class="small">${names(mine.filter(c => k ? c.vote === k : !cast.includes(c.vote)))}</td>`).join('')}</tr>`; }).join('')}
+     ${parties.map(p => { const mine = v.casts.filter(c => c.faction === p); return `<tr><td class="nb">${p ? partyTag(p) : sw(p) + esc(FNAME.IND)}</td>${[...cast, null].map(k => `<td class="small">${names(mine.filter(c => k ? c.vote === k : !cast.includes(c.vote)))}</td>`).join('')}</tr>`; }).join('')}
      </tbody></table></div><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`;
-    d.addEventListener('click', e => { if (e.target.closest('a')) d.close(); });
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('a')) d.close(); });  // a link, or outside the dialog
   });
 }
 async function votes() {
@@ -1191,19 +1266,20 @@ async function votes() {
     <div class="chips" role="group" aria-label="${L`Year`}"><button class="chip" data-y="" aria-pressed="${!year}">${L`Whole term`}</button>${d.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === year}">${y}</button>`).join('')}</div></div>
   <div class="grid">
    <div class="card${wide}"><h3>${L`Which parties vote together`}</h3><p class="small">${L`Share of votes in which the majorities of two parties made the same choice. Darker = more often together. Pick a year above to see how it shifted.`}</p>
-    <div class="scroll"><table class="heat"><thead><tr><th></th>${facs.map(f => `<th>${sw(f)}${esc(f)}</th>`).join('')}</tr></thead><tbody>
-    ${facs.map(a => `<tr><td class="nb">${sw(a)}${esc(a)}</td>${facs.map(b => { const p = pair[a + '|' + b]; if (a === b || !p) return '<td class="c"></td>';
+    <div class="scroll"><table class="heat"><thead><tr><th></th>${facs.map(f => `<th>${partyTag(f)}</th>`).join('')}</tr></thead><tbody>
+    ${facs.map(a => `<tr><td class="nb">${partyTag(a)}</td>${facs.map(b => { const p = pair[a + '|' + b]; if (a === b || !p) return '<td class="c"></td>';
       const v = Math.max(0, (p.agree - .3) / .7); return `<td class="c" style="background:${seq(v)};color:${v > .55 ? '#fff' : 'inherit'}" data-tip="${L`${esc(a)} and ${esc(b)}: the same choice in ${pct(p.agree)} of ${num(p.n)} votes`}">${pct(p.agree)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>
    <div class="card"><h3>${L`How united each party is`}</h3><p class="small">${L`Share of its deputies' votes that followed the party's majority.`}</p>
-    ${hbars([...d.parties].sort((a, b) => b.cohesion - a.cohesion).map(p => ({label: sw(p.faction) + esc(p.faction), v: p.cohesion, color: fc(p.faction), tip: L`${esc(p.faction)}: ${num(p.votes)} votes`})), 1, v => pct(v, 1))}</div>
+    ${hbars([...d.parties].sort((a, b) => b.cohesion - a.cohesion).map(p => ({label: partyTag(p.faction), v: p.cohesion, color: fc(p.faction), tip: L`${esc(p.faction)}: ${num(p.votes)} votes`})), 1, v => pct(v, 1))}</div>
    <div class="card"><h3>${L`Who breaks the line most`}</h3><p class="small">${L`Share of a deputy's votes that differed from their party's majority. Free votes and matters of conscience count too, so this is not a mark for or against anyone.`}</p>
-    <div class="hbars wide">${hbars(d.rebels.map(r => ({label: `<a href="#members/${encodeURIComponent(r.person)}">${esc(r.name)}</a> <span class="small">${esc(r.faction)}</span>`, v: r.n / r.of, color: fc(r.faction), tip: L`${num(r.n)} of ${num(r.of)} votes`})), d.rebels.length ? d.rebels[0].n / d.rebels[0].of : 1, v => pct(v, 1)) || `<p class="small">${L`None.`}</p>`}</div></div>
+    <div class="hbars wide">${hbars(d.rebels.map(r => ({label: `<a href="#members/${encodeURIComponent(r.person)}">${esc(r.name)}</a> <span class="small">${partyTag(r.faction)}</span>`, v: r.n / r.of, color: fc(r.faction), tip: L`${num(r.n)} of ${num(r.of)} votes`})), d.rebels.length ? d.rebels[0].n / d.rebels[0].of : 1, v => pct(v, 1)) || `<p class="small">${L`None.`}</p>`}</div></div>
    <div class="card${wide}"><h3>${L`Votes that split the parties most`}</h3><p class="small">${L`Click a vote to see who voted how.`}</p>
-    <div class="scroll"><table><thead><tr><th>${L`Vote`}</th><th class="num">${L`For–against–abst.`}</th><th class="num">${L`Against the line`}</th></tr></thead><tbody>
-    ${d.split.map(v => `<tr class="click" data-vote="${v.nr}"><td><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 130 ? v.motive.slice(0, 130) + '…' : v.motive)}</button></td><td class="num nb">${v.par}–${v.pret}–${v.atturas}</td><td class="num" data-tip="${esc(v.parties)}">${v.n}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="scroll"><table data-sort="split"><thead><tr><th data-desc>${L`Vote`}</th><th class="num" data-tip="${esc(L`Sort by how clearly it passed: votes for minus against and abstained`)}">${L`For–against–abst.`}</th><th class="num" data-init>${L`Against the line`}</th></tr></thead><tbody>
+    ${d.split.map(v => `<tr class="click" data-vote="${v.nr}"><td data-s="${esc(v.time)}"><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 130 ? v.motive.slice(0, 130) + '…' : v.motive)}</button></td><td class="num nb" data-s="${v.par - v.pret - v.atturas}">${v.par}–${v.pret}–${v.atturas}</td><td class="num" data-tip="${esc(v.parties)}">${v.n}</td></tr>`).join('')}</tbody></table></div></div>
   </div>`;
   view.querySelectorAll('[data-y]').forEach(b => b.onclick = () => { sessionStorage.setItem('vy:' + term, b.dataset.y); votes(); });
   wireVotes(view);
+  sortables();
 }
 
 // ---------------------------------------------------------------- ask the archive
@@ -1330,7 +1406,7 @@ async function promises(arg) {
     const va = p => A ? p.verdicts[A.id] : null, vb = p => B ? p.verdicts[B.id] : null;
     const differ = p => va(p) && vb(p) && va(p).status !== vb(p).status;
     const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match)
-      && (!st.status || (st.status === 'differ' ? differ(p) : st.status === 'same' ? va(p) && vb(p) && !differ(p) : va(p)?.status === st.status)));
+      && (!st.status || (st.status === 'differ' ? differ(p) : st.status === 'same' ? va(p) && vb(p) && !differ(p) : st.status.startsWith('pair:') ? st.status === `pair:${va(p)?.status}|${vb(p)?.status}` : va(p)?.status === st.status)));
     const c = k => d.promises.filter(p => p.match === k).length;
     $('#pk').innerHTML = `<div class="kpi"><b>${d.promises.length}</b><span>${L`promises found in the programme`}</span></div>
       <div class="kpi"><b>${c('strong')}</b><span>${L`with a close passage in the party's speeches`}</span></div><div class="kpi"><b>${c('some')}</b><span>${L`with related passages`}</span></div><div class="kpi"><b>${c('none')}</b><span>${L`not raised in its speeches`}</span></div>`;
@@ -1352,10 +1428,11 @@ async function promises(arg) {
       A = byId[sel.a]; B = sel.mode === 'compare' ? byId[sel.b] : null;
       $('#aicard').innerHTML = `<h3>${L`AI verdicts`}</h3>${aiPicker(answers, sel)}${B ? comparePromises(A, B, d.promises) : aiPromises(A, d.promises)}`;
       wireAiPicker($('#aicard'), sk, answers, draw);
-      if (!B && ['differ', 'same'].includes(st.status)) st.status = '';
+      if (!B && /^(differ|same|pair:)/.test(st.status)) st.status = '';
       $('#pstatw').innerHTML = `<select id="pstat" aria-label="${L`AI verdict`}"><option value="">${L`Any AI verdict`}</option>${B ? `<option value="differ">${L`Where the AIs disagree`}</option><option value="same">${L`Where they agree`}</option>` : ''}
-        ${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}">${B ? 'A: ' : ''}${esc(l)}</option>`).join('')}</select>`;
+        ${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}">${B ? 'A: ' : ''}${esc(l)}</option>`).join('')}${st.status.startsWith('pair:') ? (([a, b]) => `<option value="${st.status}">A: ${esc(STATUS[a][1])} · B: ${esc(STATUS[b][1])}</option>`)(st.status.slice(5).split('|')) : ''}</select>`;
       $('#pstat').value = st.status;
+      $('#aicard').querySelectorAll('[data-pair]').forEach(b => b.onclick = () => { st.status = 'pair:' + b.dataset.pair; shown = 25; draw(); $('#pk').scrollIntoView({block: 'start'}); });
       $('#pstat').onchange = e => { st.status = e.target.value; shown = 25; render(); };
     }
     render();
@@ -1392,11 +1469,11 @@ function comparePromises(A, B, promises) {
     <div><b>${near}</b><span>${L`close (e.g. partly kept vs in progress)`}</span></div><div><b>${both.length - same - near}</b><span>${L`clearly different`}</span></div></div>
    <div class="cmp"><div>${AB('a')} <b>${esc(aiName(A))}</b>${vbar(promises.map(p => p.verdicts[A.id]).filter(Boolean))}</div><div>${AB('b')} <b>${esc(aiName(B))}</b>${vbar(promises.map(p => p.verdicts[B.id]).filter(Boolean))}</div></div>
    ${both.length ? `<h4>${L`Verdict of ${AB('a')} (rows) against ${AB('b')} (columns)`}</h4><div class="scroll"><table class="cmpt matrix"><thead><tr><th></th>${colsK.map(k => `<th>${stat(STATUS[k])}</th>`).join('')}</tr></thead><tbody>
-     ${rowsK.map(r => `<tr><th>${stat(STATUS[r])}</th>${colsK.map(c => { const n = both.filter(p => sa(p) === r && sb(p) === c).length; return `<td class="num${r === c ? ' same' : n ? ' off' : ''}">${n || ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
-     <p class="small">${L`The diagonal is where both gave the same verdict.`}</p>` : ''}
+     ${rowsK.map(r => `<tr><th>${stat(STATUS[r])}</th>${colsK.map(c => { const n = both.filter(p => sa(p) === r && sb(p) === c).length; return `<td class="num${r === c ? ' same' : n ? ' off' : ''}">${n ? `<button class="link" data-pair="${r}|${c}">${n}</button>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+     <p class="small">${L`The diagonal is where both gave the same verdict.`} ${L`Click a number to see those promises.`}</p>` : ''}
    ${siteDiff(A, B)}`;
 }
-const evid = h => `<div class="evid"><div class="meta"><span>${esc(h.date)}</span><b>${esc(h.speaker)}</b><span>${sw(h.faction)}${esc(h.faction || '')}</span><span data-tip="${L`Similarity of meaning, 0–1 (local model)`}">${dec(h.score.toFixed(2))}</span>${h.bill ? `<a href="#bills/${encodeURIComponent(h.bill)}">${esc(h.bill)}</a>` : `<span>${esc((h.agenda || '').slice(0, 70))}</span>`}</div><p>“${esc(h.passage)}”</p></div>`;
+const evid = h => `<div class="evid"><div class="meta"><span>${esc(h.date)}</span><b>${personLink(h.person, h.speaker)}</b><span>${sw(h.faction)}${esc(h.faction || '')}</span><span data-tip="${L`Similarity of meaning, 0–1 (local model)`}">${dec(h.score.toFixed(2))}</span>${h.bill ? `<a href="#bills/${encodeURIComponent(h.bill)}">${esc(h.bill)}</a>` : `<span>${esc((h.agenda || '').slice(0, 70))}</span>`}</div><p>“${esc(h.passage)}”</p></div>`;
 
 // ---------------------------------------------------------------- sessions
 async function sessions() {
@@ -1407,11 +1484,12 @@ async function sessions() {
   <div class="kpis">${[...new Set(ok.map(r => r.term))].sort((a, b) => b - a).map(t => `<div class="kpi"><b>${by(t).length}</b><span>${L`${ord(t)} Saeima sittings · ${num(by(t).reduce((a, r) => a + r.speeches, 0))} deputy speeches · ${num(by(t).reduce((a, r) => a + (r.votes || 0), 0))} vote records`}</span></div>`).join('')}
    <div class="kpi"><b>${bad.length}</b><span>${L`failed to download or parse`}</span></div></div>
   <h2>${L`${ord(term)} Saeima: ${by(term).length} sittings`}</h2>
-  <div class="card"><div class="scroll"><table><thead><tr><th>${L`Date`}</th><th>${L`Kind`}</th><th>${L`Transcript`}</th><th class="num">${L`Turns`}</th><th class="num">${L`Chair`}</th><th class="num">${L`Deputy speeches`}</th><th class="num">${L`Words`}</th><th class="num">${L`Speakers`}</th><th class="num" data-tip="${L`Vote results read out in the text / per-deputy records from Titania / speeches linked to the vote they argued about`}">${L`Votes text/records/linked`}</th><th>${L`Labels`}</th><th>${L`Audio`}</th></tr></thead><tbody>
+  <div class="card"><div class="scroll"><table data-sort="sittings"><thead><tr><th data-init>${L`Date`}</th><th>${L`Kind`}</th><th>${L`Transcript`}</th><th class="num">${L`Turns`}</th><th class="num">${L`Chair`}</th><th class="num">${L`Deputy speeches`}</th><th class="num">${L`Words`}</th><th class="num">${L`Speakers`}</th><th class="num" data-tip="${L`Vote results read out in the text / per-deputy records from Titania / speeches linked to the vote they argued about`}">${L`Votes text/records/linked`}</th><th>${L`Labels`}</th><th>${L`Audio`}</th></tr></thead><tbody>
   ${by(term).map(r => `<tr><td style="white-space:nowrap">${esc(r.date)}</td><td>${esc(tr(r.kind))}</td><td><a href="${esc(r.transcript)}">${esc(tr(r.source))}</a>${JSON.parse(r.alternatives || '[]').length ? ` <span class="small" data-tip="${L`An alternative transcript exists for this day`}">${L`+alt`}</span>` : ''}</td>
-    <td class="num">${r.turns}</td><td class="num">${r.chair_turns}</td><td class="num">${r.speeches}</td><td class="num">${num(r.words)}</td><td class="num">${r.speakers}</td><td class="num">${r.text_votes}/${r.votes || 0}/${r.linked || 0}</td><td>${esc(tr(r.labels))}</td><td>${r.audio ? '✓' : ''}</td></tr>`).join('')}
+    <td class="num">${r.turns}</td><td class="num">${r.chair_turns}</td><td class="num">${r.speeches}</td><td class="num" data-s="${r.words}">${num(r.words)}</td><td class="num">${r.speakers}</td><td class="num" data-s="${r.votes || 0}">${r.text_votes}/${r.votes || 0}/${r.linked || 0}</td><td>${esc(tr(r.labels))}</td><td>${r.audio ? '✓' : ''}</td></tr>`).join('')}
   </tbody></table></div></div>
-  ${bad.length ? `<div class="card" style="margin-top:16px"><h3>${L`Problems`}</h3><table><tbody>${bad.map(r => `<tr><td>${esc(r.date || '')}</td><td><a href="${esc(r.transcript)}">${esc(r.title || r.id)}</a></td><td class="small">${esc(trMsg(r.error))}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  ${bad.length ? `<div class="card" style="margin-top:16px"><h3>${L`Problems`}</h3><div class="scroll"><table><tbody>${bad.map(r => `<tr><td>${esc(r.date || '')}</td><td><a href="${esc(r.transcript)}">${esc(r.title || r.id)}</a></td><td class="small">${esc(trMsg(r.error))}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+  sortables();
 }
 
 // ---------------------------------------------------------------- methods
@@ -1452,14 +1530,16 @@ async function llmImports() {
   el.innerHTML = `<h3>${L`AI answers`}</h3>
    <p class="small">${L`Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.`}</p>
    <div class="row"><span class="small">${L`<b>Ask Claude:</b> ${cl?.configured ? L`ready – ${esc(trMsg(cl.via))}, using ${esc(cl.model)}.` : cl?.engine === 'code' ? L`Claude Code on this computer is not ready: see the Claude settings.` : L`no API key: add one in the Claude settings.`}`}</span><button class="chip" id="mcfg">${L`⚙ Claude settings`}</button></div>
-   ${rows?.length ? `<div class="scroll"><table><thead><tr><th>${L`Added`}</th><th>${L`What`}</th><th>${L`Model`}</th><th>${L`How`}</th><th class="num">${L`Cost`}</th><th class="num">${L`Warnings`}</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(when(r.imported))}</td>
+   ${rows?.length ? `<div class="scroll"><table data-sort="answers"><thead><tr><th data-init>${L`Added`}</th><th>${L`What`}</th><th>${L`Model`}</th><th>${L`How`}</th><th class="num">${L`Cost`}</th><th class="num">${L`Warnings`}</th><th data-nosort></th></tr></thead><tbody>${rows.map(r => `<tr><td data-s="${esc(r.imported || '')}">${esc(when(r.imported))}</td>
      <td>${r.kind === 'archive' ? `<a href="#ask/${encodeURIComponent(r.key)}">${esc(r.question)}</a>` : r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="#promises/${encodeURIComponent(r.party)}">${L`promises ${esc(r.party)}, ${ord(r.term)}`}</a>`}</td><td>${esc(r.model)}${effortOf(r) ? `<div class="small">${esc(effortOf(r))}</div>` : ''}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
-     <td class="num">${r.cost != null ? '$' + dec(r.cost.toFixed(2)) : '–'}</td><td class="num">${r.warnings}</td>
+     <td class="num" data-s="${r.cost ?? ''}">${r.cost != null ? '$' + dec(r.cost.toFixed(2)) : '–'}</td><td class="num">${r.warnings}</td>
      <td><button class="chip" data-del="${esc(r.path)}">${L`Delete`}</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="small">${L`No AI answers yet.`}</p>`}`;
+  sortables(el);
   $('#mcfg').onclick = () => claudeSettings(() => llmImports().catch(() => {}));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm(L`Delete this AI answer? This cannot be undone.`)) return;
     await fetch('/api/enrichments?path=' + encodeURIComponent(b.dataset.del), {method: 'DELETE', headers: {'X-SaeimaRead': '1'}});
+    depCache = {};
     llmImports().catch(() => {});
   });
 }

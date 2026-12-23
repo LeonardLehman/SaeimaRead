@@ -124,8 +124,6 @@ const LV = {
   "Aktīvākie runātāji",
  "True":
   "Patiesi",
- "Verdicts of the AI fact-checks on claims made by its members":
-  "MI slēdzieni par tās deputātu apgalvojumiem",
  "Verdicts of {0} on the {1} promises of its programme.":
   "{0} slēdzieni par programmas solījumiem ({1}).",
  "Voted together":
@@ -198,6 +196,20 @@ const LV = {
   "Kārtot pēc tā, cik partiju runāja",
  "Sort by the number of AI answers":
   "Kārtot pēc MI atbilžu skaita",
+ "Sort by how clearly it passed: votes for minus against and abstained":
+  "Kārtot pēc tā, cik pārliecinoši pieņemts: balsis par mīnus pret un atturas",
+ "Sort by {0}":
+  "Kārtot pēc: {0}",
+ "Sort by calls to vote for minus calls to vote against":
+  "Kārtot pēc aicinājumiem balsot par mīnus aicinājumiem balsot pret",
+ "Click a number to read those speeches.":
+  "Noklikšķini uz skaitļa, lai lasītu šīs runas.",
+ "Click a number to see those promises.":
+  "Noklikšķini uz skaitļa, lai redzētu šos solījumus.",
+ "Could not load this vote: {0}":
+  "Neizdevās ielādēt šo balsojumu: {0}",
+ "Verdicts of the AI fact-checks on claims made by its members. Sorts by the share that is true, from {0} claims.":
+  "MI slēdzieni par tās deputātu apgalvojumiem. Kārto pēc patieso daļas, ja ir vismaz {0} {0|apgalvojums|apgalvojumi}.",
  "Sort by this column; click again to reverse":
   "Kārtot pēc šīs kolonnas; vēlreiz – pretējā secībā",
  "The fastest and cheapest, meant for simple tasks.":

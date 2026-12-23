@@ -2,6 +2,7 @@
 
 Run:  python -m unittest discover -s tests
 """
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -842,6 +843,27 @@ class Server(unittest.TestCase):
         from app import server
         opts = [m.kwargs for m in server.app.user_middleware if m.cls.__name__ == "TrustedHostMiddleware"]
         self.assertTrue(opts and "*" not in opts[0]["allowed_hosts"] and "localhost" in opts[0]["allowed_hosts"])
+
+    def test_odd_addresses_are_refused(self):
+        from fastapi import HTTPException
+
+        from app import server
+        from saeimaread import llm
+        self.assertEqual([server._one_term(t) for t in ("14", " 15 ", "", None, "all", "²", "9" * 30)], [14, 15, None, None, None, None, None])
+        # a question's key and a bill's number become names of files and folders
+        for key in ("../bill/15-19_Lp15", "..", "a/b", "", "a" * 3000):
+            self.assertEqual(llm.answers("archive", key), [], key[:20])
+        for bill in ("../../x/Lp15", "1/Lp15/..", "Lp15", ""):
+            with self.assertRaises(HTTPException):
+                server.api_bill_context(15, bill)
+
+    def test_every_data_table_can_be_sorted(self):
+        # tables that are a grid or a list of different figures, where an order of rows means nothing
+        fixed = {'<table class="cmpt">', '<table class="cmpt matrix">', '<table class="who">'}
+        js = (Path(__file__).parent.parent / "app" / "static" / "app.js").read_text(encoding="utf-8")
+        tables = [m for m in re.findall(r"<table[^>]*>(?=<thead>|\$\{subHead\})", js) if "data-sort" not in m and m not in fixed]
+        # the bills are sorted by the server; the other is the party × party grid of the Votes tab
+        self.assertEqual(sorted(tables), ['<table class="heat">', '<table class="stack">'])
 
     def test_interrupted_update_is_reported(self):
         import tempfile
