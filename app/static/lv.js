@@ -428,8 +428,10 @@ const LV = {
   "Runas",
  "Words":
   "Vārdi",
+ "{0} has no programme for the {1} Saeima here, so {2} is shown.":
+  "{0}: {1} Saeimas programmas šeit nav, tāpēc rādīta {2}.",
  "{0} did not sit in the {1} Saeima, so this is the {2}.":
-  "{0} nebija {1} Saeimas deputāts(-e), tāpēc rādīta {2} Saeima.",
+  "{0} {1} Saeimā nedarbojās, tāpēc rādīta {2} Saeima.",
  "Member":
   "Deputāts",
  "Party":

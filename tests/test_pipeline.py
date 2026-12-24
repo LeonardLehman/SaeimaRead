@@ -856,6 +856,7 @@ class PartiesAndFacts(unittest.TestCase):
         o = parties.overview(15, self.q)
         by = {p["faction"]: p for p in o["parties"]}
         self.assertEqual((by["NA"]["seats"], by["PRO"]["seats"]), (1, 2))  # who left does not hold a seat
+        self.assertEqual(parties.with_page(self.q)[15], set(by))  # links to a party go only where it has a page
         self.assertEqual((by["PRO"]["word_share"], by["PRO"]["spoke"], by["PRO"]["members"]), (0.8, 1, 2))
         self.assertEqual((by["PRO"]["bills"], by["NA"]["bills"], by["NA"]["cosigned"]), (1, 0, 1))
         self.assertEqual(by["PRO"]["confidence"]["pret"], 2)

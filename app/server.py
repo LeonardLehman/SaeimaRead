@@ -99,10 +99,13 @@ def topic_words(term: int, extra: str = "", args: tuple = ()) -> dict[str, int]:
 # ------------------------------------------------------------------ meta / sessions
 @app.get("/api/meta")
 def api_meta():
-    from saeimaread import research
+    from saeimaread import parties, research
 
     terms = q("SELECT term, COUNT(*) sittings, MIN(date) first, MAX(date) last FROM sittings WHERE error IS NULL GROUP BY term ORDER BY term DESC")
     factions = q(f"SELECT term, faction, COUNT(DISTINCT person) speakers, SUM(words) words FROM speeches WHERE {DEBATE} AND faction IS NOT NULL GROUP BY term, faction ORDER BY words DESC")
+    pages = parties.with_page(q)
+    for f in factions:
+        f["page"] = f["faction"] in pages.get(f["term"], (f["faction"],))
     return {"built": meta("built"), "topics": meta("topics"), "terms": terms, "factions": factions,
             "label_eval": meta("label_eval"), "vote_coverage": meta("vote_coverage") or {},
             "researched": [e["at"] for e in research.feed(q)]}  # for the number of new ones on the tab

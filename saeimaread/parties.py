@@ -98,6 +98,19 @@ def _confidence(term: int, q) -> dict | None:
                            for r in q("SELECT * FROM party_votes WHERE nr=?", v[0]["nr"])}}
 
 
+def with_page(q) -> dict[int, set[str]]:
+    """term → the parties overview() lists, without its figures. A speech can carry a name no party of the term has:
+    one of the 13th Saeima is under VL–TB/LNNK, which had become NA by then. A term without votes or members is left out."""
+    out = defaultdict(set)
+    for r in q("""SELECT v.term, COALESCE(NULLIF(p.faction,''),'IND') f FROM party_votes p JOIN votes v ON v.nr=p.nr
+                  WHERE v.par+v.pret+v.atturas>0 GROUP BY 1, 2"""):
+        out[r["term"]].add(r["f"])
+    now = defaultdict(set)
+    for r in q("SELECT DISTINCT term, faction FROM deputies WHERE status='current'"):
+        now[r["term"]].add(r["faction"] or "IND")
+    return {**out, **now}
+
+
 def overview(term: int, q) -> dict:
     who = members(term, q)
     v, subs = voting(term, q), submitted(term, q, who)

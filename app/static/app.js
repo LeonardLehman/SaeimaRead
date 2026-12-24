@@ -74,7 +74,7 @@ const stageName = x => LANG === 'lv' ? x : ({'Iesniegts': 'Submitted', 'Prezidij
 const when = iso => { const d = new Date(iso); return isNaN(d) ? String(iso || '–') : d.toLocaleString(LANG === 'lv' ? 'lv' : 'en-GB', {day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'}); };
 // the individual votes of earlier terms are a long download: say when only part of a term is in
 const partly = t => { const c = (M.vote_coverage || {})[t]; return c && c.have < c.total ? ` <span class="small">${L`(${Math.floor(c.have / c.total * 100)}% of the term's votes are downloaded so far)`}</span>` : ''; };
-const topicLink = t => `<a class="tlink" href="#topics/${encodeURIComponent(t)}">${esc(T(t))}</a>`;
+const topicLink = (t, tm) => `<a class="tlink" href="#topics/${tm ? tm + '/' : ''}${encodeURIComponent(t)}">${esc(T(t))}</a>`;  // tm: in that term, whatever term is selected
 const hbars = (rows, max, fmt = num) => rows.map(r => `<div class="hbar" ${r.tip ? `data-tip="${esc(r.tip)}"` : ''}><span>${r.label}</span><span class="track"><i style="width:${Math.max(1, r.v / (max || 1) * 100)}%;background:${r.color || 'var(--seq)'}"></i>${r.b != null ? `<i class="b" style="width:${Math.max(0.5, r.b / (max || 1) * 100)}%"></i>` : ''}</span><em>${fmt(r.v)}</em></div>`).join('');
 
 let M = {}, term = 15;
@@ -128,6 +128,8 @@ function sortables(root = view) {
 // marking text in it is not a click. Links that leave the app open in a new tab
 const inner = e => e.target.closest('a,button,summary,input,select,label') || String(getSelection());
 document.addEventListener('click', e => {
+  const tab = e.target.closest?.('#tabs a');
+  if (tab && tab.hash === location.hash && !e.ctrlKey && !e.metaKey && !e.shiftKey) { keep({y: 0}); route(); return; }  // the tab already open: load it anew
   const out = e.target.closest?.('a[href^="http"]');
   if (out) { out.target = '_blank'; out.rel = 'noopener noreferrer'; return; }
   const row = e.target.closest?.('[data-go]');
@@ -154,8 +156,12 @@ function place() {
 }
 // a page opens at its top; going back returns to where it was left (the position is kept per history entry)
 history.scrollRestoration = 'manual';
+// and so are the choices a page would otherwise forget: how much of a list is shown, its filters
 let scrollTimer;
-addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(() => history.replaceState({...history.state, y: Math.round(scrollY)}, ''), 200); }, {passive: true});
+const kept = () => history.state || {}, keep = o => history.replaceState({...history.state, ...o}, '');
+const keepY = () => { clearTimeout(scrollTimer); keep({y: Math.round(scrollY)}); };
+addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(keepY, 200); }, {passive: true});
+document.addEventListener('click', keepY, true);  // a click may leave the page before that
 // the same page with another choice in it: a slower answer to the choice before is dropped, like one to another page
 const redraw = page => { ++routeSeq; page(); };
 async function route() {
@@ -171,7 +177,7 @@ async function route() {
   scrollTo(0, 0);
   document.title = `${tab?.firstChild.textContent.trim() || L`Overview`} – SaeimaRead`;
   try { await ROUTES[name](arg); }
-  catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<div class="head"><h1>${L`Could not load this page`}</h1><p>${esc(trMsg(err.message))}</p></div><button class="chip" onclick="location.reload()">${L`Try again`}</button>`; }
+  catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<div class="head"><h1>${L`Could not load this page`}</h1><p>${esc(trMsg(err.message))}</p></div><div class="row"><button class="chip" onclick="location.reload()">${L`Try again`}</button>${arg && tab ? `<a class="chip" href="#${name}">← ${esc(tab.firstChild.textContent.trim())}</a>` : ''}</div>`; }
   if (mine !== routeSeq) return;
   const h = arg && view.querySelector('h1');
   if (h) document.title = `${h.firstChild.textContent.trim()} – SaeimaRead`;
@@ -188,7 +194,7 @@ $('#term').addEventListener('change', async e => {
   // a bill belongs to one term, and a person may not have sat in the new one: show that term's list instead
   if (arg && name === 'bills') { location.hash = 'bills'; return; }
   if (arg && name === 'trending' && arg !== 'last') { location.hash = 'trending/last'; return; }  // a day of the other term
-  if (arg && name === 'parties' && !M.factions.some(f => f.term === term && f.faction === arg)) { location.hash = 'parties'; return; }
+  if (arg && name === 'parties' && !hasPage(arg)) { location.hash = 'parties'; return; }
   if (arg && name === 'members') {
     const mine = routeSeq, deps = await deputies().catch(() => []);
     if (mine !== routeSeq) return;  // another page was opened meanwhile
@@ -209,6 +215,7 @@ api('meta').then(m => {
   term = m.terms[0].term;
   setTerm(+sessionStorage.getItem('term'));
   researchCount();
+  watchRuns();
   addEventListener('hashchange', () => document.querySelectorAll('dialog.dlg').forEach(d => d.close()));  // Back with a dialog open
   addEventListener('hashchange', route);  // only now: a page drawn before the topics and terms are known would fail
   route();
@@ -226,6 +233,25 @@ function researchCount() {
   tab.querySelector('.count')?.remove();
   if (n) tab.insertAdjacentHTML('beforeend', ` <span class="count" data-tip="${L`${n} new since your last visit`}">${n}</span>`);
 }
+// answers came or went: count anew
+const recount = () => fetch('/api/meta').then(r => r.json()).then(m => { M.researched = m.researched; researchCount(); }).catch(() => {});
+// while Claude works, whatever page is open: when a run ends, its answer is counted on the tab
+let watching = false;
+async function watchRuns() {
+  if (watching) return;
+  watching = true;
+  for (let before = [], lost = 0; lost < 10;) {
+    const s = await fetch('/api/claude').then(r => r.json()).catch(() => null);
+    if (s) {
+      const now = s.jobs.filter(j => j.status === 'running').map(j => j.id);
+      if (before.some(id => !now.includes(id))) recount();
+      if (!now.length) break;
+      before = now; lost = 0;
+    } else lost++;  // the app is restarting, or closed
+    await new Promise(r => setTimeout(r, 5000));
+  }
+  watching = false;
+}
 const dayOf = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 function dayName(iso) {
   const d = new Date(iso), y = new Date(); y.setDate(y.getDate() - 1);
@@ -240,7 +266,7 @@ const RKIND = {bill: L`Bills and decisions`, promises: L`Election promises`, arc
 function researchCard(e, isNew) {
   const go = e.kind === 'bill' ? billHref(e.bill) : e.kind === 'promises' ? promisesHref(e.term, e.party) : '#ask/' + encodeURIComponent(e.key);
   const title = e.kind === 'bill' ? shortTitle(e.title) || e.bill : e.kind === 'promises' ? L`Election promises: ${fname(e.party)}` : e.question;
-  const kind = e.kind === 'bill' ? `<span class="nb">${esc(e.bill)}</span>${e.topic ? topicLink(e.topic) : ''}${e.last_date ? `<span>${L`last sitting ${esc(e.last_date)}`}</span>` : ''}`
+  const kind = e.kind === 'bill' ? `<span class="nb">${esc(e.bill)}</span>${e.topic ? topicLink(e.topic, e.term) : ''}${e.last_date ? `<span>${L`last sitting ${esc(e.last_date)}`}</span>` : ''}`
     : e.kind === 'promises' ? `<span>${sw(e.party)}${esc(e.party)}</span><span>${ord(e.term)} Saeima</span>` : `<span>${L`Question to the archive`}</span>`;
   const st = ORDER.filter(k => e.status?.[k]), n = st.reduce((a, k) => a + e.status[k], 0);
   const body = e.kind === 'promises' ? `${vbar(st.flatMap(k => Array(e.status[k]).fill({status: k})))}<p>${L`${n} promises judged:`} ${st.map(k => `${stat(STATUS[k])} ${e.status[k]}`).join(' · ')}</p>`
@@ -260,7 +286,7 @@ async function research() {
   if (items.length) localStorage.setItem('researchSeen', items[0].at);
   M.researched = items.map(e => e.at); researchCount();
   const kinds = Object.keys(RKIND).filter(k => items.some(e => e.kind === k));
-  let kind = sessionStorage.getItem('rk') || '', shown = 20;
+  let kind = sessionStorage.getItem('rk') || '', shown = kept().shown || 20;
   if (!kinds.includes(kind)) kind = '';
   view.innerHTML = `<div class="head"><h1>${L`AI research`}</h1><p>${L`What the AIs looked into last, from every term, newest first. Each entry opens the full answer with its sources. The texts are written by AI and can be wrong.`}</p>
    ${items.length ? `<div class="chips" id="rk">${['', ...kinds].map(k => `<button class="chip" data-k="${k}">${k ? RKIND[k] : L`All`} <span class="small">${k ? items.filter(e => e.kind === k).length : items.length}</span></button>`).join('')}</div>
@@ -268,6 +294,7 @@ async function research() {
   if (!items.length) { $('#rlist').innerHTML = `<div class="card"><p>${L`Nothing researched yet. Open a <a href="#bills">bill</a> or a party's <a href="#promises">promises</a> and press Ask Claude, or <a href="#ask">ask the archive</a> a question.`}</p></div>`; return; }
   const draw = () => {
     const rows = items.filter(e => !kind || e.kind === kind), days = [];
+    keep({shown});
     for (const e of rows.slice(0, shown)) { const k = dayOf(new Date(e.at)); if (days.at(-1)?.k !== k) days.push({k, at: e.at, rows: []}); days.at(-1).rows.push(e); }
     view.querySelectorAll('#rk [data-k]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === kind));
     $('#rlist').innerHTML = days.map(d => `<section class="day"><h2>${dayName(d.at)}</h2><div>${d.rows.map(e => researchCard(e, e.at > since)).join('')}</div></section>`).join('')
@@ -401,6 +428,8 @@ async function sittingDay(arg) {
 
 // ---------------------------------------------------------------- topics
 async function topics(arg) {
+  const own = /^(\d+)\/(.+)$/.exec(arg || '');  // "#topics/14/tax" brings its own term, like the promises
+  if (own) { arg = own[2]; setTerm(+own[1]); history.replaceState(history.state, '', '#topics/' + encodeURIComponent(arg)); }
   // a topic named in the address is asked for together with the list of topics
   const [ov, named] = await Promise.all([api('overview', {term}), M.topics[arg] ? api('topic/' + arg, {term}) : null]);
   const list = Object.keys(ov.topics).filter(t => t !== 'other').sort((a, b) => ov.topics[b] - ov.topics[a]);
@@ -657,8 +686,8 @@ function layoutSeats(deps) {
 // ---------------------------------------------------------------- search
 async function search(arg) {
   // the filters stay while the term in the header stays the same
-  const kept = JSON.parse(sessionStorage.getItem('sf') || '{}');
-  const st = {text: sessionStorage.getItem('q') || '', faction: kept.faction || '', topic: kept.topic || '', term: kept.header === term ? kept.term : String(term)};
+  const filters = JSON.parse(sessionStorage.getItem('sf') || '{}');
+  const st = {text: sessionStorage.getItem('q') || '', faction: filters.faction || '', topic: filters.topic || '', term: filters.header === term ? filters.term : String(term)};
   // "#search/?text=…&faction=…": a link from another page brings its own search; from then on it is the page's own state
   if (arg?.startsWith('?')) {
     const o = Object.fromEntries(new URLSearchParams(arg.slice(1)));
@@ -680,7 +709,7 @@ async function search(arg) {
    <button class="chip" type="submit">${L`Search`}</button><button class="chip" type="button" id="sask" data-tip="${L`Claude reads the closest speeches and answers with a quote and a link for every statement`}">${L`✦ Ask the archive`}</button></form>
    <p class="small">${L`Try: ${EX.map(x => `<button class="link" data-ex="${esc(x)}">${esc(x)}</button>`).join(' · ')}`}</p></div><div id="sres" aria-live="polite"></div>`;
   $('#st').value = st.term; $('#sfac').value = st.faction; $('#stop').value = st.topic;
-  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('q', $('#sq').value); sessionStorage.setItem('smode', b.dataset.mode); search(); });
+  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('q', $('#sq').value); sessionStorage.setItem('smode', b.dataset.mode); keep({limit: null}); search(); });
   view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { $('#sq').value = b.dataset.ex; run(); });
   const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${r.term === term ? partyTag(r.faction) : sw(r.faction) + esc(r.faction || '')}</span><span>${r.term === term ? topicLink(r.topic) : esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(tr(r.position))}</span>` : ''}${extra}${r.bill ? `<span><a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a> ${aiBadge(r)}</span>` : ''}</div>
     <div style="font-size:13px">${esc(r.agenda)}</div>${body}
@@ -688,6 +717,7 @@ async function search(arg) {
   let runs = 0;  // typing or changing a filter starts a new search: only the last one may draw
   const run = async (limit = 40) => {
     const mine = ++runs, res = $('#sres'), text = $('#sq').value.trim();
+    keep({limit});
     const f = {term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value};
     sessionStorage.setItem('q', text); sessionStorage.setItem('sf', JSON.stringify({...f, header: term}));
     if (mode === 'meaning' && !text) { res.innerHTML = ''; api('semantic/warm').catch(() => {}); return; }  // loads the model meanwhile
@@ -714,7 +744,7 @@ async function search(arg) {
   $('#sask').onclick = () => { location.hash = 'ask' + ($('#sq').value.trim() ? '/' + encodeURIComponent('?' + $('#sq').value.trim()) : ''); };
   $('#sf').onsubmit = e => { e.preventDefault(); run(); };
   ['#st', '#sfac', '#stop'].forEach(x => $(x).onchange = () => run());
-  run();
+  await run(kept().limit || 40);
 }
 
 // ---------------------------------------------------------------- LLM round trip (shared)
@@ -794,7 +824,11 @@ function wireAITools(t, done) {
     if (j.status === 'running') { watchJob(j.id, t.key, done); return; }
     // a run that ended while the user was on another page: say how, until dismissed
     if (jobsSeen().includes(j.id)) return;
-    if (j.status === 'done') el.innerHTML = `<span class="okline">${L`✓ Claude answered ${esc(when(j.finished * 1000))}`}</span> <button class="link" data-show>${L`Show it`}</button>`;
+    if (j.status === 'done') {
+      const shown = $('#aicard [data-ai][aria-pressed=true]')?.dataset.ai === j.answer;  // it is the answer on the page already
+      if (shown) seeJob(j.id);
+      el.innerHTML = `<span class="okline">${L`✓ Claude answered ${esc(when(j.finished * 1000))}`}</span>${shown ? '' : ` <button class="link" data-show>${L`Show it`}</button>`}`;
+    }
     else jobEnded(el, j);
     const show = el.querySelector('[data-show]');
     if (show) show.onclick = () => { seeJob(j.id); depCache = {}; done(j.answer); };
@@ -851,6 +885,7 @@ async function sendAnswer(text, name, source, done) {
     return;
   }
   depCache = {};  // members' claims are counted anew
+  recount();
   await done(d.id);  // redraws the page with the new answer; then light up the button of the new page
   if (!d.warnings.length) { flash(toolBtn(act), L`✓ Imported`); return; }
   dialog(`<h3>${L`Imported, with ${d.warnings.length} warnings`}</h3><p class="small">${L`The answer is shown; these parts were dropped or marked:`}</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`)
@@ -936,7 +971,7 @@ async function askClaude(t, done) {
    <p>${L`${code ? L`Claude Code on this computer` : L`Claude, through the API,`} reads the same file as the export – about ${num(e.tokens)} tokens${e.counted ? '' : L` (estimated)`} – searches the web, and answers in the import format. The answer is checked like an import and shown next to the other AIs' answers.`}</p>
    ${runPick({...s, model_id: e.model_id, effort: e.effort}, t.kind)}
    <div class="adds">${code ? `<div><b>${L`Your Claude plan`}</b><span>${L`counts toward its usage limits; no API tokens or cost`}</span></div>`
-      : `<div><b>$${e.low.toFixed(2)}–${e.high.toFixed(2)}</b><span>${L`rough cost at API list prices; the real cost is shown with the answer`}</span></div>`}
+      : `<div><b>$${dec(e.low.toFixed(2))}–${dec(e.high.toFixed(2))}</b><span>${L`rough cost at API list prices; the real cost is shown with the answer`}</span></div>`}
     <div><b>${long ? L`over 10 min` : L`2–10 min`}</b><span>${L`usual time; you can leave this page meanwhile`}</span></div></div>
    ${e.error ? `<p class="small errtext">${code ? esc(trMsg(e.error)) : L`The API could not be reached to count tokens: ${esc(trMsg(e.error))}. The run will probably fail the same way.`}</p>` : ''}
    <p class="small">${L`The file holds only public Saeima records. ${code ? L`Change the engine in the Claude settings (⚙).` : L`It goes to Anthropic's API.`}`}</p>
@@ -946,7 +981,7 @@ async function askClaude(t, done) {
   d.querySelector('[type=submit]').onclick = async () => {
     const choice = picked(d);
     d.close();
-    try { const j = await post('/api/claude/run', {...what, ...choice}); watchJob(j.id, t.key, done); }
+    try { const j = await post('/api/claude/run', {...what, ...choice}); watchRuns(); watchJob(j.id, t.key, done); }
     catch (err) { const el = $('#aijob'); if (el) { el.className = 'job small err'; el.textContent = 'Claude: ' + trMsg(err.message); } flash(toolBtn('ask'), L`✗ Not started`, 'fail'); }
   };
   };
@@ -990,11 +1025,13 @@ const aiSel = (key, answers) => {
 };
 const setAiSel = (key, s) => localStorage.setItem('ai:' + key, JSON.stringify(s));
 const byModel = a => a.model + (effortOf(a) ? ` (${effortOf(a)})` : '');
-const aiName = a => `${byModel(a)} · ${SRC[a._source || a.source]?.[0] || L`file`} · ${(a._imported || a.imported || '').slice(0, 10)}`;
+// the day here, not in Greenwich: an answer from half past midnight is today's
+const isoDay = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('sv'); };
+const aiName = a => `${byModel(a)} · ${SRC[a._source || a.source]?.[0] || L`file`} · ${isoDay(a._imported || a.imported)}`;
 const AB = x => `<span class="ab ${x}" aria-label="${L`answer ${x.toUpperCase()}`}">${x.toUpperCase()}</span>`;
 function aiPicker(answers, sel) {
   const id = a => a._id || a.id;
-  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` ${L`· cost $${(a._usage || a.usage).cost.toFixed(2)}`}` : ''}">${esc(a.model)} <span class="small">${effortOf(a) ? esc(effortOf(a)) + ' · ' : ''}${esc(SRC[a._source || a.source]?.[0] || L`file`)} · ${esc((a._imported || a.imported || '').slice(0, 10))}</span></button>`).join('');
+  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` ${L`· cost $${dec((a._usage || a.usage).cost.toFixed(2))}`}` : ''}">${esc(a.model)} <span class="small">${effortOf(a) ? esc(effortOf(a)) + ' · ' : ''}${esc(SRC[a._source || a.source]?.[0] || L`file`)} · ${esc(isoDay(a._imported || a.imported))}</span></button>`).join('');
   const opts = cur => answers.map(a => `<option value="${esc(id(a))}" ${cur === id(a) ? 'selected' : ''}>${esc(aiName(a))}</option>`).join('');
   return `<div class="aipick" role="group" aria-label="${L`Which AI answer to show`}">${one}${answers.length > 1 ? `<button class="chip" data-ai="compare" aria-pressed="${sel.mode === 'compare'}" data-tip="${L`Two answers side by side, with where they disagree`}">${L`⇆ Compare`}</button>` : ''}</div>
    ${sel.mode === 'compare' && answers.length > 2 ? `<div class="row">${AB('a')}<select data-ab="a" aria-label="${L`Answer A`}">${opts(sel.a)}</select>${AB('b')}<select data-ab="b" aria-label="${L`Answer B`}">${opts(sel.b)}</select></div>` : ''}`;
@@ -1024,7 +1061,8 @@ function siteDiff(A, B) {
 // ---------------------------------------------------------------- parties
 const fname = f => FNAME[f] || f;
 // a party's colour and short name, opening its page where it has one in this term
-const partyTag = (f, label) => sw(f) + (M.factions.some(x => x.term === term && x.faction === f) ? `<a class="tlink" href="#parties/${encodeURIComponent(f)}" data-tip="${esc(fname(f))}">${esc(label || f)}</a>` : esc(label || f || '–'));
+const hasPage = f => M.factions.some(x => x.term === term && x.faction === f && x.page);
+const partyTag = (f, label) => sw(f) + (hasPage(f) ? `<a class="tlink" href="#parties/${encodeURIComponent(f)}" data-tip="${esc(fname(f))}">${esc(label || f)}</a>` : esc(label || f || '–'));
 const partyLink = f => `<a class="tlink" href="#parties/${encodeURIComponent(f)}">${esc(fname(f))}</a>`;
 // how a party voted: one word, with the count behind it
 const lineTag = v => { if (!v) return '–'; const [k, n] = [['Par', v.par], ['Pret', v.pret], ['Atturas', v.atturas]].sort((a, b) => b[1] - a[1])[0];
@@ -1033,7 +1071,13 @@ const cut = (s, n = 130) => s.length > n ? s.slice(0, n).trimEnd() + '…' : s;
 // "Deputātu A, B, C… pieprasījums ministram X par…": the names stand in another column
 const shortTitle = t => cut(String(t || '').replace(/^Deputāt\S+ .*? pieprasījums /, '').replace(/^./, c => c.toUpperCase()));
 async function parties(arg) {
-  if (arg) return partyView(arg);
+  if (arg) {
+    // a party that did not sit in the selected term (Back after changing it, a kept link): its last term, as for members
+    const its = M.factions.filter(x => x.faction === arg && x.page).map(x => x.term), asked = term;
+    if (!its.length || hasPage(arg)) return partyView(arg);
+    setTerm(Math.max(...its));
+    return partyView(arg, L`${fname(arg)} did not sit in the ${ord(asked)} Saeima, so this is the ${ord(term)}.`);
+  }
   const d = await api('parties', {term}), P = d.parties, conf = d.confidence;
   const mx = Math.max(...P.flatMap(p => [p.word_share, p.seat_share]));
   view.innerHTML = `<div class="head"><h1>${L`Parties`}</h1><p>${L`What each party in the ${ord(term)} Saeima does: seats, share of the debate, votes and the bills its members handed in. Click a party for its topics, speakers and bills.`}</p></div>
@@ -1047,7 +1091,7 @@ async function parties(arg) {
   sortables();
 }
 const OUTCOME = {passed: ['good', L`Passed`], rejected: ['bad', L`Rejected`], open: ['none', L`Open`]};
-async function partyView(f) {
+async function partyView(f, note) {
   const d = await api('party', {term, party: f});
   const tw = d.topics.reduce((a, t) => a + t.w, 0) || 1, aw = Object.values(d.topics_all).reduce((a, b) => a + b, 0) || 1;
   const tp = d.topics.filter(t => t.topic !== 'other').slice(0, 10).map(t => ({...t, v: t.w / tw, b: (d.topics_all[t.topic] || 0) / aw}));
@@ -1057,7 +1101,7 @@ async function partyView(f) {
   const subHead = `<thead><tr><th>${L`Number`}</th><th>${L`Title`}</th><th data-init>${L`Last sitting`}</th><th>${L`State`}</th></tr></thead>`;
   const status = Object.entries(STATUS).filter(([k]) => d.promises.status[k]);
   view.innerHTML = `<p><a href="#parties">${L`← All parties`}</a></p>
-  <div class="head"><h1>${esc(fname(f))}</h1><p>${sw(f)}${esc(f === 'IND' ? '' : f + ' · ')}${ord(term)} Saeima${d.confidence ? ` · ${L`<button class="link" data-vote="${d.confidence_vote.nr}">vote of confidence in the government, ${esc(d.confidence_vote.time.slice(0, 10))}</button>:`} ${lineTag(d.confidence)}` : ''}</p>
+  <div class="head"><h1>${esc(fname(f))}</h1><p>${sw(f)}${esc(f === 'IND' ? '' : f + ' · ')}${ord(term)} Saeima${d.confidence ? ` · ${L`<button class="link" data-vote="${d.confidence_vote.nr}">vote of confidence in the government, ${esc(d.confidence_vote.time.slice(0, 10))}</button>:`} ${lineTag(d.confidence)}` : ''}</p>${note ? `<p class="small">${esc(note)}</p>` : ''}
    <div class="chips">${d.all.map(x => `<a class="chip" href="#parties/${encodeURIComponent(x)}" ${x === f ? 'aria-current="page"' : ''}>${sw(x)}${esc(x === 'IND' ? FNAME.IND : x)}</a>`).join('')}</div>
    <div class="row">${d.seats_now ? `<button class="chip" id="pmem">${L`Its members`}</button>` : ''}${d.promises.n ? `<a class="chip" href="#promises/${encodeURIComponent(f)}">${L`Its ${d.promises.n} promises`}</a>` : ''}</div></div>
   <div class="kpis">
@@ -1083,7 +1127,7 @@ async function partyView(f) {
     <div class="scroll"><table data-sort="partyitems"><thead><tr><th>${L`Bill or agenda item`}</th><th>${L`Topic`}</th><th class="num">${L`Speeches`}</th><th class="num" data-init>${L`Words`}</th><th data-desc data-tip="${esc(L`Sort by calls to vote for minus calls to vote against`)}">${L`Calls to vote`}</th><th>${L`Party's vote`}</th></tr></thead><tbody>
     ${d.items.map(i => `<tr ${i.bill ? `class="click" data-go="${billHref(i.bill)}"` : ''}><td data-tip="${esc(cut(i.title || '', 400))}">${i.bill ? `<a href="${billHref(i.bill)}">${esc(shortTitle(i.title))}</a> <span class="small nb">${esc(i.bill)}</span> ${aiBadge(i)}` : esc(shortTitle(i.title) || '–')}</td><td>${topicLink(i.topic)}</td><td class="num">${i.n}</td><td class="num" data-s="${i.w}">${num(i.w)}</td><td class="small nb" data-s="${i.sup || i.opp ? i.sup - i.opp : ''}">${i.sup || i.opp ? L`${i.sup} for · ${i.opp} against` : '–'}</td><td class="nb">${i.vote ? `<button class="link" data-vote="${i.vote.nr}">${lineTag(i.vote)}</button>` : '–'}</td></tr>`).join('')}</tbody></table></div></div>
    <div class="card span-all"><h3>${L`Bills and requests it handed in`}</h3><p class="small">${L`More than half of the signatures are the party's: ${own.length} (${n('passed')} passed, ${n('rejected')} rejected, ${n('open')} open). The government and committees hand in most other bills.`}</p>
-    ${own.length ? `<div class="scroll"><table data-sort="handed" data-first="15" id="psub">${subHead}<tbody>${subRows(own)}</tbody></table></div>${own.length > 15 ? `<p><button class="chip" id="pmore">${L`Show all ${own.length}`}</button></p>` : ''}` : `<p class="small">${L`None so far.`}</p>`}
+    ${own.length ? `<div class="scroll"><table data-sort="handed" ${kept().whole ? '' : 'data-first="15"'} id="psub">${subHead}<tbody>${subRows(own)}</tbody></table></div>${own.length > 15 && !kept().whole ? `<p><button class="chip" id="pmore">${L`Show all ${own.length}`}</button></p>` : ''}` : `<p class="small">${L`None so far.`}</p>`}
     ${co ? `<details><summary>${L`${co} more signed together with a majority from other parties`}</summary><div class="scroll"><table data-sort="signed">${subHead}<tbody>${subRows(d.submitted.filter(b => !b.own))}</tbody></table></div></details>` : ''}</div>
    ${d.agree.length ? `<div class="card"><h3>${L`Votes like…`}</h3><p class="small">${L`How often the majorities of the two parties voted the same, in ${num(d.votes)} votes.`}</p>
     <div class="hbars wide">${hbars(d.agree.map(x => ({label: `${sw(x.faction)}${partyLink(x.faction)}`, v: x.agree, color: fc(x.faction), tip: L`${num(x.n)} votes with a clear line in both parties`})), 1, v => pct(v))}</div>
@@ -1095,7 +1139,7 @@ async function partyView(f) {
   </div>`;
   wireVotes(view);
   if ($('#pmem')) $('#pmem').onclick = () => { sessionStorage.setItem('mf', JSON.stringify({who: 'all', f, q: ''})); location.hash = 'members'; };
-  if ($('#pmore')) $('#pmore').onclick = () => { delete $('#psub').dataset.first; sortables(); $('#pmore').parentElement.remove(); };
+  if ($('#pmore')) $('#pmore').onclick = () => { keep({whole: true}); delete $('#psub').dataset.first; sortables(); $('#pmore').parentElement.remove(); };
   sortables();
 }
 
@@ -1118,7 +1162,7 @@ async function bills(arg) {
   const head = k => { const [name, first, tip] = BILL_COLS[k], on = by === k;
     return `<th ${k === 'speeches' ? 'class="num"' : ''} aria-sort="${on ? (down ? 'descending' : 'ascending') : 'none'}"><button class="sort" data-sort="${k}" data-tip="${esc(tip || L`Sort by this column; click again to reverse`)}">${esc(name)}<span aria-hidden="true">${on ? (down ? '▼' : '▲') : '↕'}</span></button></th>`; };
   const run = async (all = false) => {
-    everything = all;
+    everything = all; keep({all: all && term});
     const mine = ++runs;
     sessionStorage.setItem('bq', $('#bq').value); sessionStorage.setItem('bk', $('#bk').value);
     const d = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value, limit: all ? 5000 : 200, sort: by, desc: down});
@@ -1138,7 +1182,7 @@ async function bills(arg) {
   let t; $('#bq').oninput = () => { clearTimeout(t); t = setTimeout(() => run(), 250); }; $('#bk').onchange = () => run();
   $('#bsort').onchange = e => { const [k, d] = e.target.value.split(':'); sortBy(k, d === '1'); };
   $('#bk').value = sessionStorage.getItem('bk') || '';
-  await run();
+  await run(kept().all === term);
 }
 // one small bar per party: width = speeches, outlined part = speeches arguing against
 const sides = s => `<span class="sides">${Object.entries(s || {}).sort((a, b) => b[1].n - a[1].n).map(([f, v]) =>
@@ -1407,7 +1451,7 @@ async function ask(arg) {
     <p class="small">${L`Try: ${EX.map(x => `<button class="link" data-ex="${esc(x)}">${esc(x)}</button>`).join(' · ')}`}</p>
     <p class="small" id="ajob" aria-live="polite"></p></div>
    <div id="ares">${key && !got ? `<p>${L`This question has no stored answer.`}</p>` : ''}</div>
-   ${past.length ? `<div class="card" style="margin-top:16px"><h3>${L`Asked before`}</h3><ul class="asked">${past.slice(0, 30).map(q => `<li><a href="#ask/${encodeURIComponent(q.key)}">${esc(q.question)}</a> <span class="small">${esc((q.imported || '').slice(0, 10))}</span></li>`).join('')}</ul></div>` : ''}`;
+   ${past.length ? `<div class="card" style="margin-top:16px"><h3>${L`Asked before`}</h3><ul class="asked">${past.slice(0, 30).map(q => `<li><a href="#ask/${encodeURIComponent(q.key)}">${esc(q.question)}</a> <span class="small">${esc(isoDay(q.imported))}</span></li>`).join('')}</ul></div>` : ''}`;
   if (got) archiveAnswer(got, key);
   const box = $('#aq');
   view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { box.value = b.dataset.ex; box.focus(); });
@@ -1424,6 +1468,7 @@ async function ask(arg) {
       const s = await fetch('/api/claude').then(r => r.json());
       if (!s.configured) { $('#ago').disabled = false; claudeSettings(); return; }
       const j = await post('/api/archive/ask', {question: box.value, lang: LANG, ...picked($('#apick'))});
+      watchRuns();
       follow(j.id);
     } catch (err) { say(esc(trMsg(err.message)), true); if ($('#ago')) $('#ago').disabled = false; }
   };
@@ -1470,7 +1515,7 @@ function archiveAnswer(got, key) {
     ${a.points.length ? `<ol class="points">${a.points.map(p => `<li><p>${esc(p.text)}</p>${p.quotes.map(quote).join('')}</li>`).join('')}</ol>` : ''}
     ${a.change ? `<h4>${L`Did it change?`}</h4><p>${esc(a.change.text)}</p>${a.change.quotes.map(quote).join('')}` : ''}
     ${a.missing ? `<h4>${L`What the speeches do not show`}</h4><p>${esc(a.missing)}</p>` : ''}
-    <p class="small">${L`Written by ${esc(byModel(a))} on ${esc((a._imported || '').slice(0, 10))} from ${read.length} passages${years.length ? ` (${years[0]}–${years.at(-1)})` : ''}. Every quote was checked word for word against the speech; whether what was said is true was not. The search can miss speeches.`}${dropped ? ' ' + L`${dropped} statements without a matching quote were deleted.` : ''}</p>
+    <p class="small">${L`Written by ${esc(byModel(a))} on ${esc(isoDay(a._imported))} from ${read.length} passages${years.length ? ` (${years[0]}–${years.at(-1)})` : ''}. Every quote was checked word for word against the speech; whether what was said is true was not. The search can miss speeches.`}${dropped ? ' ' + L`${dropped} statements without a matching quote were deleted.` : ''}</p>
     <details><summary>${L`What was searched`}</summary><p class="small">${limits.length ? `<b>${L`Limited to:`}</b> ${esc(limits.join(' · '))}<br>` : ''}<b>${L`By meaning:`}</b> ${(P.phrases || []).map(esc).join(' · ')}${P.words?.length ? `<br><b>${L`By word:`}</b> ${P.words.map(esc).join(', ')}` : ''}${P.unknown_people?.length ? `<br><b>${L`Not found among deputies:`}</b> ${esc(P.unknown_people.join(', '))}` : ''}</p></details>
     <details><summary>${L`The ${read.length} passages Claude read, from ${new Set(read.map(r => r.speech)).size} speeches (${used} quoted)`}</summary>${read.map(r => { const s = sp[r.speech]; return s ? `<div class="evid"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${sw(s.faction)}${esc(s.faction || '')}</span>${r.used ? `<span class="badge">${L`quoted`}</span>` : ''}</div><p>${esc(r.passage)}</p></div>` : ''; }).join('')}</details></div>`;
   $('#ares').querySelectorAll('[data-ai]').forEach(b => b.onclick = () => { setAiSel(sk, {mode: 'one', a: b.dataset.ai}); archiveAnswer(got, key); });
@@ -1490,15 +1535,17 @@ async function promises(arg) {
   const party = parties.some(p => p.code === arg) ? arg : parties[0].code;
   const d = await api('promises', {term: t, party});
   const pinfo = parties.find(p => p.code === party);
-  const st = {topic: '', match: '', status: ''};
   const answers = d.answers[party] || [];
   const byId = Object.fromEntries(answers.map(a => [a.id, a]));
   const target = {kind: 'promises', term: t, party, key: partyKey(t, party), href: `/api/export/promises?term=${t}&party=${encodeURIComponent(party)}&lang=${LANG}`};
   const sk = 'promises:' + target.key;
+  const last = kept().pf?.of === sk ? kept().pf : {};  // the filters as they were left, when coming back
+  const st = {topic: last.topic || '', match: last.match || '', status: answers.length && last.status || ''};
   const who = {};
   d.promises.forEach(p => [...p.own, ...p.others].forEach(h => who[h.speech] = `${h.speaker} (${h.faction || '?'})`));
   view.innerHTML = `<div class="head"><h1>${L`Promise tracker`}</h1><p>${L`Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: ask Claude, or export the party to any chat LLM to research it with sources, then import the answer. Answers from several AIs can be compared.`}</p>
    ${t !== term ? `<p class="small">${L`Showing the ${ord(t)} Saeima: programmes are loaded for the ${terms.map(ord).join(', ')} Saeima (the CVK archive has none for 2014).`}</p>` : ''}
+   ${arg && arg !== party ? `<p class="small">${L`${esc(fname(arg))} has no programme for the ${ord(t)} Saeima here, so ${esc(party)} is shown.`}</p>` : ''}
    <div class="chips">${parties.map(p => `<button class="chip" data-p="${esc(p.code)}" aria-pressed="${p.code === party}">${sw(p.code)}${esc(p.code)} <span class="small">${p.n}</span></button>`).join('')}</div>
    <p class="small">${esc(pinfo.list)} · <a href="${esc(pinfo.source)}" target="_blank" rel="noopener">${L`programme on cvk.lv`}</a></p>
    ${aiTools(target)}
@@ -1509,10 +1556,11 @@ async function promises(arg) {
   view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => location.hash = 'promises/' + encodeURIComponent(b.dataset.p));
   wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); return promises(party); });
   const MATCH = {strong: L`A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.`, some: L`Related passages in the same area (similarity 0.60–0.70)`, none: L`Nothing close in this party's debate speeches`};
-  let A = null, B = null, shown = 25;
+  let A = null, B = null, shown = last.shown || 25;
   const vbox = (v, a, mark) => v ? `<div class="verdict">${mark}${B ? stat(STATUS[v.status] || STATUS.unclear) : `<span class="vlabel">${L`AI verdict`}</span>`} ${esc(v.explanation)} ${origin(v.evidence)}${cite(v.evidence, a, who)}</div>`
     : B ? `<div class="verdict none">${mark}<span class="small">${L`No verdict in this answer.`}</span></div>` : '';
   const render = () => {
+    keep({pf: {...st, shown, of: sk}});
     const va = p => A ? p.verdicts[A.id] : null, vb = p => B ? p.verdicts[B.id] : null;
     const differ = p => va(p) && vb(p) && va(p).status !== vb(p).status;
     const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match)
@@ -1547,6 +1595,7 @@ async function promises(arg) {
     }
     render();
   };
+  $('#ptop').value = st.topic; $('#pmat').value = st.match;
   $('#ptop').onchange = e => { st.topic = e.target.value; shown = 25; render(); };
   $('#pmat').onchange = e => { st.match = e.target.value; shown = 25; render(); };
   draw();
@@ -1650,6 +1699,7 @@ async function llmImports() {
     if (!confirm(L`Delete this AI answer? This cannot be undone.`)) return;
     await fetch('/api/enrichments?path=' + encodeURIComponent(b.dataset.del), {method: 'DELETE', headers: {'X-SaeimaRead': '1'}});
     depCache = {};
+    recount();
     llmImports().catch(() => {});
   });
 }
