@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import uuid
 
@@ -49,18 +50,39 @@ def explain(msg: str) -> str:
     return msg.strip()[:400] or "Claude Code stopped without a message"
 
 
-def _cleanup(jid: str) -> None:
-    for f in QUEUE.glob(f"{jid}.*"):
+def _cleanup(jid: str, queue=None) -> None:
+    queue = queue or QUEUE
+    for f in queue.glob(f"{jid}.*"):
         try:
             f.unlink()
         except OSError:
             pass  # still open on the host: removed with the next run's sweep
-    for f in QUEUE.glob("*.*"):  # leftovers of runs that ended over an hour ago (files the host still held open)
+    for f in queue.glob("*.*"):  # leftovers of runs that ended over an hour ago (files the host still held open)
         try:
             if f.name != "bridge.json" and f.is_file() and time.time() - f.stat().st_mtime > 3600:
                 f.unlink()
         except OSError:
             pass
+
+
+def _stop(jid: str, wait: int = 90) -> None:
+    """End a run that has not finished. The bridge looks for <id>.cancel about once a second, so the file must stay until
+    the bridge reports the end; the waiting happens in the background, and the user gets the answer at once."""
+    try:
+        (QUEUE / f"{jid}.request.json").unlink()  # not picked up yet: it never starts
+        return _cleanup(jid)
+    except OSError:
+        pass
+    (QUEUE / f"{jid}.cancel").touch()
+
+    def tidy(queue=QUEUE):
+        end = time.time() + wait
+        while time.time() < end and not (queue / f"{jid}.done.json").exists():
+            time.sleep(0.5)
+        if (queue / f"{jid}.done.json").exists():
+            _cleanup(jid, queue)  # otherwise the signal stays for a bridge that is slow; a later run sweeps it
+
+    threading.Thread(target=tidy, daemon=True).start()
 
 
 def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelled=lambda: False, timeout: int = 2400,
@@ -81,11 +103,10 @@ def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelle
     tmp = f("tmp")
     tmp.write_text(json.dumps({"id": jid, "model": model, "fallback": FALLBACK.get(model, MODEL), "effort": effort, "tools": "web" if web else "none"}), encoding="utf-8")
     os.replace(tmp, f("request.json"))
-    t0, pos, buf, result, gone = time.time(), 0, b"", None, None
+    t0, pos, buf, result, gone, done = time.time(), 0, b"", None, None, False
     try:
         while True:
             if cancelled():
-                f("cancel").touch()
                 raise InterruptedError
             if f("request.json").exists() and time.time() - t0 > 20:
                 raise CodeError("the Claude Code bridge did not pick up the request: restart the app with launch.cmd")
@@ -116,7 +137,6 @@ def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelle
             else:
                 gone = None
             if time.time() - t0 > timeout:
-                f("cancel").touch()
                 raise CodeError(f"Claude Code did not finish within {timeout // 60} minutes")
             time.sleep(0.7)
         if not result:
@@ -129,7 +149,10 @@ def call(prompt: str, system: str, effort: str = "high", on_event=None, cancelle
             raise CodeError(explain(str(result.get("result") or result.get("subtype") or "")))
         return result
     finally:
-        _cleanup(jid)
+        if result or done:
+            _cleanup(jid)
+        else:  # stopped by the user, too slow, or an error here: Claude must not go on alone and use up the plan
+            _stop(jid)
 
 
 def model_of(result: dict, model: str = MODEL) -> str:

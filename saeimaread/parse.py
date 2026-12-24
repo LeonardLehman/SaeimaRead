@@ -29,10 +29,14 @@ UP = "A-ZĀČĒĢĪĶĻŅŠŪŽ"
 LO = "a-zāčēģīķļņšūž"
 # "A. Vīksna (AS)."  "S. T. Levrence (PRO)."  "I. Lībiņa-Egnere (JV)."  "A. Vīksna. text…"
 MARKER = re.compile(
-    rf"^(?P<name>(?:[{UP}]\.\s?){{1,2}}[{UP}][{LO}]+(?:-[{UP}][{LO}]+)?)"
-    rf"(?:\s\((?P<aff>[^)]{{1,60}})\))?\.(?:\s+(?P<rest>.+))?$",
+    rf"^(?P<name>(?:(?:[{UP}]|D[zž])\.\s?){{1,2}}[{UP}][{LO}]+(?:-[{UP}][{LO}]+)?)"
+    rf"(?:\s\((?P<aff>[^)]{{1,160}})\))?\.(?:\s+(?P<rest>.+))?$",
     re.S,
 )
+# The same with a slip in it: no full stop at the end, no space after it, a full stop inside the brackets, or a surname
+# of two words ("H. Abu Meri (JV)."). Counts only when a deputy of the term has exactly this surname and initial.
+INITIALS = re.compile(rf"^(?P<initials>(?:(?:[{UP}]|D[zž])\.\s?){{1,3}})(?P<rest>[{UP}].*)$", re.S)
+AFTER_NAME = re.compile(rf"^\s?(?:\((?P<aff>[^)]{{1,160}})\)[\s.,]*|[.,][\s.,]*|\s(?=[{UP}])|$)(?P<rest>.*)$", re.S)
 # Full-name markers ("Eduards Zivtiņš.") only count when the name is a known person.
 FULLNAME = re.compile(rf"^(?P<name>[{UP}][{LO}]+ [{UP}][{LO}]+(?:-[{UP}][{LO}]+)?)\.(?:\s+(?P<rest>.+))?$", re.S)
 CHAIR = re.compile(r"^Sēdes vadītāj(?:s|a)\.\s*(?P<rest>.*)$", re.S)
@@ -46,6 +50,7 @@ AGENDA_MOTION = re.compile(r"(?:izslēgt no tās|iekļaut tajā)\s+(?:likumproje
 # AS, NA, JV, PRO, LPV, SV/AJ, ZZS, ST!, and earlier: SASKAŅA, KPV LV, JKP, AP!, V, LRA, NSL – all capitals
 FACTION_CODE = re.compile(r"[A-ZĀČĒĢĪĶĻŅŠŪŽ][A-ZĀČĒĢĪĶĻŅŠŪŽ!/ ]{0,11}")
 INDEPENDENT = re.compile(r"pie frakcijām nepieder", re.I)
+PARTY_NAMES = {"Konservatīvie", "PROGRESĪVIE"}  # written out instead of the code
 # typos and old names in the transcripts: "SASKA ŅA", "SAKAŅA", "SC" (Saskaņas centrs) are all SASKAŅA
 # and Titania's vote lists spell some codes their own way (a lone "." is a deputy outside the factions)
 FACTION_ALIAS = {"SASKA ŅA": "SASKAŅA", "SAKAŅA": "SASKAŅA", "SC": "SASKAŅA",
@@ -139,28 +144,53 @@ class Directory:
         self.other = [(old.split(), self.by_full[fold(new)]) for t in {d.get("term") for d in deputies}
                       for old, new in OTHER_NAMES.get(t, {}).items() if fold(new) in self.by_full]
 
-    def resolve(self, name: str) -> dict | None:
+    def slip(self, text: str) -> tuple[str, str | None, str] | None:
+        """(name, affiliation, rest) of a paragraph that opens with a deputy's name but breaks the usual form."""
+        m = INITIALS.match(text)
+        if not m:
+            return None
+        for d in self.deps:
+            if m["rest"].startswith(d["last"]) and _initial_fits(d, re.findall(r"\w+", m["initials"])[0]):
+                a = AFTER_NAME.match(m["rest"][len(d["last"]):])
+                if a:
+                    return d["name"], a["aff"] and a["aff"].strip(" ."), a["rest"]
+        return None
+
+    def resolve(self, name: str, outsider: bool = False) -> dict | None:
+        """outsider: the transcript gives this speaker an office outside the Saeima, so only an exact name counts
+        ("A. K. Kariņš (Ministru prezidents)" is not the deputy Zariņš)."""
         name = re.sub(r"\s+", " ", name).strip()
         if fold(name) in self.by_full:
             return self.by_full[fold(name)]
         parts = name.replace(". ", ".").replace(".", ". ").split()
-        initials = [p[0] for p in parts if p.endswith(".")]
+        initials = [p[:-1] for p in parts if p.endswith(".")]
         surname = fold(parts[-1])
         cands = [d for d in self.deps if fold(d["last"]) == surname]
         if not cands:
             cands = [d for (first, last), d in self.other if fold(last) == surname and
                      (fold(first) == fold(parts[0]) or fold(first)[:1] in map(fold, initials[:1]))]
-        if not cands:  # tolerate one-letter typos such as Pertaviča/Petraviča
-            cands = [d for d in self.deps if _close(fold(d["last"]), surname)]
+        if not cands and initials and not outsider:  # tolerate one-letter typos such as Pertaviča/Petraviča
+            cands = [d for d in self.deps if _close(fold(d["last"]), surname) and _initial_fits(d, initials[0])]
         if not cands and "-" in surname:  # married or changed names: "Ločmele-Luņova" is listed as Ločmele
             parts = surname.split("-")
             cands = [d for d in self.deps if any(fold(d["last"]) == x for x in parts) or fold(d["last"]) in (parts[0], parts[-1])]
         if not cands:  # ...or the list has the double name and the transcript one part
             cands = [d for d in self.deps if "-" in d["last"] and surname in fold(d["last"]).split("-")]
         if initials:
-            narrowed = [d for d in cands if fold(d["first"])[:1] == fold(initials[0])]
-            cands = narrowed or cands
+            narrowed = [d for d in cands if _initial_fits(d, initials[0])]
+            cands = narrowed or ([] if outsider else cands)
         return cands[0] if len(cands) == 1 else None
+
+
+def _initial_fits(d: dict, initial: str) -> bool:
+    """"K." and "A." both fit Arturs Krišjānis Kariņš."""
+    return any(fold(w).startswith(fold(initial)) for w in re.split(r"[\s-]+", d["first"]))
+
+
+def outside_office(aff: str | None) -> bool:
+    """The affiliation in the speaker's line is an office ("iekšlietu ministrs"), not a party or a post in the Saeima."""
+    return bool(aff) and not (FACTION_CODE.fullmatch(aff.strip()) or INDEPENDENT.search(aff) or "Saeima" in aff or "eatkarīg" in aff
+                              or aff.strip() in PARTY_NAMES)
 
 
 def _close(a: str, b: str) -> bool:
@@ -227,9 +257,13 @@ def parse_votes(votes_dir) -> list[dict]:
     d = ROOT / votes_dir
     items = vote_items((d / "agenda.html").read_text(encoding="utf-8", errors="replace"))
     pages = {f.stem: f.read_bytes().decode("latin-1") for f in d.glob("*.html") if f.name != "agenda.html"} or read(d)
-    out = [v for u in sorted(pages) if (v := parse_vote(u, pages[u], items.get(u, {})))]
-    out.sort(key=lambda v: v["time"] or "")
-    return out
+    # Titania can give a day's votes new ids afterwards: the pages saved under the old ones stay on disk but are no
+    # longer on the agenda. A few votes are also published twice, the same second and result under two ids.
+    out = {}
+    for u in sorted(pages):
+        if (not items or u in items) and (v := parse_vote(u, pages[u], items.get(u, {}))):
+            out.setdefault((v["time"], v["motive"], *v["totals"].values()) if v["time"] else u, v)
+    return sorted(out.values(), key=lambda v: v["time"] or "")
 
 
 # ---------------------------------------------------------------- speeches
@@ -242,7 +276,10 @@ def edited_parts(html: str) -> dict:
     # it is not debate, so cut it off (the same words near the top are only a jump link)
     i = body.rfind("Satura rādītājs")
     first_turn = body.find("Sēdes vadītāj")
-    if i > first_turn >= 0:  # the jump link comes before the chair opens the sitting; the appendix after the debate
+    # the jump link comes before the chair opens the sitting; the appendix after the debate. When nearly all speakers follow
+    # it, it is no appendix: the page of 23 Feb 2021 has its heading twice, and the sitting starts after the second
+    turns = lambda h: len(re.findall(rf"<p[^>]*>\s*(?:Sēdes vadītāj[sa]\.|(?:[{UP}]\.\s?){{1,2}}[{UP}][{LO}]+)", h))
+    if i > first_turn >= 0 and 2 * turns(body[:i]) >= turns(body[i:]):
         body = body[: max(body.rfind("<p", 0, i), body.rfind("<h", 0, i), body.rfind("<div", 0, i), 0)]
     return {"parts": [{"n": 1, "start": None, "end": None, "audio": None, "html": body}], "updated": None}
 
@@ -265,10 +302,13 @@ def parse_speeches(s: dict, directory: Directory) -> tuple[list[dict], list[dict
     cur = None
     agenda = {"title": "Sēdes atklāšana", "doc_nr": None}
     pending_floor = None  # last "Vārds deputātam …" announcement
+    # speakers this transcript introduces with an office; their later turns carry the name alone
+    offices = {fold(m["name"]).replace(" ", "") for p in t["parts"] for raw in re.findall(r"<p[^>]*>(.*?)</p>", p["html"], re.S)
+               if (m := MARKER.match(text_of(raw))) and outside_office(m["aff"])}
 
     def start(kind, name, aff, part, frac):
         nonlocal cur, pending_floor
-        dep = directory.resolve(name) if kind == "member" else None
+        dep = directory.resolve(name, fold(name).replace(" ", "") in offices) if kind == "member" else None
         if kind == "member" and dep is None:
             kind = "other"  # ministers, officials, guests – or a name we could not match
         cur = {
@@ -316,7 +356,8 @@ def parse_speeches(s: dict, directory: Directory) -> tuple[list[dict], list[dict
             ch = CHAIR.match(txt)
             mk = None if ch else MARKER.match(txt)
             fn = None
-            if not ch and not mk:
+            slip = None if ch or mk else directory.slip(txt)
+            if not ch and not mk and not slip:
                 fn = FULLNAME.match(txt)
                 if fn and not directory.by_full.get(fold(fn.group("name"))):
                     fn = None
@@ -326,6 +367,9 @@ def parse_speeches(s: dict, directory: Directory) -> tuple[list[dict], list[dict
             elif mk:
                 start("member", mk.group("name"), mk.group("aff"), part["n"], frac)
                 body = mk.group("rest") or ""
+            elif slip:
+                start("member", slip[0], slip[1], part["n"], frac)
+                body = slip[2]
             elif fn:
                 start("member", fn.group("name"), None, part["n"], frac)
                 body = fn.group("rest") or ""

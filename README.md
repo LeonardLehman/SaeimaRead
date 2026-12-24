@@ -108,10 +108,17 @@ Every answer is checked: the format, every speech id and bill number, quotes tha
 word, a source for every judged claim, valid URLs. Problems are dropped or downgraded and listed as
 warnings. Answers are stored in `data/enrichments/` (kept out of git), shown as AI-written next to the
 Saeima's data, never replace it, and can be deleted in Methods.
+When a rebuild gives speeches new numbers (an edited transcript replaces the unedited one, say), the ids cited in the
+stored answers are moved along by speaker and text (`saeimaread/relink.py`).
 
 **Fact-check statistics.** The claims the AI checked in debates on bills are added up per member (Members table and
 profile) and per party: supported, disputed, false, unverifiable. A bill with several answers counts once, by its
-newest one. Percentages appear from five claims on. Only analysed bills are covered, so it is a sample.
+newest one. Counts only, no percentages: only analysed
+bills are covered and the AI picks the claims, so the figures do not measure who is more truthful.
+
+**Votes cast** in Members and Parties is the share of all real votes held while a member had a seat, so absences count.
+The records do not say why somebody was absent. Dates of mandates given up and taken back are not published; somebody
+missing from the vote lists for more than five voting days in a row counts as not having the seat.
 
 **Several AIs.** The newest answer of each AI (model, effort, and whether it came from the API, a file or the
 clipboard) is kept. Buttons above the AI context choose which one to show; **Compare** puts two side by

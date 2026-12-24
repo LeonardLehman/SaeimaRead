@@ -1742,12 +1742,12 @@
    "sitting_title": null,
    "agenda_nr": null,
    "kind": "regular",
-   "transcript": "https://www.saeima.lv/lv/sasaukumi/12-saeima/stenogrammas/latvijas-republikas-12-saeimas-rudens-sesijas-sespadsmita-sede-2016-gada-1-decembri-parcelta-no-2016-gada-24-novembra/",
+   "transcript": "https://www.saeima.lv/lv/sasaukumi/12-saeima/stenogrammas/latvijas-republikas-12-saeimas-rudens-sesijas-septinpadsmita-sede-2016-gada-1-decembri/",
    "source": "edited",
-   "title": "Stenogramma: Latvijas Republikas 12.Saeimas rudens sesijas sešpadsmitā sēde 2016.gada 1.decembrī (pārcelta no 2016.gada 24.novembra)",
-   "date": "2016-11-24",
-   "path": "data/raw/transcripts/12/latvijas-republikas-12-saeimas-rudens-sesijas-sespadsmita-sede-2016-gada-1-decembri-parcelta-no-2016-gada-24-novembra.html",
-   "id": "12-2016-11-24-reg",
+   "title": "Stenogramma: Latvijas Republikas 12.Saeimas rudens sesijas septiņpadsmitā sēde 2016.gada 1.decembrī",
+   "date": "2016-12-01",
+   "path": "data/raw/transcripts/12/latvijas-republikas-12-saeimas-rudens-sesijas-septinpadsmita-sede-2016-gada-1-decembri.html",
+   "id": "12-2016-12-01-reg",
    "alternatives": []
   },
   {
@@ -1756,12 +1756,12 @@
    "sitting_title": null,
    "agenda_nr": null,
    "kind": "regular",
-   "transcript": "https://www.saeima.lv/lv/sasaukumi/12-saeima/stenogrammas/latvijas-republikas-12-saeimas-rudens-sesijas-septinpadsmita-sede-2016-gada-1-decembri/",
+   "transcript": "https://www.saeima.lv/lv/sasaukumi/12-saeima/stenogrammas/latvijas-republikas-12-saeimas-rudens-sesijas-sespadsmita-sede-2016-gada-1-decembri-parcelta-no-2016-gada-24-novembra/",
    "source": "edited",
-   "title": "Stenogramma: Latvijas Republikas 12.Saeimas rudens sesijas septiņpadsmitā sēde 2016.gada 1.decembrī",
+   "title": "Stenogramma: Latvijas Republikas 12.Saeimas rudens sesijas sešpadsmitā sēde 2016.gada 1.decembrī (pārcelta no 2016.gada 24.novembra)",
    "date": "2016-12-01",
-   "path": "data/raw/transcripts/12/latvijas-republikas-12-saeimas-rudens-sesijas-septinpadsmita-sede-2016-gada-1-decembri.html",
-   "id": "12-2016-12-01-reg",
+   "path": "data/raw/transcripts/12/latvijas-republikas-12-saeimas-rudens-sesijas-sespadsmita-sede-2016-gada-1-decembri-parcelta-no-2016-gada-24-novembra.html",
+   "id": "12-2016-12-01-reg-2",
    "alternatives": []
   },
   {
@@ -3764,6 +3764,20 @@
    "date": "2019-06-06",
    "path": "data/raw/transcripts/13/latvijas-republikas-13-saeimas-pavasara-sesijas-astotas-sedes-turpinajums-2019-gada-6-junija.html",
    "id": "13-2019-06-06-con",
+   "alternatives": []
+  },
+  {
+   "term": 13,
+   "sitting_page": null,
+   "sitting_title": null,
+   "agenda_nr": null,
+   "kind": "regular",
+   "transcript": "https://www.saeima.lv/lv/sasaukumi/13-saeima/stenogrammas/latvijas-republikas-13-saeimas-pavasara-sesijas-devita-sede/",
+   "source": "edited",
+   "title": "Stenogramma: Latvijas Republikas 13. Saeimas pavasara sesijas devītā sēde",
+   "date": "2019-06-06",
+   "path": "data/raw/transcripts/13/latvijas-republikas-13-saeimas-pavasara-sesijas-devita-sede.html",
+   "id": "13-2019-06-06-reg",
    "alternatives": []
   },
   {
@@ -9889,13 +9903,13 @@
    "sitting_page": null,
    "sitting_title": null,
    "agenda_nr": null,
-   "kind": "regular",
-   "transcript": "https://www.saeima.lv/lv/sasaukumi/14-saeima/stenogrammas/latvijas-republikas-14-saeimas-ziemas-sesijas-sespadsmita-sede-2023-gada-16-marta-2023-gada-9-marta-darba-kartiba/",
+   "kind": "extraordinary",
+   "transcript": "https://www.saeima.lv/lv/sasaukumi/14-saeima/stenogrammas/latvijas-republikas-14-saeimas-ziemas-sesijas-cetrpadsmita-arkartas-sede-2023-gada-8-un-9-marta/",
    "source": "edited",
-   "title": "Stenogramma: Latvijas Republikas 14. Saeimas ziemas sesijas sešpadsmitā sēde 2023. gada 16. martā (2023. gada 9. marta darba kārtība)",
-   "date": "2023-03-09",
-   "path": "data/raw/transcripts/14/latvijas-republikas-14-saeimas-ziemas-sesijas-sespadsmita-sede-2023-gada-16-marta-2023-gada-9-marta-darba-kartiba.html",
-   "id": "14-2023-03-09-reg",
+   "title": "Stenogramma: Latvijas Republikas 14. Saeimas ziemas sesijas četrpadsmitā (ārkārtas) sēde 2023. gada 8. un 9. martā",
+   "date": "2023-03-08",
+   "path": "data/raw/transcripts/14/latvijas-republikas-14-saeimas-ziemas-sesijas-cetrpadsmita-arkartas-sede-2023-gada-8-un-9-marta.html",
+   "id": "14-2023-03-08-ext",
    "alternatives": []
   },
   {
@@ -9924,6 +9938,20 @@
    "date": "2023-03-16",
    "path": "data/raw/transcripts/14/latvijas-republikas-14-saeimas-ziemas-sesijas-septinpadsmita-sede-2023-gada-16-marta.html",
    "id": "14-2023-03-16-reg",
+   "alternatives": []
+  },
+  {
+   "term": 14,
+   "sitting_page": null,
+   "sitting_title": null,
+   "agenda_nr": null,
+   "kind": "regular",
+   "transcript": "https://www.saeima.lv/lv/sasaukumi/14-saeima/stenogrammas/latvijas-republikas-14-saeimas-ziemas-sesijas-sespadsmita-sede-2023-gada-16-marta-2023-gada-9-marta-darba-kartiba/",
+   "source": "edited",
+   "title": "Stenogramma: Latvijas Republikas 14. Saeimas ziemas sesijas sešpadsmitā sēde 2023. gada 16. martā (2023. gada 9. marta darba kārtība)",
+   "date": "2023-03-16",
+   "path": "data/raw/transcripts/14/latvijas-republikas-14-saeimas-ziemas-sesijas-sespadsmita-sede-2023-gada-16-marta-2023-gada-9-marta-darba-kartiba.html",
+   "id": "14-2023-03-16-reg-2",
    "alternatives": []
   },
   {
@@ -13066,6 +13094,22 @@
   },
   {
    "term": 15,
+   "sitting_page": "https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/atbilzu-sniegsana-uz-deputatu-jautajumiem-2026-gada-3-decembri/",
+   "sitting_title": "2026. gada 3. decembra Saeimas jautājumu sēde",
+   "agenda_nr": "2dde8031-12a5-43d4-89b6-8f2cd59a3747",
+   "kind": "questions",
+   "transcript": "https://www.saeima.lv/lv/sasaukumi/15-saeima/stenogrammas/atbilzu-sniegsana-uz-deputatu-jautajumiem-202-6-gada-3-decembri/",
+   "source": "edited",
+   "title": "Stenogramma: Atbilžu sniegšana uz deputātu jautājumiem 202 6 . gada 3 . decembrī",
+   "date": "2026-12-03",
+   "path": "data/raw/transcripts/15/atbilzu-sniegsana-uz-deputatu-jautajumiem-202-6-gada-3-decembri.html",
+   "id": "15-2026-12-03-que",
+   "votes_dir": "data/raw/votes/15/2dde8031-12a5-43d4-89b6-8f2cd59a3747",
+   "vote_records": 0,
+   "alternatives": []
+  },
+  {
+   "term": 15,
    "sitting_page": "https://www.saeima.lv/lv/sasaukumi/15-saeima/saeimas-sedes/saeimas-2026-gada-26-novembra-karteja-sede/",
    "sitting_title": "2026. gada 26. novembra Saeimas kārtējā sēde",
    "agenda_nr": "0cfbb76e-7f7b-416b-b201-336d5aa08b7e",
@@ -13111,7 +13155,7 @@
    "path": "data/raw/transcripts/15/2026-12-10-090001.json",
    "id": "15-2026-12-10-reg-u",
    "votes_dir": "data/raw/votes/15/b80169a4-0e5d-4dc8-8449-8e899ae7c08e",
-   "vote_records": 45,
+   "vote_records": 164,
    "alternatives": [
     "https://www.saeima.lv/lv/sasaukumi/15-saeima/stenogrammas/latvijas-republikas-saeimas-2026-gada-10-decembra-sede/"
    ],
@@ -13128,11 +13172,11 @@
    "source": "unedited",
    "date": "2026-12-17",
    "title": "15. Saeimas 2026. gada 17. decembra (10. decembra sēdes turpinājuma) stenogrammas audio ieraksti un nerediģētais teksts",
-   "updated": "2026-12-17T15:34:02Z",
+   "updated": "2026-12-23T07:59:02Z",
    "path": "data/raw/transcripts/15/2026-12-17-085941.json",
    "id": "15-2026-12-17-con-u",
    "votes_dir": "data/raw/votes/15/b80169a4-0e5d-4dc8-8449-8e899ae7c08e",
-   "vote_records": 45,
+   "vote_records": 164,
    "alternatives": []
   }
  ],

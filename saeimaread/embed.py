@@ -30,7 +30,7 @@ MODELS = ROOT / "data" / "models"
 PASSAGE_WORDS = 60
 SENT = re.compile(r"[^.!?…\n]+(?:[.!?…]+|$)")
 # the solemn promise every deputy reads out when taking office says nothing about any debate
-OATH = re.compile(r"uzņemoties Saeimas deputāta amata pienākumus", re.I)
+OATH = re.compile(r"uzņemoties Saeimas deputāta (?:amata )?pienākumus", re.I)
 
 
 def passages(text: str) -> list[tuple[int, int]]:
@@ -109,13 +109,13 @@ def build(db: Path = ROOT / "data" / "saeima.db") -> None:
     reuse = {}
     if old_vec is not None:
         for i, p in enumerate(old_meta["passages"]):
-            reuse[(p[0], p[1], p[2], p[3])] = i
+            reuse[(p[1], p[2], p[3])] = i  # by the text, not the speech id, which can change
     plist, texts, todo = [], [], []
     for sid, text in rows:
         h = hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
         for a, b in passages(text):
-            key = (sid, h, a, b)
-            plist.append(list(key))
+            key = (h, a, b)
+            plist.append([sid, *key])
             if key not in reuse:
                 todo.append(len(plist) - 1)
                 texts.append(text[a:b])
@@ -123,7 +123,7 @@ def build(db: Path = ROOT / "data" / "saeima.db") -> None:
     vec = np.zeros((len(plist), 384), dtype=np.float16)
     if old_vec is not None:
         for i, p in enumerate(plist):
-            j = reuse.get(tuple(p))
+            j = reuse.get(tuple(p[1:]))
             if j is not None:
                 vec[i] = old_vec[j]
     t0, step = time.time(), 2048

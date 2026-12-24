@@ -19,6 +19,7 @@ import argparse
 import html as htmllib
 import json
 import re
+from datetime import date, timedelta
 from pathlib import Path
 
 from .common import RAW, ROOT, SAEIMA, TITANIA, fetch
@@ -28,7 +29,8 @@ INDEX.mkdir(parents=True, exist_ok=True)
 
 MONTHS = {"janv": 1, "febr": 2, "mart": 3, "apr": 4, "maij": 5, "jūn": 6, "jun": 6, "jūl": 7, "jul": 7,
           "aug": 8, "sept": 9, "okt": 10, "nov": 11, "dec": 12}
-DATE_RE = re.compile(r"(\d{4})\.?\s*(?:gada|g\.)\s*(\d{1,2})\.?\s*([a-zāčēģīķļņšūž]+)", re.I)
+# "2023. gada 8. un 9. martā" is a sitting over two days: the first one counts
+DATE_RE = re.compile(r"(\d{4})\s*\.?\s*(?:gada|g\.)\s*(\d{1,2})\s*\.?\s*(?:(?:un|,|–)\s*\d{1,2}\s*\.?\s*)*([a-zāčēģīķļņšūž]{3,})", re.I)
 
 
 def page_text(h: str) -> str:
@@ -37,13 +39,20 @@ def page_text(h: str) -> str:
 
 def parse_date(text: str, last: bool = True) -> str | None:
     found = []
-    for y, d, m in DATE_RE.findall(text.replace("-", " ").replace("\xa0", " ")):
+    text = re.sub(r"(20\d)\s(?=\d\s*\.?\s*gada)", r"\1", text.replace("-", " ").replace("\xa0", " "))  # "202 6 . gada"
+    for y, d, m in DATE_RE.findall(text):
         mm = next((v for k, v in MONTHS.items() if m.lower().startswith(k)), None)
         if mm:
             found.append(f"{int(y):04d}-{mm:02d}-{int(d):02d}")
     if not found:
         return None
     return found[-1] if last else found[0]
+
+
+def sitting_date(title: str) -> str | None:
+    """The day of a sitting from its title. A date in brackets is of the agenda or of an earlier plan:
+    "sēde 2023. gada 16. martā (2023. gada 9. marta darba kārtība)"."""
+    return parse_date(re.sub(r"\([^)]*\)", " ", title)) or parse_date(title)
 
 
 def kind_of(title: str) -> str:
@@ -120,18 +129,29 @@ def fetch_transcript(s: dict) -> None:
     else:
         h = fetch(s["transcript"], dest).decode()
         s["title"] = h1(h)
-        s["date"] = parse_date(s["title"]) or parse_date(slug(s["transcript"]))
+        # a title without a date: the chair opens with "Sāksim izskatīt 2019. gada 6. jūnija sēdes darba kārtību"
+        s["date"] = sitting_date(s["title"]) or parse_date(slug(s["transcript"])) \
+            or parse_date(page_text(h.split("<article", 1)[-1])[:1500], last=False)
+        if not s["date"]:
+            raise ValueError(f"no date in the title or the opening words: {s['title']!r}")
     s["kind"] = s["kind"] if s.get("kind") not in (None, "regular") else kind_of(s["title"] or "")
     s["path"] = str(dest.relative_to(ROOT)).replace("\\", "/")
 
 
 # ------------------------------------------------------------------ votes
+def still_changing(page: Path, day: str, days: int = 14) -> bool:
+    """Titania adds votes and results to an agenda during the sitting and in the days after it, so a copy saved
+    before that is over must be fetched again, however late the next update runs."""
+    return page.exists() and date.fromtimestamp(page.stat().st_mtime) <= date.fromisoformat(day) + timedelta(days=days)
+
+
 def fetch_votes(s: dict) -> None:
     if not s.get("agenda_nr"):
         return
     base = f"{TITANIA}/LIVS{s['term']}/saeimalivs2_dk.nsf"
     adir = RAW / "votes" / str(s["term"]) / s["agenda_nr"]
-    html = fetch(f"{base}/DK?ReadForm&nr={s['agenda_nr']}", adir / "agenda.html").decode("utf-8", "replace")
+    page = adir / "agenda.html"
+    html = fetch(f"{base}/DK?ReadForm&nr={s['agenda_nr']}", page, refresh=still_changing(page, s["date"])).decode("utf-8", "replace")
     unids = sorted(set(re.findall(r'addVotesLink\("[0-9A-F]{32}","([0-9A-F]{32})"', html)))
     for u in unids:
         fetch(f"{base}/0/{u}?OpenDocument", adir / f"{u}.html")
@@ -258,22 +278,40 @@ def fetch_births(deps: list[dict]) -> dict:
     # Wikidata for the rest (and as a check)
     import requests
 
-    q = """SELECT DISTINCT ?p ?lv ?en ?b WHERE { ?p p:P39/ps:P39 wd:Q21191589 . ?p wdt:P569 ?b .
+    q = """SELECT DISTINCT ?p ?lv ?en ?b ?term WHERE { ?p p:P39 ?s . ?s ps:P39 wd:Q21191589 . ?p wdt:P569 ?b .
+           OPTIONAL { ?s pq:P2937 ?t . ?t rdfs:label ?term FILTER(LANG(?term)="en") }
            OPTIONAL { ?p rdfs:label ?lv FILTER(LANG(?lv)="lv") } OPTIONAL { ?p rdfs:label ?en FILTER(LANG(?en)="en") } }"""
     r = requests.get("https://query.wikidata.org/sparql", params={"query": q}, timeout=120,
                      headers={"Accept": "application/sparql-results+json", "User-Agent": "SaeimaRead/0.1 (research)"})
     r.raise_for_status()
     (RAW / "wikidata").mkdir(parents=True, exist_ok=True)
     (RAW / "wikidata" / "saeima_births.json").write_text(r.text, encoding="utf-8")
-    wd = {}
-    for b in r.json()["results"]["bindings"]:
+    served: dict[str, set[int]] = {}
+    for d in deps:
+        served.setdefault(fold(d["name"]), set()).update({d["term"]}, d.get("other_terms") or [], (p["term"] for p in d.get("periods") or []))
+    for k, b in match_births(r.json()["results"]["bindings"], served).items():
+        out.setdefault(k, b)
+    return out
+
+
+def match_births(rows: list[dict], served: dict[str, set[int]]) -> dict[str, dict]:
+    """Wikidata's birth year for each name. Namesakes (three politicians are called Andris Bērziņš) are told apart
+    by the terms they served; if that doesn't settle it, no year is better than another person's."""
+    from .parse import fold
+
+    people: dict[str, dict[str, dict]] = {}
+    for b in rows:
         name = (b.get("lv") or b.get("en") or {}).get("value")
         if name and re.match(r"-?\d{4}-", b["b"]["value"]):  # "unknown value" comes back as a URI
-            wd.setdefault(fold(name), (int(b["b"]["value"][:4]), b["p"]["value"]))
-    for d in deps:
-        k = fold(d["name"])
-        if k not in out and k in wd:
-            out[k] = {"year": wd[k][0], "src": "Wikidata", "url": wd[k][1]}
+            p = people.setdefault(fold(name), {}).setdefault(b["p"]["value"], {"year": int(b["b"]["value"][:4]), "terms": set()})
+            if m := re.match(r"(\d+)", (b.get("term") or {}).get("value", "")):
+                p["terms"].add(int(m.group(1)))
+    out = {}
+    for k, mine in served.items():
+        like = [(len(p["terms"] & mine) / len(p["terms"] | mine), p["year"], url) for url, p in people.get(k, {}).items()]
+        best = [x for x in like if x[0] == max(like)[0]]
+        if len({year for _, year, _ in best}) == 1:
+            out[k] = {"year": best[0][1], "src": "Wikidata", "url": min(best)[2]}
     return out
 
 

@@ -297,9 +297,8 @@ def api_deputy(person: str, term: Term = 15):
     timeline = q(f"""SELECT date, sitting_id, SUM(words) w, COUNT(*) n FROM speeches WHERE {DEBATE} AND person=? AND term=?
                     GROUP BY sitting_id ORDER BY date""", person, term)
     positions = q(f"SELECT position, COUNT(*) n FROM speeches WHERE {DEBATE} AND person=? AND term=? GROUP BY position", person, term)
-    consistency = q("SELECT consistency, COUNT(*) n FROM speeches WHERE person=? AND term=? AND consistency IS NOT NULL GROUP BY consistency", person, term)
     speeches = q(f"""SELECT id, sitting_id, date, agenda, bill, topic, topic_src, position, position_src, role, words, heat, sentiment,
-                    sentiment_src, tone, summary, quote, quote_src, quote_ok, vote_cast, vote_motive, consistency, voice, faction, applause,
+                    sentiment_src, tone, summary, quote, quote_src, quote_ok, vote_cast, vote_motive, voice, faction, applause,
                     text FROM speeches WHERE kind='member' AND person=? AND term=? AND role IN ('debate','rapporteur')
                     ORDER BY date DESC, seq DESC LIMIT 60""", person, term)
     speeches_total = q("SELECT COUNT(*) n FROM speeches WHERE kind='member' AND person=? AND term=? AND role IN ('debate','rapporteur')", person, term)[0]["n"]
@@ -328,7 +327,7 @@ def api_deputy(person: str, term: Term = 15):
     from saeimaread import facts
 
     return {"facts": facts.of(term, q, "person", person), "person": pp, "records": rec, "terms": terms, "topics": topics, "timeline": timeline, "positions": positions,
-            "consistency": consistency, "speeches": _ai_answers(speeches, term), "speeches_total": speeches_total, "voting": vstats[0] if vstats else None,
+            "speeches": _ai_answers(speeches, term), "speeches_total": speeches_total, "voting": vstats[0] if vstats else None,
             "rebels": rebels, "rebels_total": rebels_total, "closest_outside": outside[:6], "furthest": similar[-6:][::-1] if similar else [],
             "words": distinctive_words(person, term, [w["text"] for w in words])}
 

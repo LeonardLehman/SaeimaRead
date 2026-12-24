@@ -524,6 +524,53 @@ class ClaudeCodeBridge(unittest.TestCase):
         # Haiku chosen: its own answer, though the digests of web pages are by Haiku too
         self.assertEqual(claude_code.model_of({"modelUsage": {"claude-haiku-5-5": {"outputTokens": 10}}}, "claude-haiku-5-5"), "claude-haiku-5-5")
 
+    def stopped(self, picked_up, **kw):
+        """Start a run that never ends and stop it: what the bridge finds in the folder after call() has returned."""
+        import json
+        import tempfile
+        import threading
+        import time
+        from unittest import mock
+
+        from saeimaread import claude_code
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        q = Path(d.name)
+        (q / "bridge.json").write_text(json.dumps({"time": time.time(), "claude": True}), encoding="utf-8")
+
+        def take():
+            while not (reqs := list(q.glob("*.request.json"))):
+                time.sleep(0.02)
+            reqs[0].rename(q / (reqs[0].name.split(".")[0] + ".started.json"))
+        if picked_up:
+            threading.Thread(target=take, daemon=True).start()
+        with mock.patch.object(claude_code, "QUEUE", q):
+            try:
+                claude_code.call("x", "y", **kw)
+            except (InterruptedError, claude_code.CodeError) as e:
+                error = e
+        return q, error
+
+    def test_stop_reaches_the_bridge(self):
+        import time
+        polls = iter([False])
+        for kw, kind in (({"cancelled": lambda: next(polls, True)}, InterruptedError), ({"timeout": 0.5}, RuntimeError)):
+            q, error = self.stopped(True, **kw)
+            self.assertIsInstance(error, kind)
+            time.sleep(1.2)  # the bridge looks every 0.7 seconds
+            signal = list(q.glob("*.cancel"))
+            self.assertEqual(len(signal), 1)   # still there for it to find
+            (q / signal[0].name.replace(".cancel", ".done.json")).write_text("{}", encoding="utf-8")
+            for _ in range(40):
+                if not list(q.glob("*.cancel")):
+                    break
+                time.sleep(0.1)
+            self.assertEqual([p.name for p in q.iterdir()], ["bridge.json"])   # and gone once the run has ended
+
+    def test_stop_before_it_started(self):
+        q, _ = self.stopped(False, cancelled=lambda: True)
+        self.assertEqual([p.name for p in q.iterdir()], ["bridge.json"])   # the request is withdrawn, so it never runs
+
     def test_signed_out_is_explained(self):
         from saeimaread import claude_code
         bad = {"type": "result", "subtype": "success", "is_error": True,
@@ -596,6 +643,109 @@ class ClaudeCodeBridge(unittest.TestCase):
         self.assertAlmostEqual(ask.cost({**u, "input_tokens": 200_000}, "claude-haiku-5-5"), 0.1)  # the long-prompt price
 
 
+class Speakers(unittest.TestCase):
+    """Who a turn in the transcript belongs to."""
+
+    def directory(self):
+        from saeimaread.parse import Directory
+        names = [("Ivars", "Zariņš"), ("Arturs Krišjānis", "Kariņš"), ("Hosams", "Abu Meri"), ("Raivis", "Kalējs"), ("Ritvars", "Jansons")]
+        return Directory([{"id": f"14-{l}", "name": f"{f} {l}", "first": f, "last": l, "faction_now": "JV", "term": 14} for f, l in names])
+
+    def test_guests_are_not_taken_for_deputies(self):
+        d = self.directory()
+        self.assertIsNone(d.resolve("S. Kariņš", outsider=True))
+        self.assertIsNone(d.resolve("J. Jansons", outsider=True))
+        self.assertEqual(d.resolve("R. Jansons")["name"], "Ritvars Jansons")
+        self.assertEqual(d.resolve("K. Kariņš")["name"], "Arturs Krišjānis Kariņš")   # known by the second first name
+        self.assertNotEqual((d.resolve("A. K. Kariņš") or {}).get("name"), "Ivars Zariņš")
+
+    def test_two_word_surname(self):
+        name, _, rest = self.directory().slip("H. Abu Meri (JV). Labdien, kolēģi!")
+        self.assertEqual((name.replace(" ", ""), rest.strip()), ("HosamsAbuMeri", "Labdien, kolēģi!"))
+
+    def test_dates_in_titles(self):
+        from saeimaread.crawl import parse_date, sitting_date
+        self.assertEqual(sitting_date("14. Saeimas ziemas sesijas sēde 2023. gada 8. un 9. martā"), "2023-03-08")
+        self.assertEqual(parse_date("Atbilžu sniegšana 202 6 . gada 3 . decembrī"), "2026-12-03")
+
+
+class Labels(unittest.TestCase):
+    def topic(self, text):
+        from saeimaread.label import topic_counts
+        return {k for k, n in topic_counts(text).items() if n}
+
+    def test_keywords_mean_what_they_say(self):
+        self.assertNotIn("tax", self.topic("Vidējais vecums šajā vidē"))
+        self.assertIn("tax", self.topic("VID pārbauda uzņēmumu"))
+        self.assertNotIn("defence", self.topic("Dzīvnieku aizsardzības likums un sociālās drošības pabalsts"))
+        self.assertIn("defence", self.topic("Aizsardzības ministrija un valsts drošība"))
+        self.assertNotIn("migration", self.topic("Mums trūkst vīzijas"))
+        self.assertNotIn("education", self.topic("Izglītības, kultūras un zinātnes komisija"))
+
+    def test_oaths_and_reports_are_no_debate(self):
+        from saeimaread.label import rule_labels
+        say = lambda t: rule_labels({"text": t, "words": len(t.split()), "agenda_title": "", "interjections": 0, "applause": 0}, "other", False)["role"]  # noqa: E731
+        self.assertEqual(say("Es, uzņemoties Saeimas deputāta amata pienākumus, Latvijas tautas priekšā zvēru būt uzticīgs Latvijai, stiprināt tās "
+                             "suverenitāti un latviešu valodu kā vienīgo valsts valodu, aizstāvēt Latviju kā neatkarīgu un demokrātisku valsti."), "procedural")
+        self.assertEqual(say("Kolēģi! " + "Vārds " * 90 + "1. – deputāta Bērziņa priekšlikums. Komisijā nav atbalstīts. 2. – Juridiskā biroja priekšlikums. "
+                             "Komisijā ir atbalstīts. Aicinu atbalstīt likumprojektu otrajā lasījumā."), "rapporteur")
+        self.assertEqual(say("Kolēģi! " + "Manuprāt, šis ir slikts likums, jo tas kaitē cilvēkiem. " * 12), "debate")
+
+
+class Births(unittest.TestCase):
+    def test_namesakes_are_told_apart_by_their_terms(self):
+        from saeimaread.crawl import match_births
+        row = lambda p, year, term, name="Andris Bērziņš": {"p": {"value": p}, "b": {"value": f"{year}-01-01T00:00:00Z"}, "lv": {"value": name}} | ({"term": {"value": f"{term}th Saeima"}} if term else {})
+        rows = [row("pm", 1951, 9), row("pm", 1951, 10), row("president", 1944, 10), *(row("doctor", 1955, t) for t in range(7, 13)),
+                row("minister", 1963, 11, "Andris Vilks"), row("minister", 1963, 12, "Andris Vilks"), row("other", 1962, 12, "Andris Vilks"),
+                row("a", 1950, 12, "Jānis Ozols"), row("b", 1960, 12, "Jānis Ozols"), row("c", 1970, None, "Anna Liepa")]
+        got = match_births(rows, {"andris berzins": {7, 8, 9, 10, 11, 12, 14}, "andris vilks": {12}, "janis ozols": {12}, "anna liepa": {13}, "nav tada": {12}})
+        self.assertEqual({k: v["year"] for k, v in got.items()}, {"andris berzins": 1955, "andris vilks": 1962, "anna liepa": 1970})
+
+
+class Relink(unittest.TestCase):
+    def test_a_vote_is_read_once(self):
+        """Titania gave the votes of 10 December 2026 new ids a week later; the old pages were still on disk."""
+        import tempfile
+
+        from saeimaread import parse
+        old, new, again = "A" * 32, "B" * 32, "C" * 32
+        page = 'Datums: 10.12.2026 09:06:00 Balsošanas motīvs: Par <x>voteFullListByNames=["1\xa4Ozols Jānis\xa4JV\xa4Par"];'
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for u in (old, new, again):
+                (d / f"{u}.html").write_bytes(page.encode("utf-8").replace("\xa4".encode("utf-8"), b"\xa4"))
+            (d / "agenda.html").write_text("".join(f'addVotesLink("{i * 32}","{u}");' for i, u in (("1", new), ("2", again))), encoding="utf-8")
+            self.assertEqual([(v["id"], v["totals"]["Par"]) for v in parse.parse_votes(d)], [(new, 1)])
+
+    def test_answers_follow_their_speeches(self):
+        import sqlite3
+        import tempfile
+
+        from saeimaread import db, relink
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            long = "Cienījamie kolēģi, šis likumprojekts skar katru ģimeni un tāpēc par to ir jārunā daudz plašāk nekā līdz šim"
+            said = {"a": [("15-2026-12-17-reg-u-0001", "A", "Labdien!"), ("15-2026-12-17-reg-u-0002", "B", long), ("15-2026-12-17-reg-u-0003", "C", "Pavisam cits teksts, kura vairs nav nekur"),
+                          ("15-2026-12-17-reg-u-0004", "D", "Pirmā daļa no garas runas, kas agrāk bija pārdalīta divās daļās")],
+                    "b": [("15-2026-12-17-reg-0001", "X", "Jauna runa"), ("15-2026-12-17-reg-0002", "A", "Labdien!"), ("15-2026-12-17-reg-0003", "B", long.replace("plašāk", "vairāk")),
+                          ("15-2026-12-17-reg-0004", "D", "Pirmā daļa no garas runas, kas agrāk bija pārdalīta divās daļās. " + "Un te ir otrā daļa. " * 9)]}
+            for name, rows in said.items():
+                con = sqlite3.connect(d / name)
+                con.executescript(db.SCHEMA)
+                con.execute("INSERT INTO sittings(id, term, date) VALUES('s',15,'2026-12-17')")
+                con.executemany("INSERT INTO speeches(id, sitting_id, term, date, speaker, text, words) VALUES(?,'s',15,'2026-12-17',?,?,?)", [(i, s, t, len(t.split())) for i, s, t in rows])
+                con.commit()
+                con.close()
+            f = d / "store" / "bill" / "15-1_Lp15" / "x.json"
+            f.parent.mkdir(parents=True)
+            f.write_text('["15-2026-12-17-reg-u-0001", "SPEECH:15-2026-12-17-reg-u-0002", "15-2026-12-17-reg-u-0003", "15-2026-12-17-reg-u-0004"]', encoding="utf-8")
+            relink.apply(relink.moves(d / "a", d / "b", d / "store"), d / "store")
+            want = '["15-2026-12-17-reg-0002", "SPEECH:15-2026-12-17-reg-0003", "15-2026-12-17-reg-u-0003-lost", "15-2026-12-17-reg-0004"]'
+            self.assertEqual(f.read_text(encoding="utf-8"), want)
+            self.assertEqual(relink.moves(d / "a", d / "b", d / "store"), {})   # nothing left to do
+
+
 class DataFixes(unittest.TestCase):
     def test_attendance_checks_are_not_votes(self):
         from saeimaread import db
@@ -630,6 +780,17 @@ class Votes(unittest.TestCase):
         self.assertEqual(con.execute("SELECT majority FROM party_votes WHERE nr=2 AND faction='JV'").fetchone(), (None,))  # a tie is no line
         self.assertEqual(con.execute("SELECT n, same FROM agreement WHERE a='a' AND b='d'").fetchone(), (2, 1))
         self.assertEqual(con.execute("SELECT votes, \"cast\" FROM voting_stats WHERE person='e'").fetchone(), (2, 1))
+
+    def test_absence_counts_but_not_the_time_without_a_seat(self):
+        from saeimaread import db
+        days = [f"2023-01-{i:02}" for i in range(1, 13)]
+        seen = {d: {"always"} for d in days}
+        for i in (0, 1, 4):
+            seen[days[i]].add("absent")      # missed two days in between
+        for i in (0, 11):
+            seen[days[i]].add("minister")    # gave up the seat and came back
+        held = db.in_office(seen)
+        self.assertEqual((len(held["always"]), len(held["absent"]), len(held["minister"])), (12, 5, 2))
 
     def test_attendance_checks_are_no_votes(self):
         con = self.db_with({"a": ("JV", "Reģistrējies"), "b": ("JV", "Nereģistrējies")})

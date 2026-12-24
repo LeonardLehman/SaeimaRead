@@ -19,33 +19,52 @@ from .common import PROCESSED, ROOT
 from .parse import day_of, fold, load_index
 
 # ------------------------------------------------------------------ taxonomy
+# Keywords match at the start of a word, in any case; "re:" marks a pattern. "aizsardzīb" alone is defence, but not in the
+# names of the laws on animal, consumer, data or environmental protection; "VID" is the tax office, "vide" is not.
+NOT_DEFENCE = "re:" + "".join(f"(?<!{w} )" for w in ("dzīvnieku", "tiesību", "vides", "dabas", "datu", "bērnu", "darba", "patērētāju",
+                                                    "satversmes", "interešu", "pieminekļu", "augu", "sociālās", "sociālā", "tiesiskās"))
+NOT_SECURITY = "re:" + "".join(f"(?<!{w} )" for w in ("sociālās", "sociālā", "sociālo", "satiksmes", "pārtikas", "ugunsdrošības", "produktu"))
 TOPICS = {
     "budget": ("Budget & public pay", ["budžet", "fiskāl", "deficīt", "valsts parād", "atlīdzīb", "algu iesaldē", "iesaldē", "ietaupī", "finanšu ministr", "nodrošinājuma rezerv"]),
-    "tax": ("Taxes", ["nodok", "nodokļ", "akcīz", "pievienotās vērtības", "iedzīvotāju ienākuma", "valsts ieņēmumu dienest", "VID"]),
+    "tax": ("Taxes", ["nodok", "nodokļ", "akcīz", "pievienotās vērtības", "iedzīvotāju ienākuma", "valsts ieņēmumu dienest", "re:(?-i:VID)(?!\\w)"]),
     "economy": ("Economy & business", ["ekonomik", "uzņēm", "investīc", "eksport", "konkurētspēj", "inflāc", "tautsaimniec", "bank", "kredīt", "biznes", "ražot"]),
     "energy": ("Energy & fuel", ["enerģ", "elektrīb", "elektroenerģ", "dabasgāz", "gāzes", "apkur", "degviel", "dīzeļ", "naftas", "Latvenergo", "vēja park", "atjaunojam"]),
     "transport": ("Transport & state companies", ["airBaltic", "Air Baltic", "Rail Baltica", "lidost", "satiksm", "transport", "dzelzceļ", "autoceļ", "kapitālsabiedrīb", "aviokompān"]),
-    "defence": ("Defence & security", ["aizsardzīb", "NATO", "armij", "bruņot", "drošīb", "zemessardz", "robežsard", "robež", "militār", "hibrīd", "kritiskās infrastruktūr"]),
+    "defence": ("Defence & security", [NOT_DEFENCE + "aizsardzīb", "NATO", "armij", "bruņot", NOT_SECURITY + "drošīb",
+                                     "zemessardz", "robežsard", "re:robež(?!ās)", "militār", "hibrīd", "kritiskās infrastruktūr"]),
     "foreign": ("Foreign affairs, Ukraine & Russia", ["Ukrain", "Krievij", "Baltkrievij", "sankcij", "agresor", "Eiropas Savienīb", "ārlietu", "ārpolitik", "Eiropas Komisij", "Kremļ"]),
-    "migration": ("Migration & citizenship", ["migrāc", "imigrāc", "migrant", "patvērum", "uzturēšanās atļauj", "vīz", "pilsonīb", "trešo valstu"]),
+    "migration": ("Migration & citizenship", ["migrāc", "imigrāc", "migrant", "patvērum", "uzturēšanās atļauj", "re:vīz(?!ij)", "pilsonīb", "trešo valstu"]),
     "health": ("Health", ["veselīb", "slimnīc", "mediķ", "ārst", "pacient", "onkoloģ", "farmāc", "medicīn", "diabēt"]),
     "social": ("Social welfare & pensions", ["pensij", "sociāl", "pabalst", "invaliditāt", "nabadzīb", "senior", "labklājīb", "minimālā alg", "minimālās alg"]),
-    "family": ("Family, gender & values", ["ģimen", "demogrāf", "dzimstīb", "laulīb", "dzimum", "Stambulas", "viendzimum", "partnerīb", "vērtīb"]),
+    "family": ("Family, gender & values", ["ģimen", "demogrāf", "dzimstīb", "laulīb", "dzimum", "Stambulas", "viendzimum",
+                                          "re:(?<!austrumu )(?<!privātās )(?<!privāto )(?<!stratēģisk[āo] )(?<!stratēģiskās )partnerīb",
+                                          "re:(?:tradicionāl\\w*|ģimenes|kristīg\\w*|morāl\\w*|konservatīv\\w*) vērtīb"]),
     "education": ("Education & science", ["izglītīb", "skolēn", "skolotāj", "skol", "augstskol", "universitāt", "student", "zinātn", "akreditāc", "akadēmisk"]),
     "language": ("Language, culture & media", ["valsts valod", "latviešu valod", "krievu valod", "divvalodīb", "kultūr", "autortiesīb", "mediju", "plašsaziņ", "teātr", "film", "radio"]),
     "justice": ("Justice, courts & crime", ["tiesnes", "tiesu sistēm", "tiesu var", "prokur", "krimināl", "noziedz", "policij", "cietum", "ieslodz", "apcietin", "korupc", "KNAB", "ieroč"]),
-    "environment": ("Environment, forests & climate", ["vides", "dabas", "dabu", "mež", "klimat", "aizsargājam", "mikroliegum", "Natura", "biodaudzveid", "emisij", "zaļā kurs", "energoefektivit", "ērgļ", "putn"]),
-    "agriculture": ("Agriculture & rural areas", ["lauksaimn", "zemnie", "lauku saimniec", "pārtik", "zivsaimn", "biškop", "lopkop"]),
+    "environment": ("Environment, forests & climate", ["vides", "dabas", "dabu", "re:mež(?!eck|apark)", "klimat", "aizsargājam", "mikroliegum", "re:(?-i:Natura)", "biodaudzveid", "emisij", "zaļā kurs", "energoefektivit", "ērgļ", "putn"]),
+    "agriculture": ("Agriculture & rural areas", ["lauksaimn", "re:zemnie(?!ku savienīb)", "lauku saimniec", "pārtik", "zivsaimn", "biškop", "lopkop"]),
     "regional": ("Municipalities & regions", ["pašvaldīb", "reģion", "novad", "administratīvi teritoriāl", "Latgal", "dzīvesviet"]),
     "governance": ("State administration & democracy", ["valsts pārvald", "ierēdn", "civildienest", "birokrāt", "vēlēšan", "kārtības rull", "ētikas kodeks", "Valsts kancelej", "referendum"]),
 }
 TOPIC_LABELS = {k: v[0] for k, v in TOPICS.items()} | {"other": "Other / procedure"}
-TOPIC_RE = {k: re.compile(r"(?<![\wāčēģīķļņšūž])(?:" + "|".join(re.escape(w) for w in v[1]) + ")", re.I) for k, v in TOPICS.items()}
+TOPIC_RE = {k: re.compile(r"(?<![\wāčēģīķļņšūž])(?:" + "|".join(w[3:] if w.startswith("re:") else re.escape(w) for w in v[1]) + ")", re.I)
+            for k, v in TOPICS.items()}
+# The names of the committees are lists of topics, said in every report whatever it is about; the greens' party has the farmers' name
+NAMES = re.compile(r"(?:Budžeta un finanšu \(nodokļu\)|Izglītības, kultūras un zinātnes|Tautsaimniecības, agrārās, vides un reģionālās politikas|"
+                   r"Sociālo un darba lietu|Aizsardzības, iekšlietu un korupcijas novēršanas|Valsts pārvaldes un pašvaldības|"
+                   r"Cilvēktiesību un sabiedrisko lietu|Nacionālās drošības|Eiropas lietu|Pilsonības, migrācijas un sabiedrības saliedētības|"
+                   r"Ilgtspējīgas attīstības) (?:apakš)?komisij\w*", re.I)
 
 # hand-label topics (first prototype) -> this taxonomy
 HAND_TOPIC = {"aviation": "transport", "pay": "budget", "tax": "tax", "language": "language", "values": "family",
               "climate": "environment", "nature": "environment", "justice": "justice", "migration": "migration",
               "ukraine": "foreign", "culture": "language", "security": "defence", "social": "social", "governance": "governance"}
+# Several of those labels cover more than one topic here ("Social welfare, health & pensions"): the rules choose among them.
+# Without this a hand-labelled sitting would seem to have no debate on health, education or energy at all.
+HAND_COVERS = {"social": ("health",), "climate": ("energy",), "nature": ("agriculture",), "migration": ("education",),
+               "governance": ("regional",), "tax": ("energy", "economy"), "pay": ("economy", "social"), "aviation": ("economy",),
+               "language": ("education",), "culture": ("education",), "values": ("education", "social")}
 
 # ------------------------------------------------------------------ rules
 # (?<!…) = start of a word, so "atbalstīšu" does not match inside "neatbalstīšu"
@@ -63,6 +82,13 @@ IN_IF = re.compile(WB + r"ja(?![\wāčēģīķļņšūž])[^.!?,;:–]*$", re.I)
 AT_LEAST = re.compile(WB + r"(?:vismaz|tad jau)", re.I)  # "then at least support this one" is about the item itself
 OTHERWISE = re.compile(WB + r"(?:pretējā gadījumā|(?<!visādi )citādi)", re.I)  # "visādi citādi" = "in all other respects"
 RAPPORTEUR = re.compile(r"komisijas vārdā|komisija (?:\d+\.|šā gada|izskatīja|ir izskatījusi|atbalstīja|aicina|ierosina)", re.I)
+# A report on proposals or readings, wherever in the speech it says so (the committee's name often comes after the first lines)
+REPORT_SAYS = re.compile(r"komisijas vārdā (?:es )?(?:aicin|lūdz)|skatām likumprojektu|strādājam ar likumprojektu|priekšlikumu iesniegšanas termiņ|"
+                         r"komisijā (?:šis priekšlikums |tas )?(?:ir |nav |netika |tika )?(?:daļēji )?atbalstīts", re.I)
+REPORT_ITEM = re.compile(r"(?<!\d)\d{1,3}\.\s*(?:–|ir)\s[^.]{3,140}priekšlikums", re.I)  # "12. – Juridiskā biroja priekšlikums"
+REPORT_READING = re.compile(r"(?:pirmajā|otrajā|trešajā|galīgajā),? ?(?:galīgajā,? )?lasījumā", re.I)
+REPORT_CALL = re.compile(r"(?:aicin\w*|lūdz\w*)[^.!?]{0,60}(?:atbalstīt|balsot)", re.I)
+OATH = re.compile(r"uzņemoties Saeimas deputāta (?:amata )?pienākumus", re.I)
 PROCEDURAL = re.compile(r"^(?:Priekšlikumu iesniegšanas termiņ|Paldies\.?$|Jā\.?$|Kolēģi, reģistrējuš|\d{1,2}\.|.*\bpulcēties\b|.*\bsanāksm)", re.I)
 INSULT = re.compile(r"(?<![\wāčēģīķļņšūž])(?:meli|melo|absurd|teātr|murg|brāķ|kaun|nekrietn|aroganc|arogant|izšķērd|apkaunoj|muļķ|ņirg|cinism|liekulīb)", re.I)
 NEG = re.compile(r"(?<![\wāčēģīķļņšūž])(?:slikt|meli|absurd|izšķērd|kaun|neefektīv|problēm|kļūd|nepieņemam|nekvalitatīv|brāķ|murg|krīz|bankrot|zaudējum|katastrof|nožēl|skandal|nekrietn|arogan|bezatbildīg|neizdarīb|nolemt|apdraud|trūkst|diemžēl|pret)", re.I)
@@ -106,16 +132,29 @@ def pick_quote(text: str, topic: str, call_pos: int) -> str | None:
     return best
 
 
+def is_report(text: str) -> bool:
+    """A committee's report, not the speaker's own view."""
+    if RAPPORTEUR.search(text[:400]):
+        return True
+    says = len(REPORT_SAYS.findall(text))
+    return says >= 2 or len(REPORT_ITEM.findall(text)) >= 2 or bool(says and REPORT_READING.search(text) and REPORT_CALL.search(text))
+
+
+def topic_counts(text: str) -> Counter:
+    text = NAMES.sub(" ", text)
+    return Counter({k: len(r.findall(text)) for k, r in TOPIC_RE.items()})
+
+
 def rule_labels(sp: dict, agenda_topic: str, from_title: bool = True) -> dict:
     text, words = sp["text"], max(sp["words"], 1)
     first = text.strip().split("\n")[0]
-    if words < 25 or (words < 60 and PROCEDURAL.search(first)):
+    if words < 25 or (words < 60 and PROCEDURAL.search(first)) or (words < 150 and OATH.search(text)):
         role = "procedural"
-    elif RAPPORTEUR.search(text[:400]):
+    elif is_report(text):
         role = "rapporteur"
     else:
         role = "debate"
-    scores = Counter({k: len(r.findall(text)) for k, r in TOPIC_RE.items()})
+    scores = topic_counts(text)
     best, n = scores.most_common(1)[0] if scores else ("other", 0)
     if agenda_topic != "other" and (from_title or n == 0):
         # an agenda title that names a topic is strong evidence; a broad debate (e.g. confidence in a
@@ -143,9 +182,10 @@ def agenda_topics(speeches: list[dict]) -> dict[str, tuple[str, bool]]:
     out = {}
     for title in {s["agenda_title"] for s in speeches}:
         body = title * 3 + " " + " ".join(s["text"] for s in speeches if s["agenda_title"] == title and s["kind"] == "member")[:20000]
-        sc = Counter({k: len(r.findall(title)) * 4 + len(r.findall(body)) for k, r in TOPIC_RE.items()})
+        in_title, sc = topic_counts(title), topic_counts(body)
+        sc.update({k: 4 * n for k, n in in_title.items()})
         best, n = sc.most_common(1)[0]
-        out[title] = (best if n >= 2 else "other", bool(TOPIC_RE[best].search(title)))
+        out[title] = (best if n >= 2 else "other", bool(in_title[best]))
     return out
 
 
@@ -226,7 +266,12 @@ def label_sitting(s: dict) -> tuple[list[dict], list[dict]]:
         h = hand.get(sp["id"][-4:])
         if h:
             evals.append({"rules": dict(lab), "hand": h, "words": sp["words"]})
-            lab.update({"role": h.get("role", lab["role"]), "topic": HAND_TOPIC.get(h.get("t"), lab["topic"]), "topic_src": "hand"})
+            topic = HAND_TOPIC.get(h.get("t"), lab["topic"])
+            if lab["topic"] in HAND_COVERS.get(h.get("t"), ()):
+                topic = lab["topic"]
+            lab.update({"role": h.get("role", lab["role"]), "topic": topic, "topic_src": "hand"})
+            if OATH.search(sp["text"]) and sp["words"] < 150:
+                lab["role"] = "procedural"
             if h.get("p"):
                 lab.update({"position": h["p"], "position_src": "hand"})
             if h.get("s") is not None:

@@ -23,6 +23,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .common import RAW, ROOT, TITANIA, _session, fetch, throttle
+from .crawl import still_changing
 from .parse import fold
 
 INDEX = ROOT / "data" / "index"
@@ -177,7 +178,6 @@ def parse_agenda(h: str) -> list[dict]:
 def fetch_agendas(terms: list[int], sittings: list[dict]) -> list[dict]:
     """One record per agenda item of every loaded sitting day: date, bill number, title, outcome."""
     out = []
-    recent = (date.today() - timedelta(days=21)).isoformat()
     days = {(s["term"], s["date"]) for s in sittings if s.get("date") and s["term"] in terms}
     for term in sorted(terms):
         try:
@@ -187,9 +187,9 @@ def fetch_agendas(terms: list[int], sittings: list[dict]) -> list[dict]:
             continue
         for _, day in sorted(d for d in days if d[0] == term):
             for nr in cal.get(day, []):
+                page = RAW / "votes" / str(term) / nr / "agenda.html"
                 try:
-                    h = fetch(f"{_dk(term)}/DK?ReadForm&nr={nr}", RAW / "votes" / str(term) / nr / "agenda.html",
-                              refresh=day >= recent).decode("utf-8", "replace")
+                    h = fetch(f"{_dk(term)}/DK?ReadForm&nr={nr}", page, refresh=still_changing(page, day)).decode("utf-8", "replace")
                 except Exception as e:
                     print(f"  ! agenda {term} {day}: {type(e).__name__}: {e}")
                     continue

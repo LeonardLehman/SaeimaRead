@@ -479,16 +479,16 @@ async function members(person) {
   const inGroup = d => (groups.find(g => g[0] === st.who) || groups[0] || [, , () => true])[2](d);
   const voted = deps.some(d => d.participation != null);
   const checked = deps.some(d => d.facts);
-  deps.forEach(d => { const f = d.facts; d.claims = f?.n; d.claims_true = enough(f) ? f.supported / f.n : null; d.claims_false = enough(f) ? f.false / f.n : null; });
+  deps.forEach(d => { const f = d.facts; d.claims = f?.n; d.claims_true = f?.supported; d.claims_false = f?.false; });
   const cols = [
     ['name', L`Member`], ['faction', L`Party`], ['age', L`Age`, L`Age this year, from the birth year (CVK 2026 candidate data, or Wikidata for earlier members)`],
     ['speeches', L`Speeches`], ['words', L`Words`], ['top_topic', L`Main topic`],
     ['years_total', L`Years in Saeima`, L`All terms served since 1993, from the Saeima profile`],
     ['words_per_year', L`Words / year`, L`Debate words per year served in the Saeima, counted over the terms loaded here (12th–15th). Very short tenures extrapolate a few weeks.`],
     ['heat', L`Heat`, L`Heat of the words: exclamations, interjections, sharp language (0–1)`],
-    ...(voted ? [['participation', L`Votes cast`, L`Share of the votes this member took part in`], ['with_faction', L`With party`, L`How often they voted like their own party's majority`]] : []),
+    ...(voted ? [['participation', L`Votes cast`, L`Share of the votes held while the member had a seat in which they voted for, against or abstained. Absences count as not voting; the records don't say why somebody was absent.`], ['with_faction', L`With party`, L`How often they voted like their own party's majority`]] : []),
     ...(checked ? [['claims', L`Claims`, L`Factual claims in this member's speeches that an AI checked. Only debates on bills with an AI answer are covered.`],
-      ['claims_true', L`True`, L`Share of the checked claims that sources support. Shown from ${FEW} claims.`], ['claims_false', L`False`, L`Share of the checked claims that sources contradict; disputed and unverifiable claims are counted apart. Shown from ${FEW} claims.`]] : [])];
+      ['claims_true', L`True`, L`How many of the checked claims the AI's sources support. A count, not a score: it depends on which bills were analysed here.`], ['claims_false', L`False`, L`How many of the checked claims the AI's sources contradict; disputed and unverifiable claims are counted apart. A count, not a score: it depends on which bills were analysed here.`]] : [])];
   const numeric = new Set(['age', 'speeches', 'words', 'years_total', 'words_per_year', 'heat', 'participation', 'with_faction', 'claims', 'claims_true', 'claims_false']);
   view.innerHTML = `
   <div class="head"><h1>${L`Members`}</h1><p>${term === 15 ? L`"New" means the Saeima's own profile lists no earlier term.` : L`Deputies of the ${ord(term)} Saeima, including those who left during the term.`} ${L`Names can be typed without diacritics (<i>stepanenko</i> finds Stepaņenko). Click a column to sort.`}</p>
@@ -508,7 +508,7 @@ async function members(person) {
       ${n(d, 'age', d.age ?? '–')}${n(d, 'speeches', num(d.speeches))}${n(d, 'words', num(d.words))}<td>${d.top_topic ? topicLink(d.top_topic) : '–'}</td>
       ${n(d, 'years_total', yrs(d.years_total))}${n(d, 'words_per_year', num(d.words_per_year))}${n(d, 'heat', d.heat == null ? '–' : dec(d.heat.toFixed(2)))}
       ${voted ? n(d, 'participation', pct(d.participation)) + n(d, 'with_faction', pct(d.with_faction)) : ''}
-      ${checked ? n(d, 'claims', d.claims || '–') + ['claims_true', 'claims_false'].map(k => n(d, k, pct(d[k]), d.facts ? `data-tip="${esc(factTip(d.facts))}"` : '')).join('') : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? L`Nobody in this group matches, but ${hidden} other ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : L`Nobody matches.`}</td></tr>`;
+      ${checked ? n(d, 'claims', d.claims || '–') + ['claims_true', 'claims_false'].map(k => n(d, k, d[k] ?? '–', d.facts ? `data-tip="${esc(factTip(d.facts))}"` : '')).join('') : ''}</tr>`).join('') || `<tr><td colspan="${cols.length}">${hidden ? L`Nobody in this group matches, but ${hidden} other ${hidden > 1 ? 'members do' : 'member does'}. <button class="link" id="mall">Show everyone</button>` : L`Nobody matches.`}</td></tr>`;
     if ($('#mall')) $('#mall').onclick = () => { st.who = 'all'; draw(); };
     sortables();
   };
@@ -519,18 +519,19 @@ async function members(person) {
 }
 
 // ---- fact-check statistics: the claims AI answers checked, counted per member or party
-const FEW = 5;  // below this a percentage says nothing
-const enough = c => !!c && c.n >= FEW;
+// Counts only, no percentages: the AI chose the claims, in the few debates somebody had analysed
 const FACTS = ['supported', 'disputed', 'false', 'unverifiable'];
 const factTip = c => `<b>${L`${c.n} claims checked`}</b><br>${FACTS.map(k => `${VERDICT[k][1]}: ${c[k]}`).join('<br>')}`;
 const factBar = c => c.n ? `<span class="fbar" data-tip="${esc(factTip(c))}">${FACTS.filter(k => c[k]).map(k => `<i class="${VERDICT[k][0]}" style="flex-grow:${c[k]}"></i>`).join('')}</span>` : '';
-const factLegend = c => `<div class="legend">${FACTS.map(k => `<span><i class="sw f-${VERDICT[k][0]}"></i>${VERDICT[k][1]} <b>${c[k]}</b>${enough(c) ? ` (${pct(c[k] / c.n)})` : ''}</span>`).join('')}</div>`;
-const factNote = f => `<p class="small">${L`An AI picked out the factual claims in the speeches and checked them on the web. Only debates on the ${f.bills} bills with an AI answer are covered: ${f.read} of ${f.speeches} debate speeches here. This is a sample, and the verdicts can be wrong: open the sources. Disputed and unverifiable claims are not counted as false.`}</p>`;
+const factLegend = c => `<div class="legend">${FACTS.map(k => `<span><i class="sw f-${VERDICT[k][0]}"></i>${VERDICT[k][1]} <b>${c[k]}</b></span>`).join('')}</div>`;
+const factNote = f => `<p class="small">${f.claims?.length ? L`Checked by ${[...new Set(f.claims.map(c => c.model).filter(Boolean))].map(esc).join(', ')}.` + ' ' : ''}${L`An AI picked out the factual claims in the speeches and checked them on the web. Only debates on the ${f.bills} bills with an AI answer are covered: ${f.read} of ${f.speeches} debate speeches here. This is a sample, and the verdicts can be wrong: open the sources. Disputed and unverifiable claims are not counted as false.`}</p>`;
+const factKpi = c => `<div class="kpi" data-tip="${esc(factTip(c))}"><b>${c.n}</b><span>${L`claims checked by an AI: ${c.supported} supported, ${c.false} false`}</span></div>`;
+const factAll = a => L`All members together: ${num(a.n)} claims, of them ${num(a.supported)} supported, ${num(a.disputed)} disputed, ${num(a.false)} false.`;
 function factSection(f) {
   if (!f.bills) return '';
   const c = f.counts;
-  return `<section class="card"><h3>${L`How often their claims are true`}</h3>
-   ${c.n ? `${factBar(c)}${factLegend(c)}<p class="small">${enough(c) ? L`All members together: ${pct(f.all.supported / f.all.n)} supported, ${pct(f.all.disputed / f.all.n)} disputed, ${pct(f.all.false / f.all.n)} false.` : L`Too few claims for percentages (at least ${FEW} are needed).`}</p>` : `<p class="small">${L`No checked claims by this member yet.`}</p>`}
+  return `<section class="card"><h3>${L`What AI fact-checks of their claims found`}</h3>
+   ${c.n ? `${factBar(c)}${factLegend(c)}<p class="small">${factAll(f.all)}</p>` : `<p class="small">${L`No checked claims by this member yet.`}</p>`}
    ${factNote(f)}
    ${c.n ? `<details id="fclaims"><summary>${L`The ${c.n} checked claims`}</summary><div class="chips">${['all', ...FACTS].filter(k => k === 'all' || c[k]).map(k => `<button class="chip" data-v="${k}" aria-pressed="${k === 'all'}">${k === 'all' ? L`All` : VERDICT[k][1]} ${k === 'all' ? c.n : c[k]}</button>`).join('')}</div><div id="flist"></div></details>` : ''}</section>`;
 }
@@ -554,7 +555,6 @@ async function profile(person, note) {
   const tp = d.topics.filter(t => t.term === term && t.topic !== 'other'), mx = tp[0]?.w || 1;
   const prevTopics = d.topics.filter(t => prevT && t.term === prevT.term && t.topic !== 'other').slice(0, 5);
   const pos = Object.fromEntries(d.positions.map(p => [p.position, p.n]));
-  const cons = Object.fromEntries(d.consistency.map(p => [p.consistency, p.n]));
   const mxW = Math.max(...d.timeline.map(x => x.w), 1);
   view.innerHTML = `<p><a href="#members">${L`← All members`}</a></p>
   <div class="head"><h1>${esc(rec.name)} ${term === 15 ? badge(rec) : ''}</h1>
@@ -568,9 +568,8 @@ async function profile(person, note) {
     <div class="kpi"><b>${yrs(P?.years_total)}</b><span>${L`in the Saeima, all terms (${(P?.terms || []).map(ord).join(', ')})`}</span></div>
     <div class="kpi" data-tip="${L`Debate words spoken in the 12th–15th Saeima divided by the time served in those terms${P?.years_loaded < .5 ? L`. Short tenure: extrapolated from a few weeks.` : ''}`}"><b>${num(P?.words_per_year)}</b><span>${L`words per year in the Saeima${P?.wpy_rank && P.years_loaded >= .5 ? ` ${L`· #${P.wpy_rank} of ${P.wpy_of}`}` : ''}`}</span></div>
     <div class="kpi"><b>${cur.heat == null ? '–' : dec(cur.heat.toFixed(2))}</b><span>${L`average heat of words`}</span></div>
-    ${d.voting ? `<div class="kpi"><b>${pct(d.voting.cast / d.voting.votes)}</b><span>${L`of ${d.voting.votes} votes cast`}</span></div><div class="kpi"><b>${pct(d.voting.with_faction)}</b><span>${L`votes with own party's majority`}</span></div>` : ''}
-    ${(cons.consistent || cons.contradicts) ? `<div class="kpi"><b>${cons.consistent || 0}/${(cons.consistent || 0) + (cons.contradicts || 0) + (cons.partly || 0)}</b><span>${L`stated positions matched the vote`}</span></div>` : ''}
-    ${enough(d.facts.counts) ? `<div class="kpi"><b>${pct(d.facts.counts.supported / d.facts.counts.n)}</b><span>${L`of ${d.facts.counts.n} checked claims true, ${pct(d.facts.counts.false / d.facts.counts.n)} false`}</span></div>` : ''}
+    ${d.voting ? `<div class="kpi" data-tip="${L`Absent from ${num(d.voting.votes - d.voting.present)} votes, present but did not vote in ${num(d.voting.present - d.voting.cast)}. The records don't say why somebody was absent.`}"><b>${pct(d.voting.cast / d.voting.votes)}</b><span>${L`took part in ${num(d.voting.cast)} of the ${num(d.voting.votes)} votes held while in office`}</span></div><div class="kpi"><b>${pct(d.voting.with_faction)}</b><span>${L`votes with own party's majority`}</span></div>` : ''}
+    ${d.facts.counts.n ? factKpi(d.facts.counts) : ''}
    </div>
    ${factSection(d.facts)}
    <div class="prof">
@@ -586,7 +585,7 @@ async function profile(person, note) {
      ${prevT ? `<h3 style="margin-top:14px">${L`In the ${prevT.term}th Saeima`}</h3><p class="small">${L`${prevT.speeches} debate speeches, ${num(prevT.words)} words. Main topics: ${prevTopics.map(t => esc(T(t.topic))).join(', ') || '–'}.`}</p>` : ''}
     </div>
     <div class="card"><h3>${L`Speeches`}</h3><p class="small">${L`${d.speeches_total > d.speeches.length ? L`The newest ${d.speeches.length} of ${num(d.speeches_total)}.` : L`Newest first.`} Labels marked <span class="badge src">rules</span> are automatic.`}</p>
-     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : ''}<span>${topicLink(s.topic)}</span>${srcBadge(s.topic_src)}<span>${esc(tr(s.role))}</span>${s.vote_cast ? `<span>${L`voted <b>${esc(voteWord(s.vote_cast))}</b>${s.consistency ? ' (' + esc(tr(s.consistency)) + ')' : ''}`}</span>` : ''}${s.applause ? `<span>${L`${s.applause} applause`}</span>` : ''}</div>
+     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : ''}<span>${topicLink(s.topic)}</span>${srcBadge(s.topic_src)}<span>${esc(tr(s.role))}</span>${s.vote_cast ? `<span>${L`voted <b>${esc(voteWord(s.vote_cast))}</b>`}</span>` : ''}${s.applause ? `<span>${L`${s.applause} applause`}</span>` : ''}</div>
        <div style="font-size:13px;margin-top:2px">${s.bill ? `<a class="tlink" href="${billHref(s.bill)}">${esc(s.agenda)}</a> <span class="small nb">${esc(s.bill)}</span> ${aiBadge(s)}` : esc(s.agenda)}</div>
        ${s.summary ? `<p style="margin:4px 0">${esc(s.summary)}</p>` : ''}
        <p class="ctx">${esc(s.pre)}${s.hit ? qmark(s.hit, s.quote_src) : ''}${esc(s.post)}</p>
@@ -1084,8 +1083,8 @@ async function parties(arg) {
   <div class="grid"><div class="card span-all"><h3>${L`Who fills the debate`}</h3><p class="small">${L`Bar: share of all debate words. Thin grey line: share of the seats. A longer bar than line means the party speaks more than its size.`}</p>
    <div class="hbars wide">${hbars(P.map(p => ({label: `${sw(p.faction)}${partyLink(p.faction)}`, v: p.word_share, b: p.seat_share, color: fc(p.faction), tip: `<b>${esc(fname(p.faction))}</b><br>${L`${pct(p.word_share, 1)} of the words, ${pct(p.seat_share, 1)} of the seats`}<br>${L`${num(p.speeches)} speeches, ${num(p.words)} words`}`})), mx, v => pct(v, 1))}</div></div></div>
   <div class="card" style="margin-top:16px"><h3>${L`Side by side`}</h3><p class="small">${d.seats_now ? L`Seats are today's.` : L`This term is over: seats are the average number of the party's members at a vote, because members changed parties.`} ${conf ? L`Government: the <button class="link" data-vote="${conf.nr}">vote of confidence of ${esc(conf.time.slice(0, 10))}</button>.` : ''}</p>
-   <div class="scroll"><table class="sticky1" data-sort="parties"><thead><tr><th>${L`Party`}</th><th class="num">${L`Seats`}</th>${conf ? `<th>${L`Government`}</th>` : ''}<th class="num">${L`Speeches`}</th><th class="num" data-tip="${L`Debate words divided by seats`}">${L`Words per seat`}</th><th class="num" data-tip="${L`Members who have spoken in a debate`}">${L`Spoke`}</th><th class="num" data-tip="${L`Share of the votes its members took part in`}">${L`Votes cast`}</th><th class="num" data-tip="${L`Share of votes cast with the party's majority`}">${L`Voted together`}</th><th class="num" data-tip="${L`Bills, draft decisions and requests with more than half of the signatures from this party, and how many of them passed`}">${L`Handed in`}</th>${d.facts.bills ? `<th data-desc data-tip="${esc(L`Verdicts of the AI fact-checks on claims made by its members. Sorts by the share that is true, from ${FEW} claims.`)}">${L`Fact-checks`}</th>` : ''}</tr></thead><tbody>
-   ${P.map(p => `<tr class="click" data-go="#parties/${encodeURIComponent(p.faction)}"><td>${sw(p.faction)}<a class="rowlink" href="#parties/${encodeURIComponent(p.faction)}"><b>${esc(p.faction === 'IND' ? FNAME.IND : p.faction)}</b></a></td><td class="num" data-s="${p.seats ?? ''}">${num(p.seats)}</td>${conf ? `<td class="nb">${lineTag(p.confidence)}</td>` : ''}<td class="num" data-s="${p.speeches}">${num(p.speeches)}</td><td class="num" data-s="${p.seats ? p.words / p.seats : ''}">${p.seats ? num(p.words / p.seats) : '–'}</td><td class="num" data-s="${p.spoke}">${L`${p.spoke} of ${p.members}`}</td><td class="num" data-s="${p.cast ?? ''}">${pct(p.cast)}</td><td class="num" data-s="${p.cohesion ?? ''}">${pct(p.cohesion, 1)}</td><td class="num" data-s="${p.bills}">${p.bills}${p.passed ? ` <span class="small">${L`(${p.passed} passed)`}</span>` : ''}</td>${d.facts.bills ? `<td style="min-width:120px" data-s="${enough(p.facts) ? p.facts.supported / p.facts.n : ''}">${factBar(p.facts) || '–'}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+   <div class="scroll"><table class="sticky1" data-sort="parties"><thead><tr><th>${L`Party`}</th><th class="num">${L`Seats`}</th>${conf ? `<th>${L`Government`}</th>` : ''}<th class="num">${L`Speeches`}</th><th class="num" data-tip="${L`Debate words divided by seats`}">${L`Words per seat`}</th><th class="num" data-tip="${L`Members who have spoken in a debate`}">${L`Spoke`}</th><th class="num" data-tip="${L`Share of the votes its members could have cast that they did cast. Absences count as not voting.`}">${L`Votes cast`}</th><th class="num" data-tip="${L`Share of votes cast with the party's majority`}">${L`Voted together`}</th><th class="num" data-tip="${L`Bills, draft decisions and requests with more than half of the signatures from this party, and how many of them passed`}">${L`Handed in`}</th>${d.facts.bills ? `<th data-desc data-tip="${esc(L`Verdicts of the AI fact-checks on claims made by its members. Sorts by the number of claims checked.`)}">${L`Fact-checks`}</th>` : ''}</tr></thead><tbody>
+   ${P.map(p => `<tr class="click" data-go="#parties/${encodeURIComponent(p.faction)}"><td>${sw(p.faction)}<a class="rowlink" href="#parties/${encodeURIComponent(p.faction)}"><b>${esc(p.faction === 'IND' ? FNAME.IND : p.faction)}</b></a></td><td class="num" data-s="${p.seats ?? ''}">${num(p.seats)}</td>${conf ? `<td class="nb">${lineTag(p.confidence)}</td>` : ''}<td class="num" data-s="${p.speeches}">${num(p.speeches)}</td><td class="num" data-s="${p.seats ? p.words / p.seats : ''}">${p.seats ? num(p.words / p.seats) : '–'}</td><td class="num" data-s="${p.spoke}">${L`${p.spoke} of ${p.members}`}</td><td class="num" data-s="${p.cast ?? ''}">${pct(p.cast)}</td><td class="num" data-s="${p.cohesion ?? ''}">${pct(p.cohesion, 1)}</td><td class="num" data-s="${p.bills}">${p.bills}${p.passed ? ` <span class="small">${L`(${p.passed} passed)`}</span>` : ''}</td>${d.facts.bills ? `<td style="min-width:120px" data-s="${p.facts.n || ''}">${factBar(p.facts) || '–'}</td>` : ''}</tr>`).join('')}</tbody></table></div>
    ${d.facts.bills ? `${factLegend(d.facts.all)}<p class="small">${L`Fact-checks cover the debates on ${d.facts.bills} bills only. The figures above are for all parties together.`}</p>` : ''}</div>`;
   wireVotes(view);
   sortables();
@@ -1109,10 +1108,10 @@ async function partyView(f, note) {
    <div class="kpi"><b>${pct(d.word_share)}</b><span>${L`of all debate words, with ${pct(d.seat_share)} of the seats`}</span></div>
    <div class="kpi"><b>${num(d.speeches)}</b><span>${L`debate speeches, ${num(d.words)} words`}</span></div>
    <div class="kpi"><b>${d.spoke}/${d.members}</b><span>${L`members have spoken in a debate`}</span></div>
-   ${d.cast != null ? `<div class="kpi"><b>${pct(d.cast)}</b><span>${L`of votes cast`}</span></div>` : ''}
+   ${d.cast != null ? `<div class="kpi"><b>${pct(d.cast)}</b><span>${L`of its members' possible votes were cast`}</span></div>` : ''}
    ${d.cohesion != null ? `<div class="kpi"><b>${pct(d.cohesion, 1)}</b><span>${L`voted with the party's majority`}</span></div>` : ''}
    <div class="kpi"><b>${own.length}</b><span>${L`bills and requests handed in, ${n('passed')} passed`}</span></div>
-   ${enough(c) ? `<div class="kpi"><b>${pct(c.supported / c.n)}</b><span>${L`of ${c.n} checked claims true, ${pct(c.false / c.n)} false`}</span></div>` : ''}
+   ${c.n ? factKpi(c) : ''}
   </div>
   <div class="grid">
    <div class="card"><h3>${L`Its agenda`}</h3><p class="small">${L`Share of the party's debate words per topic. Thin grey line: the whole Saeima.`}</p>
@@ -1132,7 +1131,7 @@ async function partyView(f, note) {
    ${d.agree.length ? `<div class="card"><h3>${L`Votes like…`}</h3><p class="small">${L`How often the majorities of the two parties voted the same, in ${num(d.votes)} votes.`}</p>
     <div class="hbars wide">${hbars(d.agree.map(x => ({label: `${sw(x.faction)}${partyLink(x.faction)}`, v: x.agree, color: fc(x.faction), tip: L`${num(x.n)} votes with a clear line in both parties`})), 1, v => pct(v))}</div>
     ${d.rebels.length ? `<h3 style="margin-top:14px">${L`Most often against the party's majority`}</h3><p class="small">${d.rebels.map(r => `<a href="#members/${encodeURIComponent(r.person)}">${esc(r.name)}</a> ${num(r.n)}`).join(' · ')}</p>` : ''}</div>` : ''}
-   ${d.facts.bills ? `<div class="card"><h3>${L`How often its members' claims are true`}</h3>${c.n ? `${factBar(c)}${factLegend(c)}<p class="small">${L`All members together: ${pct(d.facts.all.supported / d.facts.all.n)} supported, ${pct(d.facts.all.disputed / d.facts.all.n)} disputed, ${pct(d.facts.all.false / d.facts.all.n)} false.`}</p>
+   ${d.facts.bills ? `<div class="card"><h3>${L`What AI fact-checks of its members' claims found`}</h3>${c.n ? `${factBar(c)}${factLegend(c)}<p class="small">${factAll(d.facts.all)}</p>
     <div class="fpeople">${d.facts.people.slice(0, 10).map(p => `<a href="#members/${encodeURIComponent(p.person)}">${esc(p.name)}</a>${factBar(p)}<span class="small num">${p.n}</span>`).join('')}</div>` : `<p class="small">${L`No checked claims yet.`}</p>`}${factNote(d.facts)}</div>` : ''}
    ${status.length ? `<div class="card"><h3>${L`Its election promises`}</h3><p class="small">${L`Verdicts of ${esc(d.promises.model)} on the ${d.promises.n} promises of its programme.`} <a href="#promises/${encodeURIComponent(f)}">${L`Open the promises`}</a></p>
     ${hbars(status.map(([k, [, label]]) => ({label: esc(label), v: d.promises.status[k], color: `var(--${{good: 'good', warn: 'warn', bad: 'bad'}[STATUS[k][0]] || 'axis'})`})), Math.max(...Object.values(d.promises.status)))}</div>` : ''}
@@ -1740,9 +1739,9 @@ async function updateCard() {
 const CAVEATS = [
   [L`Who is "new"`, L`A 15th-Saeima deputy is new when their Saeima profile lists no other term ("Darbība citos sasaukumos"). Substitute deputies who joined after 3 November 2026 count as new too.`],
   [L`Party on the day`, L`Each speech carries the faction printed next to the speaker in the transcript, or in the day's vote records. Deputy lists only show today's faction.`],
-  [L`Chair and procedure`, L`The chair's turns, deadline settings and announcements are left out of every topic, position and heat figure.`],
+  [L`Chair and procedure`, L`The chair's turns, deadline settings, announcements, oaths and committee reports are left out of every topic, position and heat figure.`],
   [L`Edited vs unedited`, L`The Saeima corrects transcripts for a few days. The newest sittings may still use the unedited text; rerun the crawler to pick up edited versions.`],
-  [L`Votes`, L`Every roll-call vote is a page in Titania listing each deputy. “Votes cast” counts real votes only; attendance checks are left out. The 15th Saeima's votes come with every update; those of the 12th–14th are a long download of their own (<code>python -m saeimaread.votes</code>, about 25,000 pages, one a second) and join at the next rebuild. A party's line is what most of its deputies who voted chose; a tie is no line. Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.`],
+  [L`Votes`, L`Every roll-call vote is a page in Titania listing each deputy. “Votes cast” is the share of all real votes held while the member had a seat; attendance checks are left out, absences count. The records don't say why somebody was absent. Someone missing for more than five voting days in a row counts as not having the seat (a minister who gave it up, for example). The 15th Saeima's votes come with every update; those of the 12th–14th are a long download of their own (<code>python -m saeimaread.votes</code>, about 25,000 pages, one a second) and join at the next rebuild. A party's line is what most of its deputies who voted chose; a tie is no line. Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.`],
   [L`Ask the archive`, L`Claude first turns the question into search terms; the search itself runs on this computer, over the speeches of all terms loaded here. Claude then answers only from the passages found, without the web. Every quote is compared with the speech word for word, and a statement without a matching quote is deleted. What the search did not find, the answer cannot know: treat it as a guide to the speeches, not as a complete record.`],
   [L`Seat map`, L`Seats come from the Saeima's own seating chart for the current chamber; older terms have no published seating, so their members are drawn in the same shape grouped by party, not where they sat.`],
   [L`Terms covered`, L`Transcripts of the 12th–15th Saeima (2014–) are loaded from saeima.lv. Earlier terms exist as transcripts too and can be added with <code>crawl --terms 11 10 …</code>.`],
@@ -1752,7 +1751,7 @@ const CAVEATS = [
   [L`Promise tracker`, L`Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party's own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.`],
   [L`Search by meaning`, L`Every debate speech is cut into ~60-word passages and embedded with <i>paraphrase-multilingual-MiniLM-L12-v2</i> (Apache-2.0), run on this computer with ONNX. It knows Latvian less well than English and misses rare terms; use word search for names and exact phrases.`],
   [L`AI context`, L`Imported LLM answers are checked for format, known speech ids and bill numbers, quotes that appear word for word, and a source for every judged claim. They are not checked for truth: open the sources. Exports put the official memo first and ask the model to cite everything and use the same standard for every party. When several AIs answered, compare them: agreement is no proof, but disagreement shows where to look closer.`],
-  [L`Fact-check statistics`, L`Members' and parties' shares of true and false claims count the claims an AI checked in the debates on bills. If several AIs answered one bill, its newest answer counts, so no claim is counted twice. A member with fewer than ${FEW} checked claims gets no percentage. Which debates are covered depends on which bills were analysed here, and the AI chooses which claims to check, so small differences between people mean nothing.`],
+  [L`Fact-check statistics`, L`The figures count the claims an AI checked in the debates on bills. If several AIs answered one bill, its newest answer counts, so no claim is counted twice. Which debates are covered depends on which bills were analysed here, and the AI chooses which claims to check, so the counts do not measure who is more truthful, and no percentages are shown.`],
   [L`Parties`, L`Speeches count for the party a member belonged to on the day. In finished terms, seats are the party's average number of members at a vote. A bill counts as a party's when more than half of the deputies who signed it belong to the party.`],
   [L`Audio`, L`Voice intensity exists only for sittings pinned with audio (10 December). It is approximate: no per-speech timestamps.`],
 ];

@@ -6,8 +6,8 @@ const LV = {
   "<button class=\"link\" data-vote=\"{0}\">balsojums par uzticību valdībai, {1}</button>:",
  "All":
   "Visi",
- "All members together: {0} supported, {1} disputed, {2} false.":
-  "Visi deputāti kopā: apstiprinās {0}, apstrīdēti {1}, nepatiesi {2}.",
+ "All members together: {0} claims, of them {1} supported, {2} disputed, {3} false.":
+  "Visi deputāti kopā: {0} {0|apgalvojums|apgalvojumi}, no tiem apstiprināti {1}, apstrīdēti {2}, nepatiesi {3}.",
  "An AI picked out the factual claims in the speeches and checked them on the web. Only debates on the {0} bills with an AI answer are covered: {1} of {2} debate speeches here. This is a sample, and the verdicts can be wrong: open the sources. Disputed and unverifiable claims are not counted as false.":
   "MI runās atrada apgalvojumus par faktiem un pārbaudīja tos tīmeklī. Aptvertas tikai debates par likumprojektiem, kuriem ir MI atbilde (to ir {0}): šeit {1} no {2} debašu runām. Tā ir izlase, un slēdzieni var būt kļūdaini: atver avotus. Apstrīdētus un nepārbaudāmus apgalvojumus par nepatiesiem neskaita.",
  "Bar: share of all debate words. Thin grey line: share of the seats. A longer bar than line means the party speaks more than its size.":
@@ -46,12 +46,12 @@ const LV = {
   "Valdība: <button class=\"link\" data-vote=\"{0}\">{1} balsojums par uzticību</button>.",
  "Handed in":
   "Iesniegti",
- "How often its members' claims are true":
-  "Cik bieži tās deputātu apgalvojumi ir patiesi",
+ "What AI fact-checks of its members' claims found":
+  "Ko par tās deputātu apgalvojumiem atklāja MI faktu pārbaude",
  "How often the majorities of the two parties voted the same, in {0} votes.":
   "Cik bieži abu partiju vairākums balsoja vienādi; balsojumu skaits: {0}.",
- "How often their claims are true":
-  "Cik bieži apgalvojumi ir patiesi",
+ "What AI fact-checks of their claims found":
+  "Ko par apgalvojumiem atklāja MI faktu pārbaude",
  "Its agenda":
   "Partijas darba kārtība",
  "Its election promises":
@@ -64,8 +64,8 @@ const LV = {
   "Konservatīvie (JK vēlākais nosaukums)",
  "Members who have spoken in a debate":
   "Deputāti, kuri runājuši debatēs",
- "Members' and parties' shares of true and false claims count the claims an AI checked in the debates on bills. If several AIs answered one bill, its newest answer counts, so no claim is counted twice. A member with fewer than {0} checked claims gets no percentage. Which debates are covered depends on which bills were analysed here, and the AI chooses which claims to check, so small differences between people mean nothing.":
-  "Deputātu un partiju patieso un nepatieso apgalvojumu daļa skaita apgalvojumus, ko MI pārbaudīja debatēs par likumprojektiem. Ja par likumprojektu atbildējuši vairāki MI, skaita jaunāko atbildi, tāpēc neviens apgalvojums netiek skaitīts divreiz. Ja pārbaudīto apgalvojumu ir mazāk par {0}, procentus nerāda. Tas, kuras debates aptvertas, atkarīgs no šeit analizētajiem likumprojektiem, un pārbaudāmos apgalvojumus izvēlas MI, tāpēc nelielas atšķirības starp cilvēkiem neko nenozīmē.",
+ "The figures count the claims an AI checked in the debates on bills. If several AIs answered one bill, its newest answer counts, so no claim is counted twice. Which debates are covered depends on which bills were analysed here, and the AI chooses which claims to check, so the counts do not measure who is more truthful, and no percentages are shown.":
+  "Skaitļi rāda apgalvojumus, ko MI pārbaudīja debatēs par likumprojektiem. Ja par likumprojektu atbildējuši vairāki MI, skaita jaunāko atbildi, tāpēc neviens apgalvojums netiek skaitīts divreiz. Tas, kuras debates aptvertas, atkarīgs no šeit analizētajiem likumprojektiem, un pārbaudāmos apgalvojumus izvēlas MI, tāpēc skaitļi nerāda, kurš ir patiesāks, un procentus nerāda.",
  "More than half of the signatures are the party's: {0} ({1} passed, {2} rejected, {3} open). The government and committees hand in most other bills.":
   "Vairāk nekā puse parakstu ir šīs partijas: {0} (pieņemti {1}, noraidīti {2}, atvērti {3}). Lielāko daļu pārējo likumprojektu iesniedz valdība un komisijas.",
  "Most often against the party's majority":
@@ -94,16 +94,16 @@ const LV = {
   "Vietas",
  "Seats are today's.":
   "Vietu skaits ir pašreizējais.",
- "Share of the checked claims that sources contradict; disputed and unverifiable claims are counted apart. Shown from {0} claims.":
-  "Pārbaudīto apgalvojumu daļa, kam avoti ir pretrunā; apstrīdētos un nepārbaudāmos skaita atsevišķi. Rāda, ja apgalvojumu ir vismaz {0}.",
- "Share of the checked claims that sources support. Shown from {0} claims.":
-  "Pārbaudīto apgalvojumu daļa, ko avoti apstiprina. Rāda, ja apgalvojumu ir vismaz {0}.",
+ "How many of the checked claims the AI's sources contradict; disputed and unverifiable claims are counted apart. A count, not a score: it depends on which bills were analysed here.":
+  "Cik pārbaudītajiem apgalvojumiem MI avoti ir pretrunā; apstrīdētos un nepārbaudāmos skaita atsevišķi. Tas ir skaits, nevis vērtējums: tas atkarīgs no tā, kuri likumprojekti šeit analizēti.",
+ "How many of the checked claims the AI's sources support. A count, not a score: it depends on which bills were analysed here.":
+  "Cik no pārbaudītajiem apgalvojumiem MI avoti apstiprina. Tas ir skaits, nevis vērtējums: tas atkarīgs no tā, kuri likumprojekti šeit analizēti.",
  "Share of the debate over time":
   "Daļa no debatēm laika gaitā",
  "Share of the party's debate words per topic. Thin grey line: the whole Saeima.":
   "Partijas debašu vārdu daļa katrai tēmai. Tievā pelēkā līnija: visa Saeima.",
- "Share of the votes its members took part in":
-  "Balsojumu daļa, kuros tās deputāti piedalījās",
+ "Share of the votes its members could have cast that they did cast. Absences count as not voting.":
+  "Cik daļu no iespējamajām balsīm tās deputāti nodeva. Prombūtni skaita kā nebalsošanu.",
  "Share of votes cast with the party's majority":
   "Balsu daļa, kas nodota kopā ar partijas vairākumu",
  "Side by side":
@@ -118,8 +118,8 @@ const LV = {
   "Pārbaudītie apgalvojumi ({0})",
  "This term is over: seats are the average number of the party's members at a vote, because members changed parties.":
   "Šis sasaukums ir beidzies: vietu skaits ir vidējais partijas deputātu skaits balsojumā, jo deputāti mainīja partijas.",
- "Too few claims for percentages (at least {0} are needed).":
-  "Apgalvojumu ir par maz procentiem (vajag vismaz {0}).",
+ "Checked by {0}.":
+  "Pārbaudīja {0}.",
  "Top speakers":
   "Aktīvākie runātāji",
  "True":
@@ -152,10 +152,10 @@ const LV = {
   "deputāti runājuši debatēs",
  "of all debate words, with {0} of the seats":
   "no visiem debašu vārdiem, ar {0} vietu",
- "of votes cast":
-  "balsojumos piedalījušies",
- "of {0} checked claims true, {1} false":
-  "no {0} pārbaudītiem apgalvojumiem patiesi, {1} nepatiesi",
+ "of its members' possible votes were cast":
+  "no tās deputātu iespējamajām balsīm nodotas",
+ "claims checked by an AI: {0} supported, {1} false":
+  "MI pārbaudīti apgalvojumi: {0} apstiprināti, {1} nepatiesi",
  "seats, {0} of them new members":
   "vietas, no tām jauni deputāti: {0}",
  "voted with the party's majority":
@@ -208,8 +208,8 @@ const LV = {
   "Noklikšķini uz skaitļa, lai redzētu šos solījumus.",
  "Could not load this vote: {0}":
   "Neizdevās ielādēt šo balsojumu: {0}",
- "Verdicts of the AI fact-checks on claims made by its members. Sorts by the share that is true, from {0} claims.":
-  "MI slēdzieni par tās deputātu apgalvojumiem. Kārto pēc patieso daļas, ja ir vismaz {0} {0|apgalvojums|apgalvojumi}.",
+ "Verdicts of the AI fact-checks on claims made by its members. Sorts by the number of claims checked.":
+  "MI slēdzieni par tās deputātu apgalvojumiem. Kārto pēc pārbaudīto apgalvojumu skaita.",
  "Sort by this column; click again to reverse":
   "Kārtot pēc šīs kolonnas; vēlreiz – pretējā secībā",
  "The fastest and cheapest, meant for simple tasks.":
@@ -456,8 +456,8 @@ const LV = {
   "Vārdu asums: izsaukumi, starpsaucieni, asa valoda (0–1)",
  "Votes cast":
   "Balsojis",
- "Share of the votes this member took part in":
-  "Daļa balsojumu, kuros deputāts piedalījās",
+ "Share of the votes held while the member had a seat in which they voted for, against or abstained. Absences count as not voting; the records don't say why somebody was absent.":
+  "Cik daļā no balsojumiem, kas notika deputāta pilnvaru laikā, viņš balsoja par, pret vai atturējās. Prombūtni skaita kā nebalsošanu; ieraksti nerāda, kāpēc deputāta nebija.",
  "With party":
   "Kopā ar partiju",
  "How often they voted like their own party's majority":
@@ -524,12 +524,12 @@ const LV = {
   "· {0}. vieta no {1}",
  "average heat of words":
   "vidējais vārdu asums",
- "of {0} votes cast":
-  "no {0} balsojumiem piedalījies(-usies)",
+ "took part in {0} of the {1} votes held while in office":
+  "piedalījās {0} no {1} balsojumiem pilnvaru laikā",
  "votes with own party's majority":
   "balso kopā ar savas partijas vairākumu",
- "stated positions matched the vote":
-  "paustā nostāja sakrita ar balsojumu",
+ "Absent from {0} votes, present but did not vote in {1}. The records don't say why somebody was absent.":
+  "Nebija klāt {0} {0|balsojumā|balsojumos}, bija klāt, bet nebalsoja {1}. Ieraksti nerāda, kāpēc deputāta nebija.",
  "Topics":
   "Tēmas",
  "{0} speeches":
@@ -568,8 +568,8 @@ const LV = {
   "Jaunākās {0} no {1}.",
  "Newest first.":
   "Jaunākās vispirms.",
- "voted <b>{0}</b>{1}":
-  "balsoja <b>{0}</b>{1}",
+ "voted <b>{0}</b>":
+  "balsoja <b>{0}</b>",
  "{0} applause":
   "aplausi: {0}",
  "Full text ({0} words)":
@@ -1552,14 +1552,14 @@ const LV = {
   "Pie katras runas ir frakcija, kas stenogrammā norādīta pie runātāja vai bija tās dienas balsojumos. Deputātu saraksti rāda tikai šodienas frakciju.",
  "Chair and procedure":
   "Sēdes vadītājs un procedūra",
- "The chair's turns, deadline settings and announcements are left out of every topic, position and heat figure.":
-  "Sēdes vadītāja teiktais, termiņu noteikšana un paziņojumi nav iekļauti nevienā tēmu, nostāju un asuma skaitlī.",
+ "The chair's turns, deadline settings, announcements, oaths and committee reports are left out of every topic, position and heat figure.":
+  "Sēdes vadītāja teiktais, termiņu noteikšana, paziņojumi, zvēresti un komisiju ziņojumi nav iekļauti nevienā tēmu, nostāju un asuma skaitlī.",
  "Edited vs unedited":
   "Rediģēts un nerediģēts",
  "The Saeima corrects transcripts for a few days. The newest sittings may still use the unedited text; rerun the crawler to pick up edited versions.":
   "Saeima stenogrammas labo dažas dienas. Jaunākajām sēdēm vēl var būt nerediģētais teksts; palaid atjaunināšanu vēlreiz, lai iegūtu rediģēto.",
- "Every roll-call vote is a page in Titania listing each deputy. “Votes cast” counts real votes only; attendance checks are left out. The 15th Saeima's votes come with every update; those of the 12th–14th are a long download of their own (<code>python -m saeimaread.votes</code>, about 25,000 pages, one a second) and join at the next rebuild. A party's line is what most of its deputies who voted chose; a tie is no line. Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.":
-  "Katram atklātam balsojumam Titānijā ir lapa ar visu deputātu balsīm. „Balsojis” ietver tikai īstus balsojumus, bez klātbūtnes reģistrācijas. 15. Saeimas balsojumus iegūst katrā atjaunināšanā; 12.–14. Saeimas balsojumus lejupielādē atsevišķi, un tas ir ilgi (<code>python -m saeimaread.votes</code>, ap 25 000 lapu, viena sekundē); tos pievieno nākamajā pārbūvē. Partijas līnija ir tas, ko izvēlējās vairums balsojušo tās deputātu; ja balsis dalās līdzīgi, līnijas nav. Runas ar balsojumiem sasaista pēc rezultātu secības stenogrammā, pieļaujot ±2 pārklausītos skaitļos.",
+ "Every roll-call vote is a page in Titania listing each deputy. “Votes cast” is the share of all real votes held while the member had a seat; attendance checks are left out, absences count. The records don't say why somebody was absent. Someone missing for more than five voting days in a row counts as not having the seat (a minister who gave it up, for example). The 15th Saeima's votes come with every update; those of the 12th–14th are a long download of their own (<code>python -m saeimaread.votes</code>, about 25,000 pages, one a second) and join at the next rebuild. A party's line is what most of its deputies who voted chose; a tie is no line. Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.":
+  "Katram atklātam balsojumam Titānijā ir lapa ar visu deputātu balsīm. „Balsojis” ir daļa no visiem īstajiem balsojumiem deputāta pilnvaru laikā; klātbūtnes reģistrāciju neskaita, prombūtni skaita. Ieraksti nerāda, kāpēc deputāta nebija. Ja kāda nav vairāk nekā piecas balsošanas dienas pēc kārtas, uzskata, ka mandāta viņam tobrīd nebija (piemēram, ministrs, kas to nolicis). 15. Saeimas balsojumus iegūst katrā atjaunināšanā; 12.–14. Saeimas balsojumus lejupielādē atsevišķi, un tas ir ilgi (<code>python -m saeimaread.votes</code>, ap 25 000 lapu, viena sekundē); tos pievieno nākamajā pārbūvē. Partijas līnija ir tas, ko izvēlējās vairums balsojušo tās deputātu; ja balsis dalās līdzīgi, līnijas nav. Runas ar balsojumiem sasaista pēc rezultātu secības stenogrammā, pieļaujot ±2 pārklausītos skaitļos.",
  "Claude first turns the question into search terms; the search itself runs on this computer, over the speeches of all terms loaded here. Claude then answers only from the passages found, without the web. Every quote is compared with the speech word for word, and a statement without a matching quote is deleted. What the search did not find, the answer cannot know: treat it as a guide to the speeches, not as a complete record.":
   "Claude vispirms pārvērš jautājumu meklējamos vārdos; meklēšana notiek šajā datorā visu ielādēto sasaukumu runās. Tad Claude atbild tikai no atrastajiem fragmentiem, bez tīmekļa. Katru citātu vārds vārdā salīdzina ar runu, un apgalvojumu bez atbilstoša citāta dzēš. Ko meklēšana neatrada, to atbilde nevar zināt: izmanto to kā ceļvedi runās, nevis kā pilnīgu pārskatu.",
  "Seats come from the Saeima's own seating chart for the current chamber; older terms have no published seating, so their members are drawn in the same shape grouped by party, not where they sat.":

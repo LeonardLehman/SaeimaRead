@@ -8,9 +8,12 @@ import html
 import json
 import os
 import re
+import shutil
 import sqlite3
+import tempfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import live
 from .common import PROCESSED, ROOT
@@ -54,7 +57,7 @@ CREATE TABLE people(person TEXT PRIMARY KEY, name TEXT, birth_year INT, birth_sr
 CREATE TABLE seats(row INT, nr INT, x REAL, y REAL, angle REAL, person TEXT, name TEXT, label TEXT);
 CREATE TABLE bills(term INT, bill TEXT, title TEXT, kind TEXT, submitter TEXT, committee TEXT, events TEXT,
   first_date TEXT, last_date TEXT, speeches INT, words INT, PRIMARY KEY(term, bill));
-CREATE TABLE voting_stats(person TEXT, term INT, faction TEXT, votes INT, cast INT, with_faction REAL, PRIMARY KEY(person, term));
+CREATE TABLE voting_stats(person TEXT, term INT, faction TEXT, votes INT, present INT, cast INT, with_faction REAL, PRIMARY KEY(person, term));
 """
 
 WORD = re.compile(r"[a-zāčēģīķļņšūž]{5,}")
@@ -165,7 +168,8 @@ def build_bills(con) -> None:
         settled.update(how for t, (_, how) in zip(turns, linked) if t["kind"] == "member" and how)
     con.execute("CREATE INDEX sp_bill ON speeches(term, bill)")
     bills: dict[tuple, dict] = {}
-    for it in sorted(items, key=lambda x: x["date"]):
+    # a day's agenda can come in any order: readings by number, and "Likums" (it became law) after them all
+    for it in sorted(items, key=lambda x: (x["date"], "Likums" in (x["result"] or ""), int(x.get("stage") or 0))):
         if it.get("motion"):
             continue  # only used to recognise the bill in a transcript
         b = bills.setdefault((it["term"], it["bill"]), {"title": it["title"], "submitter": it["submitter"],
@@ -201,8 +205,33 @@ def bill_in(motive: str | None) -> str | None:
     return nrs.pop() if len(nrs) == 1 else None
 
 
+AWAY = 5  # voting days in a row
+
+
+def in_office(seen: dict[str, set[str]]) -> dict[str, set[str]]:
+    """person → the voting days they held a seat, from the days the vote lists name them ({day: persons}).
+
+    A list names only those present, and the Saeima publishes no dates for members who gave up the seat (to become
+    a minister, say) and came back. Somebody missing for up to AWAY voting days was absent; for longer, somebody else
+    had the seat. Counted this way 97 to 102 members hold the 100 seats on nearly every day of the 12th to 15th Saeima."""
+    days = sorted(seen)
+    at = defaultdict(list)
+    for i, d in enumerate(days):
+        for p in seen[d]:
+            at[p].append(i)
+    out = {}
+    for p, idx in at.items():
+        held = set(idx)
+        for a, b in zip(idx, idx[1:]):
+            if b - a - 1 <= AWAY:
+                held.update(range(a, b))
+        out[p] = {days[i] for i in held}
+    return out
+
+
 def voting(con) -> None:
-    """Party majorities, votes against them, participation, and agreement between every two deputies, per term."""
+    """Party majorities, votes against them, participation, and agreement between every two deputies, per term.
+    voting_stats: votes = held while the person had a seat, present = those whose list names them, cast = for, against or abstained."""
     import numpy as np
 
     for (term,) in con.execute("SELECT DISTINCT term FROM votes ORDER BY term").fetchall():
@@ -210,8 +239,14 @@ def voting(con) -> None:
         for nr, person, f, vote in con.execute("""SELECT c.nr, c.person, c.faction, c.vote FROM vote_casts c
                                                   JOIN votes v ON v.nr=c.nr WHERE v.term=?""", (term,)):
             by_vote[nr].append((person, f, vote))
+        day = dict(con.execute("SELECT nr, substr(time, 1, 10) FROM votes WHERE term=?", (term,)))
+        seen: dict[str, set] = defaultdict(set)
+        for nr, rs in by_vote.items():
+            seen[day[nr]].update(r[0] for r in rs)
         # counted as votes, attendance checks made everyone look absent from one vote in seven
         by_vote = {nr: rs for nr, rs in by_vote.items() if not is_registration([r[2] for r in rs])}
+        held = Counter(day[nr] for nr in by_vote)
+        possible = {p: sum(held[d] for d in ds) for p, ds in in_office(seen).items()}
         people = {p: i for i, p in enumerate(sorted({r[0] for rs in by_vote.values() for r in rs}))}
         grid = np.zeros((len(people), len(by_vote)), dtype=np.int8)  # 0 = cast no vote, else 1, 2, 3
         stats = defaultdict(lambda: {"votes": 0, "cast": 0, "with": 0, "n": 0, "faction": Counter()})
@@ -240,8 +275,8 @@ def voting(con) -> None:
                             rebels.append((person, term, nr, f, vote, line[f]))
         con.executemany("INSERT INTO party_votes VALUES(?,?,?,?,?,?,?)", parties)
         con.executemany("INSERT INTO rebels VALUES(?,?,?,?,?,?)", rebels)
-        con.executemany("INSERT INTO voting_stats VALUES(?,?,?,?,?,?)", [
-            (p, term, st["faction"].most_common(1)[0][0], st["votes"], st["cast"], round(st["with"] / st["n"], 4) if st["n"] else None)
+        con.executemany("INSERT INTO voting_stats VALUES(?,?,?,?,?,?,?)", [
+            (p, term, st["faction"].most_common(1)[0][0], possible[p], st["votes"], st["cast"], round(st["with"] / st["n"], 4) if st["n"] else None)
             for p, st in stats.items()])
         both = (grid > 0).astype(np.float32)
         n = (both @ both.T).astype(int)
@@ -271,10 +306,13 @@ def store_vote(con, sid: str | None, term: int, v: dict) -> bool:
 
 
 def build() -> None:
-    # build next to the live file and swap it in at the end, so a running app never reads a half-built database
-    tmp = DB.with_name(DB.name + ".new")
-    if tmp.exists():
-        tmp.unlink()
+    # built on this machine's own disk (in Docker, data/ is a folder of the host and many times slower), then copied
+    # next to the live file and swapped in, so a running app never reads a half-built database
+    with tempfile.TemporaryDirectory(prefix="saeimaread-") as work:
+        _build(Path(work) / DB.name)
+
+
+def _build(tmp: Path) -> None:
     con = sqlite3.connect(tmp)
     con.executescript(SCHEMA)
     idx = json.loads((ROOT / "data" / "index" / "sittings.json").read_text(encoding="utf-8"))
@@ -361,6 +399,11 @@ def build() -> None:
                      s.get("sitting_title"), s.get("source"), s["transcript"], s.get("error")))
 
     build_bills(con)
+    # the result was matched by order within an agenda item; a vote on another bill says nothing about this speech
+    off = con.execute("""UPDATE speeches SET vote_id=NULL, vote_motive=NULL, vote_cast=NULL, consistency=NULL
+                         WHERE bill IS NOT NULL AND vote_id IS NOT NULL AND EXISTS (
+                           SELECT 1 FROM votes v WHERE v.id=speeches.vote_id AND v.doc_nr LIKE '%/L%' AND v.doc_nr<>speeches.bill)""").rowcount
+    print(f"  {off} links from a speech to a vote on another bill removed", flush=True)
     build_people(con, deps)
     seats_path = ROOT / "data" / "index" / "seats.json"
     if seats_path.exists():
@@ -391,7 +434,16 @@ def build() -> None:
     n = con.execute("SELECT COUNT(*), SUM(words) FROM speeches WHERE kind='member'").fetchone()
     con.execute("VACUUM")
     con.close()
-    os.replace(tmp, DB)
+    from . import llm, relink
+
+    change = relink.moves(DB, tmp, llm.STORE)
+    ready = DB.with_name(DB.name + ".new")
+    shutil.copyfile(tmp, ready)
+    os.replace(ready, DB)
+    if change:
+        files = relink.apply(change, llm.STORE)
+        lost = sum(v.endswith(relink.LOST) for v in change.values())
+        print(f"AI answers: {len(change) - lost} cited speeches have a new number, updated in {files} answers" + (f"; {lost} not found again" if lost else ""), flush=True)
     print(f"wrote data/{DB.name} ({DB.stat().st_size // 1_000_000} MB): {n[0]} deputy speeches, {n[1]:,} words")
 
 
