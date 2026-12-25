@@ -33,6 +33,7 @@ const FNAME = {IND: L`Independent`, 'ST!': 'Stabilitātei!', AS: 'Apvienotais sa
 const pct = (x, d = 0) => x == null ? '–' : dec((x * 100).toFixed(d)) + '%';
 const num = x => x == null ? '–' : Math.round(x).toLocaleString(LANG === 'lv' ? 'lv' : 'en');
 const seq = v => `color-mix(in oklab, var(--seq) ${Math.round(Math.min(1, Math.max(0, v)) * 100)}%, var(--mid))`;
+const heatInk = v => v > .75 ? '#120f10' : 'inherit';  // readable on the darkest cells of both colour schemes
 const div = v => `color-mix(in oklab, ${v < 0 ? 'var(--neg)' : 'var(--pos)'} ${Math.round(Math.min(1, Math.abs(v)) * 100)}%, var(--mid))`;
 const tip = $('#tip');
 // tooltip text comes back decoded from the attribute: escape it all, then allow only <b>, <i>, <br>
@@ -46,7 +47,7 @@ document.addEventListener('focusin', e => { const t = e.target.closest?.('[data-
 document.addEventListener('focusout', hideTip);
 const T = k => tr((M.topics || {})[k] || k || '–');
 // the key quote, highlighted where it stands in the text
-const qmark = (q, src) => `<mark class="q" ${src === 'rules' ? `data-tip="${L`Picked automatically: the sentence with the call to vote, or the most on-topic one`}"` : `data-tip="${L`Picked by hand`}"`}>${esc(q)}</mark>`;
+const qmark = (q, src) => `<mark class="q" ${src === 'ai' ? `data-tip="${L`The sentence the AI chose, word for word from the speech`}"` : src === 'rules' ? `data-tip="${L`Picked automatically: the sentence with the call to vote, or the most on-topic one`}"` : `data-tip="${L`Picked by hand`}"`}>${esc(q)}</mark>`;
 function markQuote(text, quote, src) {
   if (!quote) return esc(text);
   const words = quote.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -59,18 +60,23 @@ const srcBadge = s => s && s !== 'hand' ? `<span class="badge src" data-tip="${e
 // votes and sitting results as Titania writes them, in English (the original on hover)
 const VOTE = LANG === 'lv' ? {Par: 'par', Pret: 'pret', Atturas: 'atturas', Nebalsoja: 'nebalsoja'} : {Par: 'for', Pret: 'against', Atturas: 'abstained', Nebalsoja: 'did not vote'};
 const voteWord = v => VOTE[v] || v || '';
+const VOTED = {Par: L`voted for`, Pret: L`voted against`, Atturas: L`abstained`, Nebalsoja: L`did not vote`};
+const voted = v => VOTED[v] || v;
 const RESULT = {'Pieņemts': 'adopted', 'Likums': 'passed as law', 'Noraidīts': 'rejected', 'Paziņojums': 'adopted, published as a notice', 'Nod. kom.': 'sent to committee',
   'Nodots komisijai': 'sent to committee', 'Nodots Pieprasījumu komisijai': 'sent to the Requests Committee', 'Iekļauts darba kārtības beigās': 'put at the end of the agenda',
   'Izskatīts': 'dealt with', 'Izslēgts no DK': 'taken off the agenda', 'Izslēgts no DK līdz turpmākajam komisijas lēmumam': 'taken off the agenda until the committee decides',
   'Atsaukts': 'withdrawn', 'Iekļauts nākamās sēdes darba kārtībā': 'moved to the next sitting', 'Iekļauts Saeimas sēdes darba kārtībā': 'put on the agenda',
   'Nav izskatāms': 'not to be considered', 'Atdots kom': 'returned to committee', 'Atbildēts': 'answered'};
+// Titania's abbreviations in full
+const RESULT_LV = {'Likums': 'pieņemts kā likums', 'Paziņojums': 'pieņemts, publicē kā paziņojumu', 'Nod. kom.': 'nodots komisijai', 'Izslēgts no DK': 'izslēgts no darba kārtības',
+  'Izslēgts no DK līdz turpmākajam komisijas lēmumam': 'izslēgts no darba kārtības līdz turpmākajam komisijas lēmumam', 'Atdots kom': 'atdots komisijai'};
 function result(r) {
   if (!r) return '';
   const m = /^par (\d*), pret (\d*)(?:, atturas (\d*))?\s*(.*)$/.exec(r), word = (m ? m[4] : r).trim();
-  const en = LANG === 'lv' ? word : !m && word === 'Paziņojums' ? 'notice' : RESULT[word] || word;
+  const en = LANG === 'lv' ? (!m && word === 'Paziņojums' ? 'paziņojums' : RESULT_LV[word] || word) : !m && word === 'Paziņojums' ? 'notice' : RESULT[word] || word;
   return `<span data-tip="${esc(r)}">${m ? `<span class="nb">${m[1] || 0}–${m[2] || 0}–${m[3] || 0}</span>${en ? ' ' : ''}` : ''}${esc(en)}</span>`;
 }
-const stageName = x => LANG === 'lv' ? x : ({'Iesniegts': 'Submitted', 'Prezidijs': 'Presidium', 'Nodošana komis.': 'To committee', 'Izsludināts': 'Promulgated'})[x] || x.replace(/^(\d)\. lasījums$/, (_, n) => ({1: '1st', 2: '2nd', 3: '3rd'})[n] + ' reading');
+const stageName = x => LANG === 'lv' ? (x === 'Nodošana komis.' ? 'Nodošana komisijai' : x) : ({'Iesniegts': 'Submitted', 'Prezidijs': 'Presidium', 'Nodošana komis.': 'To committee', 'Izsludināts': 'Promulgated'})[x] || x.replace(/^(\d)\. lasījums$/, (_, n) => ({1: '1st', 2: '2nd', 3: '3rd'})[n] + ' reading');
 // what became of a bill (saeimaread/outcomes.py), in words; the result Titania gives is on hover
 const STATE = {
   law: () => ['good', L`Became law`], adopted: () => ['good', L`Adopted`], returned: () => ['warn', L`Sent back by the President`],
@@ -141,31 +147,59 @@ function sortables(root = view) {
 // marking text in it is not a click. Links that leave the app open in a new tab
 const inner = e => e.target.closest('a,button,summary,input,select,label') || String(getSelection());
 document.addEventListener('click', e => {
-  const tab = e.target.closest?.('#tabs a');
-  if (tab && tab.hash === location.hash && !e.ctrlKey && !e.metaKey && !e.shiftKey) { keep({y: 0}); route(); return; }  // the tab already open: load it anew
+  const tab = e.target.closest?.('#tabs a, #foot a');
+  if (tab && !e.ctrlKey && !e.metaKey && !e.shiftKey && !place()[1] && tab.hash.split('?')[0] === '#' + place()[0]) { e.preventDefault(); keep({y: 0}); route(); return; }  // the tab already open: load it anew
   const out = e.target.closest?.('a[href^="http"]');
   if (out) { out.target = '_blank'; out.rel = 'noopener noreferrer'; return; }
   const row = e.target.closest?.('[data-go]');
   if (!row || inner(e)) return;
-  if (e.ctrlKey || e.metaKey) open(row.dataset.go); else location.hash = row.dataset.go;
+  if (e.ctrlKey || e.metaKey) open(withTerm(row.dataset.go)); else location.hash = row.dataset.go;
 });
 // "AI" next to a bill that an AI has analysed already
 const aiBadge = r => r.llm ? `<span class="badge ai" data-tip="${L`${r.llm} AI answer${r.llm > 1 ? L`s – open the bill to compare them` : ''}`}">${L`AI`}${r.llm > 1 ? ' ×' + r.llm : ''}</span>` : '';
 const billHref = b => '#bills/' + encodeURIComponent(b);
 const personLink = (p, name) => p ? `<a class="tlink" href="#members/${encodeURIComponent(p)}">${esc(name)}</a>` : esc(name);
 // the search page with these filters filled in: a real address, so it also opens in a new tab
-const promisesHref = (t, party) => '#promises/' + encodeURIComponent(`${t}/${party}`);
-const findHref = o => '#search/' + encodeURIComponent('?' + new URLSearchParams({text: '', faction: '', topic: '', term, ...o}));
+const promisesHref = (t, party) => address('promises', party, {term: t});
+const findHref = o => address('search', '', {term, ...o});  // term: 'all' for every term
 
 // ---------------------------------------------------------------- routing
 const ROUTES = {overview, research, trending, topics, members, parties, seats, bills, votes, promises, ask, search, sessions, methods};
+// An address says all that a page shows, so it can be copied and sent: "#members/janis berzins?term=14", "#bills?term=15&q=ostas".
 // "#bills/19/Lp15" typed by hand works like the encoded link: everything after the first slash is the argument
-function place() {
-  const h = location.hash.slice(1) || 'overview', i = h.indexOf('/');
+function place(hash = location.hash) {
+  const [h, query = ''] = (hash.slice(1) || 'overview').split(/\?(.*)/s), i = h.indexOf('/');
   const name = i < 0 ? h : h.slice(0, i);
   let arg = i < 0 ? '' : h.slice(i + 1);
   try { arg = decodeURIComponent(arg); } catch { /* a stray % in a typed address */ }
-  return [Object.hasOwn(ROUTES, name) ? name : 'overview', arg];
+  return [Object.hasOwn(ROUTES, name) ? name : 'overview', arg, Object.fromEntries(new URLSearchParams(query))];
+}
+function address(name, arg, o = {}) {
+  const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)).toString();
+  return `#${name}${arg ? '/' + encodeURIComponent(arg) : ''}${p ? '?' + p : ''}`;
+}
+// change what the address says without a new step in the history
+function say(o) { const [name, arg, p] = place(); history.replaceState(history.state, '', address(name, arg, {...p, ...o})); }
+// the pages that show one term; a bill has its term in its number, and the search has a term of its own
+const ofTerm = (name, arg) => !['research', 'ask', 'search', 'methods'].includes(name) && !(name === 'bills' && arg) && !(/^\d+\//.test(arg));
+function withTerm(href) { const [name, arg, p] = place(href); return ofTerm(name, arg) && !p.term ? address(name, arg, {term, ...p}) : href; }
+// so that a link opened in a new tab, or copied, shows the same term as here
+document.addEventListener('pointerdown', e => {
+  const a = e.target.closest?.('a[href^="#"]'); if (!a) return;
+  const href = a.getAttribute('href');
+  a.setAttribute('href', withTerm(a.closest('#tabs, #foot') ? href.split('?')[0] : href));  // the tabs outlive a change of the term
+}, true);
+// The choices of a page (its filters, the order): what the address says. A page opened by its bare name starts with those of
+// the last visit, if it has a memory. Each step of the history keeps its own, so Back finds a page as it was left.
+function choices(standard, memory) {
+  const p = place()[2], own = kept().said || Object.keys(standard).some(k => k in p);
+  const from = own ? p : JSON.parse(memory && sessionStorage.getItem('c:' + memory) || '{}');
+  return Object.fromEntries(Object.entries(standard).map(([k, v]) => [k, from[k] ?? v]));
+}
+function choose(st, standard, memory) {
+  if (memory) sessionStorage.setItem('c:' + memory, JSON.stringify(st));
+  keep({said: true});
+  say(Object.fromEntries(Object.entries(standard).map(([k, v]) => [k, st[k] === v ? '' : st[k]])));
 }
 // a page opens at its top; going back returns to where it was left (the position is kept per history entry)
 history.scrollRestoration = 'manual';
@@ -181,10 +215,11 @@ async function route() {
   const mine = ++routeSeq;
   clearTimeout(scrollTimer);
   const y = history.state?.y || 0;
-  const [name, arg] = place();
-  document.querySelectorAll('#tabs a').forEach(a => a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  const tab = $('#tabs a[aria-current]'), bar = $('#tabs');
-  if (tab) bar.scrollTo({left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2});  // on a phone the tabs scroll sideways
+  const [name, arg, p] = place();
+  if (ofTerm(name, arg)) { setTerm(+p.term); say({term}); }
+  document.querySelectorAll('#tabs a, #foot a').forEach(a => place(a.hash)[0] === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const tab = $('#tabs a[aria-current], #foot a[aria-current]'), bar = $('#tabs');
+  if (tab && bar.contains(tab)) bar.scrollTo({left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2});  // on a phone the tabs scroll sideways
   hideTip();
   view.innerHTML = `<p class="muted">${L`Loading…`}</p>`;
   scrollTo(0, 0);
@@ -192,6 +227,8 @@ async function route() {
   try { await ROUTES[name](arg); }
   catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<div class="head"><h1>${L`Could not load this page`}</h1><p>${esc(trMsg(err.message))}</p></div><div class="row"><button class="chip" onclick="location.reload()">${L`Try again`}</button>${arg && tab ? `<a class="chip" href="#${name}">← ${esc(tab.firstChild.textContent.trim())}</a>` : ''}</div>`; }
   if (mine !== routeSeq) return;
+  if (ofTerm(...place())) say({term});  // a person's or party's page can bring its own
+  if (document.activeElement === document.body) view.focus({preventScroll: true});  // what was clicked is gone: go on from the page, not from the top
   const h = arg && view.querySelector('h1');
   if (h) document.title = `${h.firstChild.textContent.trim()} – SaeimaRead`;
   if (y && scrollY < 5) scrollTo(0, y);
@@ -213,6 +250,7 @@ $('#term').addEventListener('change', async e => {
     if (mine !== routeSeq) return;  // another page was opened meanwhile
     if (!deps.some(d => d.person === arg)) { location.hash = 'members'; return; }
   }
+  if (name === 'search' || ofTerm(name, arg)) say({term, ...(name === 'votes' || name === 'members' ? {year: ''} : {})});  // the years are those of the other term
   route();
 });
 
@@ -221,6 +259,55 @@ document.querySelectorAll('[data-l]').forEach(el => { el.textContent = tr(el.tex
 $('#lang').textContent = LANG === 'lv' ? 'English' : 'Latviski';
 $('#lang').lang = LANG === 'lv' ? 'en' : 'lv';
 $('#lang').onclick = () => { localStorage.setItem('lang', LANG === 'lv' ? 'en' : 'lv'); location.reload(); };
+
+// ---- the box at the top: members, parties, topics and bills while typing; Enter searches the speeches
+{
+  const box = $('#find'), list = $('#found');
+  let at = -1, asked = 0, timer;
+  const options = () => [...list.querySelectorAll('a')];
+  const close = () => { list.hidden = true; at = -1; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); };
+  const mark = i => { const all = options(); at = all.length ? (i + all.length) % all.length : -1;
+    all.forEach((a, k) => { a.setAttribute('aria-selected', k === at); if (k === at) { box.setAttribute('aria-activedescendant', a.id); a.scrollIntoView({block: 'nearest'}); } }); };
+  const go = href => { close(); box.value = ''; box.blur(); if (location.hash === href) route(); else location.hash = href; };
+  const speeches = text => address('search', '', {text, term: 'all'});
+  const show = (text, d) => {
+    const f = fold(text), words = f.split(/\s+/), has = name => { const own = fold(name).split(/[^\p{L}\d!]+/u); return words.every(w => own.some(o => o.startsWith(w))); };
+    const party = [...new Set(M.factions.filter(x => x.page).map(x => x.faction))].filter(x => has(x) || has(fname(x)) || fold(x) === f).slice(0, 3);
+    const topic = Object.entries(M.topics).filter(([k, name]) => k !== 'other' && (has(name) || has(tr(name)))).slice(0, 3);
+    const group = (name, rows) => rows.length ? `<li role="presentation"><b>${name}</b>${rows.map(([href, main, more = '']) => `<a role="option" tabindex="-1" aria-selected="false" href="${href}"><span>${main}</span>${more ? ` <span class="small">${more}</span>` : ''}</a>`).join('')}</li>` : '';
+    list.innerHTML = group(L`Members`, d.people.map(p => [address('members', p.person, {term: p.terms.includes(term) ? term : p.terms.at(-1)}), esc(p.name), `${sw(p.faction)}${esc(p.faction || '')} · ${p.terms.map(ord).join(', ')} Saeima`]))
+      + group(L`Parties`, party.map(x => [address('parties', x, {term}), sw(x) + esc(fname(x)), esc(x)]))
+      + group(L`Topics`, topic.map(([k, name]) => [address('topics', k, {term}), esc(tr(name))]))
+      + group(L`Bills and decisions`, [...d.bills.map(b => [billHref(b.bill), esc(shortTitle(b.title)), `${esc(b.bill)} · ${b.speeches ? L`${b.speeches} speeches` : L`not debated`}${b.last_date ? ' · ' + esc(b.last_date) : ''}`]),
+        ...(d.more_bills ? [[address('bills', '', {term, q: text}), L`Filter the debated bills of the ${ord(term)} Saeima by “${esc(text)}”`]] : [])])
+      + group(L`Speeches`, [[speeches(text), L`Search all speeches for “${esc(text)}”`], ...(words.length > 2 ? [[address('ask', '?' + text), L`Ask the archive: “${esc(text)}”`]] : [])]);
+    options().forEach((a, i) => { a.id = 'opt' + i; });
+    list.hidden = false; at = -1; box.setAttribute('aria-expanded', 'true'); box.removeAttribute('aria-activedescendant');
+    $('#foundn').textContent = L`${options().length} suggestions`;
+  };
+  const look = async () => {
+    const text = box.value.trim(), mine = ++asked;
+    if (text.length < 2) return close();
+    const d = await fetch('/api/find?' + new URLSearchParams({text, term})).then(r => r.ok ? r.json() : Promise.reject()).catch(() => ({people: [], bills: []}));
+    if (mine === asked && document.activeElement === box) show(text, d);  // a slower answer to fewer letters
+  };
+  box.oninput = () => { clearTimeout(timer); timer = setTimeout(look, 120); };
+  box.onfocus = () => { if (box.value.trim()) look(); };
+  box.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (!list.hidden) { e.preventDefault(); mark(at < 0 && e.key === 'ArrowUp' ? -1 : at + (e.key === 'ArrowDown' ? 1 : -1)); } }
+    else if (e.key === 'Escape') { if (!list.hidden) { e.preventDefault(); close(); } }
+    else if (e.key === 'Enter') { e.preventDefault(); const a = options()[at]; if (a) go(a.getAttribute('href')); else if (box.value.trim()) go(speeches(box.value.trim())); }
+  };
+  list.onpointerdown = e => { if (e.button === 0) e.preventDefault(); };  // the box keeps the focus until the click has landed
+  list.onclick = e => { const a = e.target.closest('a'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); go(a.getAttribute('href')); } };
+  box.onblur = () => { asked++; close(); };
+  box.placeholder = L`Member, party, bill or words`;
+  box.setAttribute('aria-label', L`Search everything: members, parties, topics, bills and speeches`);
+  document.addEventListener('keydown', e => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input,textarea,select,dialog')) { e.preventDefault(); box.focus(); } });
+}
+$('#skip').onclick = () => { view.focus({preventScroll: true}); view.scrollIntoView(); };
+document.querySelectorAll('[data-la]').forEach(el => el.setAttribute('aria-label', tr(el.getAttribute('aria-label'))));
 
 api('meta').then(m => {
   M = m;
@@ -273,6 +360,7 @@ function dayName(iso) {
   const near = dayOf(d) === dayOf(new Date()) ? L`Today` : dayOf(d) === dayOf(y) ? L`Yesterday` : '';
   return near ? `${near}<span>${date}</span>` : `${date}<span>${d.toLocaleDateString(LANG === 'lv' ? 'lv' : 'en-GB', {weekday: 'long'})}</span>`;
 }
+const dayLong = day => new Date(day + 'T12:00').toLocaleDateString(LANG === 'lv' ? 'lv' : 'en-GB', {day: 'numeric', month: 'long', year: 'numeric'});
 const clock = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'}); };
 const byApp = e => e.source === 'code' || e.source === 'api';  // asked from here, so the time is that of the research
 const RKIND = {bill: L`Bills and decisions`, promises: L`Election promises`, archive: L`Questions to the archive`};
@@ -285,7 +373,7 @@ function researchCard(e, isNew) {
   const body = e.kind === 'promises' ? `${vbar(st.flatMap(k => Array(e.status[k]).fill({status: k})))}<p>${L`${n} promises judged:`} ${st.map(k => `${stat(STATUS[k])} ${e.status[k]}`).join(' · ')}</p>`
     : `${e.answered === 'no' ? `<p>${stat(['none', L`Not answered by these speeches`])}</p>` : e.answered === 'partly' ? `<p>${stat(['warn', L`Answered in part`])}</p>` : ''}${e.text ? `<p class="clamp">${esc(e.text)}</p>` : ''}`;
   const facts = [e.claims?.n && L`${e.claims.n} claim${e.claims.n > 1 ? 's' : ''} checked`, e.passages && L`${e.passages} passages read`, e.sources && L`${e.sources} web source${e.sources > 1 ? 's' : ''}`].filter(Boolean);
-  return `<article class="card rcard" data-go="${go}"><div class="meta">${isNew ? `<span class="badge">${L`new`}</span>` : ''}${kind}</div>
+  return `<article class="card rcard" data-go="${go}"><div class="meta">${isNew ? `<span class="badge">${L`unread`}</span>` : ''}${kind}${langTag(e)}</div>
    <h3><a class="rowlink" href="${go}">${esc(title)}</a></h3>${body}
    ${e.claims?.n ? factBar(e.claims) : ''}
    <div class="meta"><time datetime="${esc(e.at)}" data-tip="${esc(when(e.at))}">${byApp(e) ? L`Researched at ${clock(e.at)}` : L`Added at ${clock(e.at)}`}</time><span data-tip="${esc(SRC[e.source]?.[1] || '')}">${esc(byModel(e))}</span>${facts.map(x => `<span>${x}</span>`).join('')}</div>
@@ -299,7 +387,7 @@ async function research() {
   if (items.length) localStorage.setItem('researchSeen', items[0].at);
   M.researched = items.map(e => e.at); researchCount();
   const kinds = Object.keys(RKIND).filter(k => items.some(e => e.kind === k));
-  let kind = sessionStorage.getItem('rk') || '', shown = kept().shown || 20;
+  let {kind} = choices({kind: ''}, 'research'), shown = kept().shown || 20;
   if (!kinds.includes(kind)) kind = '';
   view.innerHTML = `<div class="head"><h1>${L`AI research`}</h1><p>${L`What the AIs looked into last, from every term, newest first. Each entry opens the full answer with its sources. The texts are written by AI and can be wrong.`}</p>
    ${items.length ? `<div class="chips" id="rk">${['', ...kinds].map(k => `<button class="chip" data-k="${k}">${k ? RKIND[k] : L`All`} <span class="small">${k ? items.filter(e => e.kind === k).length : items.length}</span></button>`).join('')}</div>
@@ -314,13 +402,13 @@ async function research() {
       + (rows.length > shown ? `<p><button class="chip" id="rmore">${L`Show ${Math.min(20, rows.length - shown)} more`}</button></p>` : '');
     if ($('#rmore')) $('#rmore').onclick = () => { shown += 20; draw(); };
   };
-  view.querySelectorAll('#rk [data-k]').forEach(b => b.onclick = () => { kind = b.dataset.k; shown = 20; sessionStorage.setItem('rk', kind); draw(); });
+  view.querySelectorAll('#rk [data-k]').forEach(b => b.onclick = () => { kind = b.dataset.k; shown = 20; choose({kind}, {kind: ''}, 'research'); draw(); });
   draw();
 }
 
 // ---------------------------------------------------------------- overview
 async function overview() {
-  const [d, tt] = await Promise.all([api('overview', {term}), api('terms_topics')]);
+  const [d, tt, day] = await Promise.all([api('overview', {term}), api('terms_topics'), api('sitting_day', {term}).catch(e => { if (e instanceof Stale) throw e; return {}; })]);
   const k = d.kpi, prev = d.other_term;
   const newRow = d.new.find(r => r.new === 1) || {}, oldRow = d.new.find(r => r.new === 0) || {};
   const newSeats = (d.new_total.find(r => r.new === 1) || {}).n || 0, seats = d.new_total.reduce((a, r) => a + r.n, 0);
@@ -332,7 +420,16 @@ async function overview() {
   const maxShare = Math.max(...Object.values(ft));
   const sitIds = [...new Set(d.by_sitting.map(r => r.sitting_id))];
   view.innerHTML = `
-  <div class="head"><h1>${L`${term}th Saeima: what is being discussed`}</h1>
+  <div class="head"><h1>${L`What the Saeima says, and how it votes`}</h1>
+   <p>${L`Every speech and vote of the Latvian parliament's public sittings since 2014, sorted by topic, member, party and bill. Type a name, a bill or a word in the box at the top, or start here:`}</p></div>
+  <div class="starts">${[
+    ['#trending/last', day.day ? L`The last sitting, ${dayLong(day.day)}` : L`The last sitting`, day.day ? L`${day.decided.length} bills and decisions, ${num(day.speeches)} debate speeches: what was decided and debated` : L`What was decided and debated`],
+    ['#members', L`Your deputy`, L`What each member said, how they voted, and how often they voted against their party`],
+    ['#bills', L`A bill`, L`How far it got, who argued for and against, how the parties voted`],
+    ['#promises', L`Election promises`, L`What the parties promised, what they said about it, and what an AI found out`],
+    ['#ask', L`A question of your own`, L`Claude answers from the speeches, with a quote and a link for every statement`],
+  ].map(([href, name, text]) => `<a class="card start" href="${href}"><b>${name}</b><span>${text}</span></a>`).join('')}</div>
+  <div class="head"><h2>${L`${term}th Saeima: what is being discussed`}</h2>
    <p>${L`Debate speeches by deputies only (no chair, rapporteur reports or procedure). Topics come from hand labels where available and automatic rules elsewhere (see Methods).`}</p></div>
   <div class="kpis">
    <div class="kpi"><b>${k.sittings}</b><span>${L`sittings analysed`}</span></div>
@@ -352,7 +449,7 @@ async function overview() {
   </div>
   <div class="card" style="margin-top:16px"><h3>${L`Each party's agenda`}</h3><p class="small">${L`Share of each faction's debate words that went to each topic. Darker = bigger share of that party's speaking time.`} ${L`Click a number to read those speeches.`}</p>
    <div class="scroll"><table class="heat" data-sort="agenda"><thead><tr><th>${L`Topic`}</th>${facs.map(f => `<th class="num">${partyTag(f)}</th>`).join('')}</tr></thead><tbody>
-   ${topics.map(t => `<tr><td>${topicLink(t)}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" data-s="${v}" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${v / maxShare > .55 ? '#fff' : 'inherit'}" data-tip="${esc(f)} · ${esc(T(t))}: ${L`${pct(v, 1)} of the party's words`}">${v ? `<a href="${findHref({faction: f, topic: t})}">${pct(v)}</a>` : ''}</td>`; }).join('')}</tr>`).join('')}
+   ${topics.map(t => `<tr><td>${topicLink(t)}</td>${facs.map(f => { const v = ft[f + '|' + t] || 0; return `<td class="c" data-s="${v}" style="background:${v ? seq(v / maxShare) : 'transparent'};color:${heatInk(v / maxShare)}" data-tip="${esc(f)} · ${esc(T(t))}: ${L`${pct(v, 1)} of the party's words`}">${v ? `<a href="${findHref({faction: f, topic: t})}">${pct(v)}</a>` : ''}</td>`; }).join('')}</tr>`).join('')}
    </tbody></table></div></div>
   ${term === 15 ? `<div class="card" style="margin-top:16px"><h3>${L`New members vs returning members`}</h3><p class="small">${L`Share of seats compared with share of debate speeches and words.`}</p>
    ${hbars([{label: L`New: seats`, v: newSeats / (seats || 1), color: 'var(--new)'}, {label: L`New: speeches`, v: (newRow.speeches || 0) / ((newRow.speeches || 0) + (oldRow.speeches || 0) || 1), color: 'var(--new)'}, {label: L`New: words`, v: (newRow.words || 0) / ((newRow.words || 0) + (oldRow.words || 0) || 1), color: 'var(--new)'}], 1, v => pct(v))}</div>` : ''}
@@ -368,7 +465,7 @@ function termsHeat(tt) {
   const share = {}; tt.forEach(r => share[r.term + '|' + r.topic] = r.share);
   const topics = Object.keys(M.topics).filter(t => t !== 'other').sort((a, b) => (share[terms.at(-1) + '|' + b] || 0) - (share[terms.at(-1) + '|' + a] || 0));
   const mx = Math.max(...tt.filter(r => r.topic !== 'other').map(r => r.share));
-  return `<div class="scroll"><table class="heat" data-sort="terms"><thead><tr><th>${L`Topic`}</th>${terms.map(t => `<th class="num">${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${topicLink(t)}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" data-s="${v}" style="background:${seq(v / mx)};color:${v / mx > .55 ? '#fff' : 'inherit'}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}"><a href="${findHref({topic: t, term: x})}">${pct(v)}</a></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table class="heat" data-sort="terms"><thead><tr><th>${L`Topic`}</th>${terms.map(t => `<th class="num">${ord(t)}</th>`).join('')}</tr></thead><tbody>${topics.map(t => `<tr><td>${topicLink(t)}</td>${terms.map(x => { const v = share[x + '|' + t] || 0; return `<td class="c" data-s="${v}" style="background:${seq(v / mx)};color:${heatInk(v / mx)}" data-tip="${ord(x)} Saeima · ${esc(T(t))}: ${pct(v, 1)}"><a href="${findHref({topic: t, term: x})}">${pct(v)}</a></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
 function spark(t, rows, sits, highlight = []) {
@@ -384,13 +481,13 @@ const trendTabs = on => `<div class="chips">${[['#trending', L`Latest sittings c
 const wordRows = words => words.map(w => `<tr class="click" data-go="${findHref({text: w.form})}"><td><a href="${findHref({text: w.form})}">${esc(w.form)}</a></td><td class="num" data-s="${w.recent}">${num(w.recent)}</td><td class="num" data-s="${w.before}">${num(w.before)}</td><td class="num" data-s="${w.z}">${dec(w.z.toFixed(1))}</td></tr>`).join('');
 async function trending(arg) {
   if (arg) return sittingDay(arg);
-  const n = +(sessionStorage.getItem('latest') || 3);
+  const n = Math.min(20, Math.max(1, +choices({latest: '3'}, 'trending').latest || 3));
   const d = await api('trending', {term, latest: n});
   const mx = Math.max(...d.topics.map(t => Math.abs(t.delta)), .01);
   const sits = [...new Set(d.series.map(r => r.sitting_id))];
   view.innerHTML = `
   <div class="head"><h1>${L`Trending in the latest sittings`}</h1>
-   <p>${L`The latest <select id="latest">${[2, 3, 5, 8].map(x => `<option ${x === n ? 'selected' : ''}>${x}</option>`).join('')}</select> sittings
+   <p>${L`The latest <select id="latest">${[...new Set([2, 3, 5, 8, n])].sort((a, b) => a - b).map(x => `<option ${x === n ? 'selected' : ''}>${x}</option>`).join('')}</select> sittings
    (${d.recent.map(r => esc(r.date)).join(', ')}) compared with ${esc(tr(d.baseline))}.`}</p>${trendTabs(0)}</div>
   <div class="grid">
    <div class="card"><h3>${L`Rising and falling topics`}</h3><p class="small">${L`Change in share of debate words, percentage points. Blue: more talked about lately; red: less. Click a topic for its analysis.`}</p>
@@ -404,7 +501,7 @@ async function trending(arg) {
   </div>
   <div class="card" style="margin-top:16px"><h3>${L`Every topic over the term`}</h3><p class="small">${L`Orange bars are the latest sittings.`}</p>
    <div class="smalls">${Object.keys(M.topics).filter(t => t !== 'other').map(t => spark(t, d.series, sits, d.recent.map(r => r.sitting_id))).join('')}</div></div>`;
-  $('#latest').onchange = e => { sessionStorage.setItem('latest', e.target.value); redraw(trending); };
+  $('#latest').onchange = e => { choose({latest: e.target.value}, {latest: '3'}, 'trending'); redraw(trending); };
   sortables();
 }
 // what one day's sittings debated: "#trending/last", or "#trending/2026-12-17"
@@ -415,7 +512,7 @@ async function sittingDay(arg) {
   const d = await api('sitting_day', {term, date});
   if (!d.day) { view.innerHTML = `<div class="head"><h1>${L`Last sitting`}</h1>${trendTabs(1)}<p>${L`No debate speeches yet.`}</p></div>`; return; }
   const at = d.days.indexOf(d.day), href = x => '#trending/' + x;  // the days run from the newest to the oldest
-  const long = new Date(d.day + 'T12:00').toLocaleDateString(LANG === 'lv' ? 'lv' : 'en-GB', {day: 'numeric', month: 'long', year: 'numeric'});
+  const long = dayLong(d.day);
   const step = (x, name) => x ? `<a class="chip" href="${href(x)}">${name}</a>` : `<button class="chip" disabled>${name}</button>`;
   const known = d.topics.filter(t => t.topic && t.topic !== 'other'), rest = d.topics.filter(t => !known.includes(t));
   const mx = Math.max(...known.flatMap(t => [t.share, t.usual]), ...rest.map(t => t.share), .01);
@@ -448,7 +545,7 @@ async function sittingDay(arg) {
 // ---------------------------------------------------------------- topics
 async function topics(arg) {
   const own = /^(\d+)\/(.+)$/.exec(arg || '');  // "#topics/14/tax" brings its own term, like the promises
-  if (own) { arg = own[2]; setTerm(+own[1]); history.replaceState(history.state, '', '#topics/' + encodeURIComponent(arg)); }
+  if (own) { arg = own[2]; setTerm(+own[1]); history.replaceState(history.state, '', address('topics', arg, {term})); }
   // a topic named in the address is asked for together with the list of topics
   const [ov, named] = await Promise.all([api('overview', {term}), M.topics[arg] ? api('topic/' + arg, {term}) : null]);
   const list = Object.keys(ov.topics).filter(t => t !== 'other').sort((a, b) => ov.topics[b] - ov.topics[a]);
@@ -489,8 +586,7 @@ async function members(person) {
     setTerm(rec.term);
     return profile(person, L`${rec.name} did not sit in the ${ord(asked)} Saeima, so this is the ${ord(rec.term)}.`);
   }
-  const st = JSON.parse(sessionStorage.getItem('mf') || '{}');
-  st.q ||= '';
+  const standard = {q: '', f: '', who: 'all'}, st = choices(standard, 'members');
   const facs = [...new Set(deps.map(d => d.faction).filter(Boolean))].sort((a, b) => (RANK[a] || 99) - (RANK[b] || 99));
   if (!facs.includes(st.f)) st.f = '';  // the party chosen in another term does not sit in this one
   // who counts as new is known for the 15th Saeima only
@@ -516,7 +612,7 @@ async function members(person) {
    ${groups.length ? `<div class="chips" id="mwho" role="group" aria-label="${L`New vs returning`}">${groups.map(([k, l, is]) => `<button class="chip" data-w="${k}">${l} ${deps.filter(is).length}</button>`).join('')}</div>` : ''}</div>
   <div class="card"><div class="scroll"><table class="sticky1" data-sort="members"><thead><tr>${cols.map(([k, l, t]) => `<th class="${numeric.has(k) ? 'num' : ''}" ${k === 'words' ? 'data-init' : ''} ${t ? `data-tip="${esc(t)}"` : ''}>${l}</th>`).join('')}</tr></thead><tbody id="mt"></tbody></table></div></div>`;
   const draw = () => {
-    sessionStorage.setItem('mf', JSON.stringify(st));
+    choose(st, standard, 'members');
     const qf = fold(st.q);
     const found = deps.filter(d => (!st.f || d.faction === st.f) && (!qf || fold(d.name + ' ' + d.faction).includes(qf)));
     const rows = found.filter(inGroup), hidden = found.length - rows.length;
@@ -600,11 +696,11 @@ async function profile(person, note) {
      <p class="small">${L`Calls to vote: ${pos.support || 0} for · ${pos.oppose || 0} against · ${(pos.unclear || 0) + (pos.mixed || 0)} no clear call`}</p>
      ${d.closest_outside.length ? `<h3 style="margin-top:14px">${L`Votes most like… (other parties)`}</h3>${hbars(d.closest_outside.map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: L`${esc(s.faction)} · same vote in ${pct(s.agree)} of ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
      ${d.furthest.length ? `<h3 style="margin-top:14px">${L`Votes least like…`}</h3>${hbars(d.furthest.slice(0, 5).map(s => ({label: `<a href="#members/${encodeURIComponent(s.person)}">${esc(s.name)}</a>`, v: s.agree, color: fc(s.faction), tip: L`${esc(s.faction)} · ${s.n} shared votes`})), 1, v => pct(v))}` : ''}
-     ${d.words.length ? `<h3 style="margin-top:14px">${L`Their distinctive words`}</h3><div class="words">${d.words.map(w => `<a href="${findHref({text: w.form, faction: rec.faction || ''})}" data-tip="${L`${w.n} times, ${w.ratio}× the Saeima average`}">${esc(w.form)}</a>`).join('')}</div>` : ''}
+     ${d.words.length ? `<h3 style="margin-top:14px">${L`Their distinctive words`}</h3><div class="words">${d.words.map(w => `<a href="${findHref({text: w.form, faction: rec.faction || ''})}" data-tip="${L`${w.n} times, ${dec(w.ratio)}× the Saeima average`}">${esc(w.form)}</a>`).join('')}</div>` : ''}
      ${prevT ? `<h3 style="margin-top:14px">${L`In the ${prevT.term}th Saeima`}</h3><p class="small">${L`${prevT.speeches} debate speeches, ${num(prevT.words)} words. Main topics: ${prevTopics.map(t => esc(T(t.topic))).join(', ') || '–'}.`}</p>` : ''}
     </div>
     <div class="card"><h3>${L`Speeches`}</h3><p class="small">${L`${d.speeches_total > d.speeches.length ? L`The newest ${d.speeches.length} of ${num(d.speeches_total)}.` : L`Newest first.`} Labels marked <span class="badge src">rules</span> are automatic.`}</p>
-     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : ''}<span>${topicLink(s.topic)}</span>${srcBadge(s.topic_src)}<span>${esc(tr(s.role))}</span>${s.vote_cast ? `<span>${L`voted <b>${esc(voteWord(s.vote_cast))}</b>`}</span>` : ''}${s.applause ? `<span>${L`${s.applause} applause`}</span>` : ''}</div>
+     ${d.speeches.map(s => `<div class="sp"><div class="meta"><span>${esc(s.date)}</span>${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>` : ''}<span>${topicLink(s.topic)}</span>${srcBadge(s.topic_src)}<span>${esc(tr(s.role))}</span>${s.vote_cast ? `<span>${esc(voted(s.vote_cast))}</span>` : ''}${s.applause ? `<span>${L`${s.applause} applause`}</span>` : ''}</div>
        <div style="font-size:13px;margin-top:2px">${s.bill ? `<a class="tlink" href="${billHref(s.bill)}">${esc(s.agenda)}</a> <span class="small nb">${esc(s.bill)}</span> ${aiBadge(s)}` : esc(s.agenda)}</div>
        ${s.summary ? `<p style="margin:4px 0">${esc(s.summary)}</p>` : ''}
        <p class="ctx">${esc(s.pre)}${s.hit ? qmark(s.hit, s.quote_src) : ''}${esc(s.post)}</p>
@@ -625,12 +721,12 @@ async function seats() {
   const real = term === 15;
   const all = real ? (await api('seats')).seats : layoutSeats(await deputies());
   const people = all.filter(x => x.name);
-  let find = sessionStorage.getItem('seatfind') || '';
+  const standard = {find: '', mode: 'faction'}, st = choices(standard, 'seats');
+  let find = st.find;
   const facs = [...new Set(people.map(d => d.faction))].map(f => ({f, n: people.filter(d => d.faction === f).length})).sort((a, b) => b.n - a.n);
   const modes = [['faction', L`Party`], ['new', L`New vs returning`], ['words', L`Words spoken`], ['wpy', L`Words / year in Saeima`], ['age', L`Age`], ['years', L`Years in Saeima`], ['heat', L`Heat of words`], ['loyal', L`Votes with party`]]
     .filter(([k]) => (real || k !== 'new') && (k !== 'loyal' || people.some(d => d.with_faction != null)));  // "new" exists for the 15th Saeima only
-  const saved = sessionStorage.getItem('seatmode') || 'faction';
-  const mode = modes.some(([k]) => k === saved) ? saved : 'faction';
+  const mode = modes.some(([k]) => k === st.mode) ? st.mode : 'faction';
   const intro = real
     ? L`Where each of the ${people.length} deputies sits in the chamber, from the Saeima's own <a href="https://www.saeima.lv/lv/deputati/deputatu-izvietojums-saeimas-sezu-zale/">seating chart</a>. Hover for details, click to open a profile, or type a name to find a seat (diacritics optional).`
     : L`The Saeima publishes its seating chart only for the current chamber, so this is <b>not where they sat</b>: all ${people.length} people who held a seat in the ${ord(term)} Saeima at some point (100 at a time; substitutes and replacements included) are grouped by party, as at the end of the term. Hover for details, click to open a profile, or type a name to find someone.`;
@@ -638,8 +734,8 @@ async function seats() {
    <p>${intro}</p>
    <div class="row" style="margin:10px 0"><input id="sfind" type="search" placeholder="${L`Find a deputy, e.g. stepanenko`}" value="${esc(find)}" aria-label="${L`Find a deputy's seat`}" style="width:min(100%,300px)"><span class="small" id="sfound"></span></div>
    <div class="chips">${modes.map(([k, l]) => `<button class="chip" data-m="${k}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div></div>
-   <div class="card"><div class="scroll"><div class="chart" id="hemi" style="min-width:1100px"></div></div><div class="legend" id="hlegend"></div></div>`;
-  view.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { sessionStorage.setItem('seatmode', b.dataset.m); seats(); });
+   <div class="card"><p class="small only-small" id="hzoom"></p><div class="scroll" id="hbox"><div class="chart" id="hemi"></div></div><div class="legend" id="hlegend"></div></div>`;
+  view.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { st.mode = b.dataset.m; choose(st, standard, 'seats'); redraw(seats); });
   const ext = k => { const v = people.map(d => d[k]).filter(v => v != null); return [Math.min(...v), Math.max(...v)]; };
   const scale = (k, d, sq) => { const [lo, hi] = ext(k); if (d[k] == null) return 'var(--mid)'; const t = (d[k] - lo) / ((hi - lo) || 1); return seq(sq ? Math.sqrt(t) : t); };
   const color = d => mode === 'faction' ? fc(d.faction) : mode === 'new' ? (d.new ? 'var(--new)' : 'var(--axis)')
@@ -652,13 +748,22 @@ async function seats() {
     age: `<span>${L`light → dark: age ${range('age')}${people.some(d => d.age == null) ? ` ${L`· palest grey = birth year unknown (${people.filter(d => d.age == null).length})`}` : ''}`}</span>`, years: `<span>${L`light → dark: years in the Saeima, ${yrs(ext('years_total')[0])} → ${yrs(ext('years_total')[1])}`}</span>`,
     heat: `<span>${L`light = calm · dark = heated words · grey = no speeches`}</span>`, loyal: `<span>${L`light = votes with own party ≤80% · dark = 100% · grey = no votes`}</span>`}[mode] + (real ? `<span>${L`grey dots: government and President seats`}</span>` : '');
   const label = d => `${d.first ? d.first[0] + '.' : ''} ${d.last || d.name.split(' ').slice(-1)[0]}`;
-  const S = 5;
+  const S = 5, narrow = matchMedia('(max-width:900px)');
+  // on a small screen the whole chamber is drawn as dots; a tap enlarges it, with the names, at that spot
+  let big = !!kept().big;
   const draw = () => {
+    const dots = narrow.matches && !big;
+    $('#hemi').style.minWidth = narrow.matches && big ? '1100px' : '';
+    $('#hzoom').innerHTML = `<button class="chip" id="hbig">${big ? L`Show the whole chamber` : L`Enlarge, with names`}</button> ${dots ? L`or tap a part of the chamber` : ''}`;
+    $('#hbig').onclick = () => zoom(.5);
     const f = fold(find.trim());
     const hit = d => f && fold(d.name).includes(f);
     const n = f ? people.filter(hit).length : 0;
-    $('#sfound').textContent = f ? (n ? L`${n} found` : L`no match`) : '';
-    $('#hemi').innerHTML = `<svg viewBox="-110 -70 1720 940" role="img" aria-label="${L`Seating plan of the Saeima`}">` + all.map(x => {
+    $('#sfound').innerHTML = f ? (n ? `${L`${n} found`}${n < 6 ? ': ' + people.filter(hit).map(d => personLink(d.person, d.name)).join(', ') : ''}` : L`no match`) : '';
+    $('#hemi').innerHTML = dots ? `<svg viewBox="-60 -60 1620 900" role="img" aria-label="${L`Seating plan of the Saeima`}">${all.map(x => {
+      const on = x.name && hit(x);
+      return `<circle cx="${(x.x * S).toFixed(1)}" cy="${(x.y * S).toFixed(1)}" r="${x.name ? on ? 34 : 24 : 9}" fill="${x.name ? color(x) : 'var(--axis)'}" opacity="${x.name && f && !on ? .25 : 1}" ${on || x.new && mode === 'faction' ? `stroke="var(--ink)" stroke-width="${on ? 9 : 5}"` : ''}/>`; }).join('')}</svg>`
+    : `<svg viewBox="-110 -70 1720 940" role="group" aria-label="${L`Seating plan of the Saeima`}">` + all.map(x => {
       const X = (x.x * S).toFixed(1), Y = (x.y * S).toFixed(1);
       if (!x.name) return `<circle cx="${X}" cy="${Y}" r="7" fill="var(--axis)" data-tip="${esc(x.label || L`Seat`)}"/>`;
       let a = x.angle; if (a < -90) a += 180;  // keep every label upright
@@ -672,8 +777,13 @@ async function seats() {
   };
   // bring the first match into view when the map is wider than the screen
   const reveal = () => $('#hemi [data-hit]')?.scrollIntoView({block: 'nearest', inline: 'center'});
-  $('#sfind').oninput = e => { find = e.target.value; sessionStorage.setItem('seatfind', find); draw(); reveal(); };
+  $('#sfind').oninput = e => { st.find = find = e.target.value; choose(st, standard, 'seats'); draw(); reveal(); };
+  // at: where in the width to look, 0–1
+  const zoom = at => { big = !big; keep({big}); draw(); const box = $('#hbox'); box.scrollLeft = at * box.scrollWidth - box.clientWidth / 2; $('#hbig').focus({preventScroll: true}); };
+  $('#hemi').onclick = e => { if (narrow.matches && !big) { const b = $('#hemi').getBoundingClientRect(); zoom((e.clientX - b.left) / b.width); } };
+  narrow.onchange = () => $('#hemi') && draw();
   draw(); reveal();
+  if (narrow.matches && big && !find) $('#hbox').scrollLeft = ($('#hbox').scrollWidth - $('#hbox').clientWidth) / 2;
 }
 
 // a chamber-shaped layout for terms without a published seating chart: rows of seats on arcs, filled
@@ -704,18 +814,12 @@ function layoutSeats(deps) {
 
 // ---------------------------------------------------------------- search
 async function search(arg) {
-  // the filters stay while the term in the header stays the same
-  const filters = JSON.parse(sessionStorage.getItem('sf') || '{}');
-  const st = {text: sessionStorage.getItem('q') || '', faction: filters.faction || '', topic: filters.topic || '', term: filters.header === term ? filters.term : String(term)};
-  // "#search/?text=…&faction=…": a link from another page brings its own search; from then on it is the page's own state
-  if (arg?.startsWith('?')) {
-    const o = Object.fromEntries(new URLSearchParams(arg.slice(1)));
-    for (const k of ['text', 'faction', 'topic', 'term']) if (k in o) st[k] = o[k];
-    sessionStorage.setItem('q', st.text); sessionStorage.setItem('smode', 'words');
-    sessionStorage.setItem('sf', JSON.stringify({term: st.term, faction: st.faction, topic: st.topic, header: term}));
-    history.replaceState(history.state, '', '#search');
-  }
-  const mode = sessionStorage.getItem('smode') || 'words';
+  // "#search/%3Ftext=…": how links to a search looked before
+  if (arg?.startsWith('?')) history.replaceState(history.state, '', address('search', '', {term: 'all', ...Object.fromEntries([...new URLSearchParams(arg.slice(1))].filter(([, v]) => v))}));
+  const standard = {text: '', faction: '', topic: '', term: '', mode: 'words'}, st = choices(standard, 'search');
+  st.term = st.term === 'all' || 'term' in place()[2] && M.terms.some(t => String(t.term) === st.term) ? st.term : String(term);
+  if (st.mode !== 'meaning') st.mode = 'words';
+  const {mode} = st;
   const EX = mode === 'words' ? ['airBaltic', 'valsts valoda', 'pensijas', 'Rail Baltica'] : ['pensiju palielināšana', 'skolotāju trūkums laukos', 'robežas aizsardzība pret droniem'];
   view.innerHTML = `<div class="head"><h1>${L`Search speeches`}</h1>
    <div class="chips" role="group" aria-label="${L`Search mode`}"><button class="chip" data-mode="words" aria-pressed="${mode === 'words'}">${L`Words`}</button><button class="chip" data-mode="meaning" aria-pressed="${mode === 'meaning'}">${L`Meaning`}</button></div>
@@ -727,8 +831,8 @@ async function search(arg) {
    <select id="stop" aria-label="${L`Topic`}"><option value="">${L`All topics`}</option>${Object.entries(M.topics).map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join('')}</select>
    <button class="chip" type="submit">${L`Search`}</button><button class="chip" type="button" id="sask" data-tip="${L`Claude reads the closest speeches and answers with a quote and a link for every statement`}">${L`✦ Ask the archive`}</button></form>
    <p class="small">${L`Try: ${EX.map(x => `<button class="link" data-ex="${esc(x)}">${esc(x)}</button>`).join(' · ')}`}</p></div><div id="sres" aria-live="polite"></div>`;
-  $('#st').value = st.term; $('#sfac').value = st.faction; $('#stop').value = st.topic;
-  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { sessionStorage.setItem('q', $('#sq').value); sessionStorage.setItem('smode', b.dataset.mode); keep({limit: null}); search(); });
+  $('#st').value = st.term === 'all' ? '' : st.term; $('#sfac').value = st.faction; $('#stop').value = st.topic;
+  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { st.text = $('#sq').value.trim(); st.mode = b.dataset.mode; choose(st, standard, 'search'); keep({limit: null}); redraw(search); });
   view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { $('#sq').value = b.dataset.ex; run(); });
   const card = (r, extra, body) => `<div class="card sp" style="margin:8px 0"><div class="meta"><span>${esc(r.date)}</span><a href="#members/${encodeURIComponent(r.person || '')}"><b>${esc(r.speaker)}</b></a><span>${r.term === term ? partyTag(r.faction) : sw(r.faction) + esc(r.faction || '')}</span><span>${r.term === term ? topicLink(r.topic) : esc(T(r.topic))}</span>${r.position && r.position !== 'unclear' ? `<span class="tag ${esc(r.position)}">${esc(tr(r.position))}</span>` : ''}${extra}${r.bill ? `<span><a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a> ${aiBadge(r)}</span>` : ''}</div>
     <div style="font-size:13px">${esc(r.agenda)}</div>${body}
@@ -738,7 +842,7 @@ async function search(arg) {
     const mine = ++runs, res = $('#sres'), text = $('#sq').value.trim();
     keep({limit});
     const f = {term: $('#st').value, faction: $('#sfac').value, topic: $('#stop').value};
-    sessionStorage.setItem('q', text); sessionStorage.setItem('sf', JSON.stringify({...f, header: term}));
+    Object.assign(st, {...f, text, term: f.term || 'all'}); choose(st, standard, 'search');
     if (mode === 'meaning' && !text) { res.innerHTML = ''; api('semantic/warm').catch(() => {}); return; }  // loads the model meanwhile
     res.innerHTML = `<p class="muted">${mode === 'meaning' ? L`Searching by meaning… (the first search loads the model, a few seconds)` : L`Searching…`}</p>`;
     let d;
@@ -768,7 +872,7 @@ async function search(arg) {
 
 // ---------------------------------------------------------------- LLM round trip (shared)
 const STATUS = {kept: ['good', L`Kept`], partly_kept: ['warn', L`Partly kept`], in_progress: ['warn', L`In progress`], not_kept: ['bad', L`Not kept`],
-  broken: ['bad', L`Broken`], no_action: ['none', L`No action found`], unclear: ['none', L`Unclear`]};
+  broken: ['bad', L`Acted against it`], no_action: ['none', L`No action found`], unclear: ['none', L`Unclear`]};
 const VERDICT = {supported: ['good', L`Supported`], disputed: ['warn', L`Disputed`], false: ['bad', L`False`], unverifiable: ['none', L`Unverifiable`]};
 const stat = ([cls, label], t = '') => `<span class="status ${cls}" ${t ? `data-tip="${esc(t)}"` : ''}>${esc(label)}</span>`;
 // a citation: S1 → link, OFFICIAL:memo → label, SPEECH:id → the speaker
@@ -822,6 +926,9 @@ function dialog(html) {
   d.className = 'dlg'; d.innerHTML = html; document.body.append(d);
   d.addEventListener('close', () => d.remove());
   d.addEventListener('click', e => { if (e.target.closest('[data-close]')) d.close(); });
+  d.setAttribute('aria-labelledby', 'dlgname');
+  const name = () => { const h = d.querySelector('h3'); if (h) h.id = 'dlgname'; };
+  name(); new MutationObserver(name).observe(d, {childList: true});  // the contents are filled in later
   d.showModal(); return d;
 }
 const aiTools = t => `<div class="aitools">
@@ -907,7 +1014,7 @@ async function sendAnswer(text, name, source, done) {
   recount();
   await done(d.id);  // redraws the page with the new answer; then light up the button of the new page
   if (!d.warnings.length) { flash(toolBtn(act), L`✓ Imported`); return; }
-  dialog(`<h3>${L`Imported, with ${d.warnings.length} warnings`}</h3><p class="small">${L`The answer is shown; these parts were dropped or marked:`}</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`)
+  dialog(`<h3>${L`Imported, with ${d.warnings.length} warnings`}</h3><p class="small">${L`The answer is shown; these parts were dropped or marked:`}</p><ul class="small">${d.warnings.slice(0, 20).map(w => `<li>${esc(trMsg(w))}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`)
     .addEventListener('close', () => flash(toolBtn(act), L`✓ Imported, ${d.warnings.length} warnings`, 'warn'));
 }
 // Claude settings: which engine runs Ask Claude. Claude Code on this computer (the default) uses your Claude
@@ -986,7 +1093,7 @@ async function askClaude(t, done) {
   catch (err) { if (mine !== n) return; d.innerHTML = `<h3>${L`Ask Claude`}</h3><p>${L`Could not prepare the export: ${esc(trMsg(err.message))}`}</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`; return; }
   if (mine !== n) return;  // the choice was changed again meanwhile
   const code = e.engine === 'code', long = ['xhigh', 'max'].includes(e.effort);
-  d.innerHTML = `<h3>${L`Ask ${esc(e.model)} about ${esc(e.label)}`}</h3>
+  d.innerHTML = `<h3>${L`Ask ${esc(e.model)} about ${esc(trMsg(e.label))}`}</h3>
    <p>${L`${code ? L`Claude Code on this computer` : L`Claude, through the API,`} reads the same file as the export – about ${num(e.tokens)} tokens${e.counted ? '' : L` (estimated)`} – searches the web, and answers in the import format. The answer is checked like an import and shown next to the other AIs' answers.`}</p>
    ${runPick({...s, model_id: e.model_id, effort: e.effort}, t.kind)}
    <div class="adds">${code ? `<div><b>${L`Your Claude plan`}</b><span>${L`counts toward its usage limits; no API tokens or cost`}</span></div>`
@@ -1025,7 +1132,7 @@ function watchJob(id, key, done) {
       depCache = {};
       await done(j.answer);
       flash(toolBtn('ask'), L`✓ Answered`, 'ok');
-      if (j.warnings.length) dialog(`<h3>${L`Claude answered, with ${j.warnings.length} warnings`}</h3><ul class="small">${j.warnings.slice(0, 20).map(w => `<li>${esc(w)}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
+      if (j.warnings.length) dialog(`<h3>${L`Claude answered, with ${j.warnings.length} warnings`}</h3><ul class="small">${j.warnings.slice(0, 20).map(w => `<li>${esc(trMsg(w))}</li>`).join('')}</ul><div class="row end"><button class="chip" data-close>OK</button></div>`);
     } else {
       jobEnded(el, j);
       flash(toolBtn('ask'), j.status === 'cancelled' ? L`Stopped` : L`✗ Failed`, 'fail');
@@ -1035,8 +1142,13 @@ function watchJob(id, key, done) {
 }
 
 // ---- which AI answer to show: one of them, or two side by side
+const langOf = a => a._lang || a.lang || LANG;
+const langName = {en: L`in English`, lv: L`in Latvian`};
+const langTag = a => langOf(a) === LANG ? '' : `<span class="badge src">${langName[langOf(a)]}</span>`;
+// an answer in the other language: say so, and how to get one in this language
+const langNote = a => langOf(a) === LANG ? '' : `<p class="small">${langTag(a)} ${L`This answer was written in the other language of the app. Ask Claude again to get one in this language; both are kept.`}</p>`;
 const aiSel = (key, answers) => {
-  const ids = answers.map(a => a._id || a.id);
+  const mine = answers.find(a => langOf(a) === LANG), ids = [mine, ...answers.filter(a => a !== mine)].filter(Boolean).map(a => a._id || a.id);
   let s = {}; try { s = JSON.parse(localStorage.getItem('ai:' + key)) || {}; } catch { /* default */ }
   const a = ids.includes(s.a) ? s.a : ids[0];
   const b = ids.includes(s.b) && s.b !== a ? s.b : ids.find(i => i !== a);
@@ -1050,7 +1162,7 @@ const aiName = a => `${byModel(a)} · ${SRC[a._source || a.source]?.[0] || L`fil
 const AB = x => `<span class="ab ${x}" aria-label="${L`answer ${x.toUpperCase()}`}">${x.toUpperCase()}</span>`;
 function aiPicker(answers, sel) {
   const id = a => a._id || a.id;
-  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` ${L`· cost $${dec((a._usage || a.usage).cost.toFixed(2))}`}` : ''}">${esc(a.model)} <span class="small">${effortOf(a) ? esc(effortOf(a)) + ' · ' : ''}${esc(SRC[a._source || a.source]?.[0] || L`file`)} · ${esc(isoDay(a._imported || a.imported))}</span></button>`).join('');
+  const one = answers.map(a => `<button class="chip" data-ai="${esc(id(a))}" aria-pressed="${sel.mode === 'one' && sel.a === id(a)}" data-tip="${esc(SRC[a._source || a.source]?.[1] || '')}${(a._usage || a.usage)?.cost != null ? ` ${L`· cost $${dec((a._usage || a.usage).cost.toFixed(2))}`}` : ''}">${esc(a.model)} <span class="small">${effortOf(a) ? esc(effortOf(a)) + ' · ' : ''}${esc(SRC[a._source || a.source]?.[0] || L`file`)} · ${esc(isoDay(a._imported || a.imported))}${langOf(a) === LANG ? '' : ' · ' + langName[langOf(a)]}</span></button>`).join('');
   const opts = cur => answers.map(a => `<option value="${esc(id(a))}" ${cur === id(a) ? 'selected' : ''}>${esc(aiName(a))}</option>`).join('');
   return `<div class="aipick" role="group" aria-label="${L`Which AI answer to show`}">${one}${answers.length > 1 ? `<button class="chip" data-ai="compare" aria-pressed="${sel.mode === 'compare'}" data-tip="${L`Two answers side by side, with where they disagree`}">${L`⇆ Compare`}</button>` : ''}</div>
    ${sel.mode === 'compare' && answers.length > 2 ? `<div class="row">${AB('a')}<select data-ab="a" aria-label="${L`Answer A`}">${opts(sel.a)}</select>${AB('b')}<select data-ab="b" aria-label="${L`Answer B`}">${opts(sel.b)}</select></div>` : ''}`;
@@ -1100,7 +1212,7 @@ async function parties(arg) {
   const d = await api('parties', {term}), P = d.parties, conf = d.confidence;
   const mx = Math.max(...P.flatMap(p => [p.word_share, p.seat_share]));
   view.innerHTML = `<div class="head"><h1>${L`Parties`}</h1><p>${L`What each party in the ${ord(term)} Saeima does: seats, share of the debate, votes and the bills its members handed in. Click a party for its topics, speakers and bills.`}</p></div>
-  <div class="grid"><div class="card span-all"><h3>${L`Who fills the debate`}</h3><p class="small">${L`Bar: share of all debate words. Thin grey line: share of the seats. A longer bar than line means the party speaks more than its size.`}</p>
+  <div class="grid"><div class="card span-all"><h3>${L`How much each party speaks`}</h3><p class="small">${L`Bar: share of all debate words. Thin grey line: share of the seats. A longer bar than line means the party speaks more than its size.`}</p>
    <div class="hbars wide">${hbars(P.map(p => ({label: `${sw(p.faction)}${partyLink(p.faction)}`, v: p.word_share, b: p.seat_share, color: fc(p.faction), tip: `<b>${esc(fname(p.faction))}</b><br>${L`${pct(p.word_share, 1)} of the words, ${pct(p.seat_share, 1)} of the seats`}<br>${L`${num(p.speeches)} speeches, ${num(p.words)} words`}`})), mx, v => pct(v, 1))}</div></div></div>
   <div class="card" style="margin-top:16px"><h3>${L`Side by side`}</h3><p class="small">${d.seats_now ? L`Seats are today's.` : L`This term is over: seats are the average number of the party's members at a vote, because members changed parties.`} ${conf ? L`Government: the <button class="link" data-vote="${conf.nr}">vote of confidence of ${esc(conf.time.slice(0, 10))}</button>.` : ''}</p>
    <div class="scroll"><table class="sticky1" data-sort="parties"><thead><tr><th>${L`Party`}</th><th class="num">${L`Seats`}</th>${conf ? `<th>${L`Government`}</th>` : ''}<th class="num">${L`Speeches`}</th><th class="num" data-tip="${L`Debate words divided by seats`}">${L`Words per seat`}</th><th class="num" data-tip="${L`Members who have spoken in a debate`}">${L`Spoke`}</th><th class="num" data-tip="${L`Share of the votes its members could have cast that they did cast. Absences count as not voting.`}">${L`Votes cast`}</th><th class="num" data-tip="${L`Share of votes cast with the party's majority`}">${L`Voted together`}</th><th class="num" data-tip="${L`Bills, draft decisions and requests with more than half of the signatures from this party, and how many of them passed`}">${L`Handed in`}</th>${d.facts.bills ? `<th data-desc data-tip="${esc(L`Verdicts of the AI fact-checks on claims made by its members. Sorts by the number of claims checked.`)}">${L`Fact-checks`}</th>` : ''}</tr></thead><tbody>
@@ -1156,7 +1268,7 @@ async function partyView(f, note) {
     ${hbars(status.map(([k, [, label]]) => ({label: esc(label), v: d.promises.status[k], color: `var(--${{good: 'good', warn: 'warn', bad: 'bad'}[STATUS[k][0]] || 'axis'})`})), Math.max(...Object.values(d.promises.status)))}</div>` : ''}
   </div>`;
   wireVotes(view);
-  if ($('#pmem')) $('#pmem').onclick = () => { sessionStorage.setItem('mf', JSON.stringify({who: 'all', f, q: ''})); location.hash = 'members'; };
+  if ($('#pmem')) $('#pmem').onclick = () => { location.hash = address('members', '', {term, f}); };
   if ($('#pmore')) $('#pmore').onclick = () => { keep({whole: true}); delete $('#psub').dataset.first; sortables(); $('#pmore').parentElement.remove(); };
   sortables();
 }
@@ -1168,22 +1280,22 @@ const BILL_COLS = {number: [L`Number`, false], title: [L`Title`, false], date: [
   speeches: [L`Speeches`, true], parties: [L`Parties in the debate`, true, L`Sort by how many parties spoke`], ai: [L`AI`, true, L`Sort by the number of AI answers`]};
 async function bills(arg) {
   if (arg) return billView(arg);
-  const st = {text: sessionStorage.getItem('bq') || ''};
+  const standard = {q: '', kind: '', state: '', sort: 'date:1'}, st = choices(standard, 'bills');
   view.innerHTML = `<div class="head"><h1>${L`Bills and decisions`}</h1><p>${L`Every bill, draft decision and request debated in the ${ord(term)} Saeima, linked to its number in Titania (the Saeima's legislative database). Open one for the official context – status, explanatory memo, votes – the debate by party, and AI-written context: ask Claude from here, or export it to any chat LLM and import the answer.`}</p>
-   <div class="row"><input id="bq" type="search" placeholder="${L`Filter by title or number, e.g. airBaltic, 22/Lp15`}" value="${esc(st.text)}" style="width:min(100%,360px)" aria-label="${L`Filter bills`}">
+   <div class="row"><input id="bq" type="search" placeholder="${L`Filter by title or number, e.g. airBaltic, 22/Lp15`}" value="${esc(st.q)}" style="width:min(100%,360px)" aria-label="${L`Filter bills`}">
    <select id="bk" aria-label="${L`Kind`}"><option value="">${L`All kinds`}</option><option value="bill">${L`Bills`}</option><option value="draft decision">${L`Draft decisions`}</option><option value="request">${L`Requests`}</option><option value="question">${L`Questions`}</option></select>
    <select id="bst" aria-label="${L`State`}"><option value="">${L`Any state`}</option><option value="law,adopted">${L`Became law or adopted`}</option><option value="open">${L`Not decided yet`}</option><option value="rejected">${L`Rejected`}</option><option value="returned">${L`Sent back by the President`}</option></select>
    <label class="only-phone">${L`Sort by`} <select id="bsort">${Object.entries(BILL_COLS).map(([k, [name, down]]) => [down, !down].map(d => `<option value="${k}:${+d}">${esc(name)} ${d ? '↓' : '↑'}</option>`).join('')).join('')}</select></label></div></div><div id="blist"><p class="muted">${L`Loading…`}</p></div>`;
   let runs = 0, everything = false;
-  let [by, down] = (sessionStorage.getItem('bs') || 'date:1').split(':'); down = down === '1';
+  let [by, down] = st.sort.split(':'); down = down === '1';
   if (!BILL_COLS[by]) { by = 'date'; down = true; }
-  const sortBy = (k, d) => { by = k; down = d; sessionStorage.setItem('bs', `${k}:${+d}`); return run(everything); };
+  const sortBy = (k, d) => { by = k; down = d; st.sort = `${k}:${+d}`; return run(everything); };
   const head = k => { const [name, first, tip] = BILL_COLS[k], on = by === k;
     return `<th ${k === 'speeches' ? 'class="num"' : ''} aria-sort="${on ? (down ? 'descending' : 'ascending') : 'none'}"><button class="sort" data-sort="${k}" data-tip="${esc(tip || L`Sort by this column; click again to reverse`)}">${esc(name)}<span aria-hidden="true">${on ? (down ? '▼' : '▲') : '↕'}</span></button></th>`; };
   const run = async (all = false) => {
     everything = all; keep({all: all && term});
     const mine = ++runs;
-    sessionStorage.setItem('bq', $('#bq').value); sessionStorage.setItem('bk', $('#bk').value); sessionStorage.setItem('bst', $('#bst').value);
+    Object.assign(st, {q: $('#bq').value, kind: $('#bk').value, state: $('#bst').value}); choose(st, standard, 'bills');
     const d = await api('bills', {term, text: $('#bq').value, kind: $('#bk').value, state: $('#bst').value, limit: all ? 5000 : 200, sort: by, desc: down});
     if (mine !== runs) return;  // a slower answer to an earlier filter
     const rows = d.rows;
@@ -1200,7 +1312,9 @@ async function bills(arg) {
   };
   let t; $('#bq').oninput = () => { clearTimeout(t); t = setTimeout(() => run(), 250); }; $('#bk').onchange = $('#bst').onchange = () => run();
   $('#bsort').onchange = e => { const [k, d] = e.target.value.split(':'); sortBy(k, d === '1'); };
-  $('#bk').value = sessionStorage.getItem('bk') || ''; $('#bst').value = sessionStorage.getItem('bst') || '';
+  $('#bk').value = st.kind; $('#bst').value = st.state;
+  if ($('#bk').selectedIndex < 0) $('#bk').value = '';
+  if ($('#bst').selectedIndex < 0) $('#bst').value = '';
   await run(kept().all === term);
 }
 // one small bar per party: width = speeches, outlined part = speeches arguing against
@@ -1225,11 +1339,12 @@ async function billView(bill) {
    <p>${stateTag(b.now)} ${b.now.date ? esc(b.now.date) : ''}${unfinished(b.now, b.term) ? ` · ${L`not finished in the ${ord(b.term)} Saeima`}` : ''}</p>
    <p>${esc(b.bill)} · ${esc(tr(b.kind || ''))} · ${ord(b.term)} Saeima${b.submitter ? L` · submitted by ` + esc(b.submitter) : ''}${b.committee && b.committee !== b.submitter ? ' · ' + esc(b.committee) : ''} <span id="blinks"></span></p>
    ${same.length ? `<p class="small">${L`Other bills with this title: ${same.slice(0, 5).map(twin).join(' · ')}${same.length > 5 ? L` · ${same.length - 5} more` : ''}`}</p>` : ''}
-   ${aiTools(target)}</div>
+   ${aiTools(target)}
+   ${d.shortened ? `<p class="small">${L`This debate is too long to give an AI whole: the file holds ${num(d.shortened.sent)} of its ${num(d.shortened.words)} words. The ${num(d.shortened.speeches)} longest speeches are cut after ${num(d.shortened.cap)} words, and the file says so.`} <a href="${esc(target.href)}&max_words=1000000" download>${L`Export the whole debate`}</a> ${L`(for a chat AI that can read that much)`}</p>` : ''}</div>
   <div class="grid">
    <div class="card"><h3>${L`Official context`}</h3><div id="bctx"><p class="muted">${L`Fetching the Titania page and the explanatory memo…`}</p></div></div>
    <div class="card"><h3>${L`Who argued what`}</h3><p class="small">${L`Debate speeches per party; blue = called to vote for, red = against (automatic rules or hand labels).`}</p>
-    ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar"><span>${partyTag(f)}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || `<p class="small">${L`No debate speeches.`}</p>`}</div>
+    ${Object.entries(parties).sort((x, y) => y[1].n - x[1].n).map(([f, p]) => `<div class="hbar sided"><span>${partyTag(f)}${p.support || p.oppose ? `<span class="small">${L`${p.support} for · ${p.oppose} against`}</span>` : ''}</span><span class="track"><i style="width:${p.n / maxN * 100}%;background:var(--mid)"></i><i style="width:${p.support / maxN * 100}%;background:var(--pos)"></i><i style="left:${p.support / maxN * 100}%;width:${p.oppose / maxN * 100}%;background:var(--neg)"></i></span><em>${p.n}</em></div>`).join('') || `<p class="small">${L`No debate speeches.`}</p>`}</div>
   </div>
   <div class="card ai" style="margin-top:16px" id="aicard"></div>
   <div class="card" style="margin-top:16px"><h3>${L`Votes`}${d.votes.length > 1 ? ` <span class="small">${num(d.votes.length)}</span>` : ''}</h3>${d.votes.length ? voteTable(d.votes, d.bill.title)
@@ -1237,7 +1352,7 @@ async function billView(bill) {
   <h2>${L`Speeches (${d.speeches.length})`}</h2><div id="splist"></div>`;
   const draw = () => {
     const sel = aiSel(sk, answers), A = byId[sel.a], B = sel.mode === 'compare' ? byId[sel.b] : null;
-    $('#aicard').innerHTML = `<h3>${L`AI context`}</h3>${answers.length ? aiPicker(answers, sel) + (B ? movedNote(A) + movedNote(B) + compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length, people))
+    $('#aicard').innerHTML = `<h3>${L`AI context`}</h3>${answers.length ? aiPicker(answers, sel) + (B ? movedNote(A) + movedNote(B) + compareBill(A, B, who, d.speeches) : llmBill(A, who, d.speeches.length, people, d.shortened))
       : `<p class="small">${L`None yet. <b>Ask Claude</b> above, or export this bill to any chat LLM with web search and import its answer. The request asks it to summarise from the official memo first, use the web only for what happened outside the Saeima, cite every statement and fact-check claims made in the debate. Answers from several AIs are kept side by side, so you can compare them.`}</p>`}`;
     wireAiPicker($('#aicard'), sk, answers, draw);
     sortables($('#aicard'));
@@ -1257,6 +1372,7 @@ async function billView(bill) {
     <p class="small">${[c.committee && `${L`Committee:`} ` + esc(c.committee), c.rapporteur && `${L`Rapporteur:`} ` + esc(c.rapporteur), c.submitters && `${L`Submitted by:`} ` + esc(c.submitters)].filter(Boolean).join(' · ')}</p>
     ${m.text ? `<p class="small"><b>${m.kind === 'memo' ? L`Explanatory memo (anotācija)` : b.kind === 'bill' ? L`Bill text` : L`Text of the proposal`}</b> – <a href="${esc(m.url)}" target="_blank" rel="noopener">${L`source document`}</a>${m.kind === 'memo' ? '' : L` (no separate memo was found)`}</p>
       <div class="full" style="max-height:220px">${esc(m.text.slice(0, 2500))}${m.text.length > 2500 ? '…' : ''}</div>
+      ${m.length > m.text.length ? `<p class="small">${L`Only the first ${num(m.text.length)} of ${num(m.length)} characters are kept here; the rest is in the source document.`}</p>` : ''}
       ${m.text.length > 2500 ? `<details><summary>${L`Whole ${tr(m.kind === 'memo' ? 'memo' : 'text')} (${num(m.text.length)} characters)`}</summary><div class="full">${esc(m.text)}</div></details>` : ''}`
       : `<p class="small">${L`No explanatory memo: ${esc(trMsg(m.error) || L`not found`)}.`}</p>`}`;
 }
@@ -1289,7 +1405,7 @@ function movedNote(a) {
   const m = a._moved || [], to = [...new Set(m.map(s => s.bill).filter(Boolean))];
   return m.length ? `<p class="moved">${L`<b>This answer is out of date.</b> ${m.length} of the ${a.speeches.length} speeches it read are about ${to.length ? to.map(x => `<a href="#bills/${encodeURIComponent(x)}">${esc(x)}</a>`).join(', ') + L`, not this bill` : L`something else`}; the app had filed them here by mistake. Ask again for an answer about the right speeches.`}</p>` : '';
 }
-function llmBill(a, who, nSpeeches, people = {}) {
+function llmBill(a, who, nSpeeches, people = {}, cut = null) {
   const point = x => `<li>${esc(x.text)} ${origin(x.sources)}${cite(x.sources, a, who)}</li>`;
   const points = [a.summary, ...(a.what_changes || []), ...(a.who_is_affected || []), ...(a.background || []), ...(a.timeline || []), a.outcome].filter(Boolean);
   const web = points.filter(x => isWeb(x.sources)).length;
@@ -1299,7 +1415,7 @@ function llmBill(a, who, nSpeeches, people = {}) {
   const args = side => (a.arguments || []).filter(x => x.side === side);
   const timeline = a.timeline || [];
   const tl = t => `<li><b>${esc(t.date)}</b> ${esc(t.event)} ${origin(t.sources)}${cite(t.sources, a, who)}</li>`;
-  return `${movedNote(a)}<p class="small">${L`${esc(byModel(a))} read the exported file (the explanatory memo, the Titania page and ${a._moved?.length ? tr('the') : nSpeeches} speech${!a._moved?.length && nSpeeches === 1 ? '' : 'es'}) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.`}</p>
+  return `${movedNote(a)}<p class="small">${L`${esc(byModel(a))} read the exported file (the explanatory memo, the Titania page and ${a._moved?.length ? tr('the') : nSpeeches} speech${!a._moved?.length && nSpeeches === 1 ? '' : 'es'}) and searched the web. Each point says where it comes from: <span class="orig rec">records</span> restates the Saeima's own documents, <span class="orig web">web</span> brings something new from elsewhere. Nothing here is checked for truth – open the sources.`}${cut ? ` ${L`The debate is long: the AI read a shortened version of the longest speeches.`}` : ''}</p>${langNote(a)}
    <div class="adds">
     <div><b>${web}</b><span>${L`of ${points.length} points use web sources`}</span></div>
     <div><b>${claims.length}</b><span>${L`claims from the debate checked${claims.length ? `: ${[['supported', vc('supported')], ['disputed', vc('disputed')], ['false', vc('false')], ['unverifiable', vc('unverifiable')]].filter(x => x[1]).map(x => `${x[1]} ${tr(x[0])}`).join(', ')}` : ''}`}</span></div>
@@ -1317,11 +1433,12 @@ function llmBill(a, who, nSpeeches, people = {}) {
    ${a.arguments?.length ? `<h4>${L`Arguments in the debate`}</h4><div class="args">${[['for', L`For`], ['against', L`Against`], ['other', L`Other`]].map(([side, label]) => args(side).length ? `<div class="side ${side}"><b>${label}</b><ul>${args(side).map(x => `<li>${esc(x.text)}<div class="small">${x.parties.map(p => sw(p) + esc(p)).join(' ')}${x.speeches.length ? ` · ${L`${x.speeches.length} speech${x.speeches.length > 1 ? 'es' : ''}`}` : ''}</div></li>`).join('')}</ul></div>` : '').join('')}</div>` : ''}
    ${claims.length ? `<h4>${L`Fact-checks of claims made in the debate`}</h4><div class="scroll"><table class="facts" data-sort="billclaims"><thead><tr><th>${L`Verdict`}</th><th>${L`Claim`}</th><th>${L`Said by`}</th><th data-nosort>${L`Why`}</th></tr></thead><tbody>
      ${claims.map(c => `<tr><td data-s="${FACTS.indexOf(c.verdict)}">${stat(VERDICT[c.verdict] || VERDICT.unverifiable)}</td><td>${esc(c.claim)}</td><td class="small">${personLink(people[c.speech], who[c.speech] || '')}</td><td class="small">${esc(c.explanation)} ${cite(c.sources, a, who)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-   ${a.sources?.length ? `<details><summary>${L`${a.sources.length} web sources${redirects ? L` – ${redirects} link through a search tool's redirect and may stop working` : ''}`}</summary><ol class="small srcs">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ` <span class="badge src" data-tip="${L`The link goes through a search tool's redirect, not to the page itself; it may stop working`}">${L`redirect`}</span>` : ''}</li>`).join('')}</ol></details>` : ''}
-   ${a._warnings?.length ? `<details><summary>${L`${a._warnings.length} import warnings`}</summary><ul class="small">${a._warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
+   ${a.sources?.length ? `<details><summary>${L`${a.sources.length} web sources${redirects ? L` – ${redirects} link through a search tool's redirect and may stop working` : ''}`}</summary><ol class="small srcs">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(tr(x.type))}</span>${x.redirect ? ` <span class="badge src" data-tip="${L`The link goes through a search tool's redirect, not to the page itself; it may stop working`}">${L`redirect`}</span>` : ''}</li>`).join('')}</ol></details>` : ''}
+   ${a._warnings?.length ? `<details><summary>${L`${a._warnings.length} import warnings`}</summary><ul class="small">${a._warnings.map(w => `<li>${esc(trMsg(w))}</li>`).join('')}</ul></details>` : ''}`;
 }
 // one speech; with the AI answer shown (A), or two answers side by side (A and B)
 const STANCE_CLS = {for: 'support', against: 'oppose'};
+const same = (a, b) => { const w = s => fold(s).match(/[\p{L}\d]+/gu)?.join(' '); return w(a) === w(b); };
 function speechCard(s, A, B, who) {
   const x = (A?.speeches || []).find(v => v.id === s.id), y = B ? (B.speeches || []).find(v => v.id === s.id) : null;
   const differ = B && x && y && x.stance !== y.stance;
@@ -1329,12 +1446,14 @@ function speechCard(s, A, B, who) {
   const claims = (v, a, mark) => (v?.claims || []).map(c => `<li>${mark}${stat(VERDICT[c.verdict] || VERDICT.unverifiable)} ${esc(c.claim)} <span class="small">${esc(c.explanation)}</span> ${cite(c.sources, a, who)}</li>`).join('');
   const cl = B ? claims(x, A, AB('a') + ' ') + claims(y, B, AB('b') + ' ') : claims(x, A, '');
   return `<div class="sp"><div class="meta"><span>${esc(s.date)}</span><a href="#members/${encodeURIComponent(s.person || '')}"><b>${esc(s.speaker)}</b></a><span>${partyTag(s.faction)}</span><span>${esc(tr(s.role || ''))}</span>
-     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="${L`How this deputy voted on the motion argued about`}">${L`voted ${esc(voteWord(s.vote_cast))}`}</span>` : ''}
+     ${s.position && s.position !== 'unclear' ? `<span class="tag ${esc(s.position)}">${esc(tr(s.position))}</span>${srcBadge(s.position_src)}` : ''}${s.vote_cast ? `<span data-tip="${L`How this deputy voted on the motion argued about`}">${esc(voted(s.vote_cast))}</span>` : ''}
      ${B ? tag(x, AB('a'), L`Stance according to ${A.model}${differ ? L` – the two AIs disagree` : ''}`) + tag(y, AB('b'), L`Stance according to ${B.model}${differ ? L` – the two AIs disagree` : ''}`)
          : tag(x, L`AI:`, L`Stance according to ${A?.model || L`the AI answer`}`)}</div>
-     ${s.quote ? `<p class="ctx" style="margin:4px 0">${qmark(s.quote, s.quote_src)}</p>` : ''}
+     ${[[x, B ? AB('a') : ''], [y, AB('b')]].map(([v, mark]) => v?.quote ? `<p class="ctx aiq">${mark}<span class="vlabel">${L`AI's quote`}</span> ${v.quote_ok ? `${qmark(v.quote, 'ai')} <span class="okline small" data-tip="${L`Compared with the speech: it stands there word for word`}">✓ ${L`word for word`}</span>`
+        : `“${esc(v.quote)}” <span class="status warn" data-tip="${L`This sentence does not stand in the speech in these words: read the full text`}">${L`not found in the speech`}</span>`}</p>` : '').join('')}
+     ${s.quote && ![x, y].some(v => v?.quote_ok && same(v.quote, s.quote)) ? `<p class="ctx" style="margin:4px 0">${x?.quote || y?.quote ? `<span class="small">${s.quote_src === 'rules' ? L`Picked automatically:` : L`Picked by hand:`}</span> ` : ''}${qmark(s.quote, s.quote_src)}</p>` : ''}
      ${cl ? `<ul class="claims">${cl}</ul>` : ''}
-     <details data-id="${esc(s.id)}"><summary>${L`Full text (${s.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`;
+     <details data-id="${esc(s.id)}" ${!B && x?.quote_ok ? `data-quote="${esc(x.quote)}"` : ''}><summary>${L`Full text (${s.words} words)`}</summary><div class="full">${L`Loading…`}</div></details></div>`;
 }
 // two answers for a bill: the numbers, where the stances differ, and the main texts side by side
 function compareBill(A, B, who, speeches) {
@@ -1389,7 +1508,8 @@ function wireFullText(root) {
     const box = det.querySelector('.full');
     try {
       const s = await api('speech/' + encodeURIComponent(det.dataset.id));
-      box.innerHTML = markQuote(s.text, s.quote, s.quote_src) + (s.transcript ? `\n\n${L`Source:`} <a href="${esc(s.transcript)}" target="_blank" rel="noopener">${esc(s.transcript)}</a>` : '');
+      const {quote} = det.dataset;
+      box.innerHTML = markQuote(s.text, quote || s.quote, quote ? 'ai' : s.quote_src) + (s.transcript ? `\n\n${L`Source:`} <a href="${esc(s.transcript)}" target="_blank" rel="noopener">${esc(s.transcript)}</a>` : '');
     } catch (e) {
       delete det.dataset.loaded;  // opening it again tries again
       if (!(e instanceof Stale)) box.textContent = L`Could not load the text: ${trMsg(e.message)}. Close and open to try again.`;
@@ -1413,12 +1533,14 @@ function wireVotes(root) {
     }
     const parties = [...new Set(v.casts.map(c => c.faction))].sort((a, b) => (RANK[a] || 99) - (RANK[b] || 99));
     const cast = ['Par', 'Pret', 'Atturas'], off = c => c.majority && cast.includes(c.vote) && c.vote !== c.majority;
+    const heads = [L`For`, L`Against`, L`Abstained`, L`Did not vote`];
     const names = cs => cs.map(c => c.listed ? `<a href="#members/${encodeURIComponent(c.person)}" class="${off(c) ? 'rebel' : ''}">${esc(c.name)}</a>` : `<span class="${off(c) ? 'rebel' : ''}">${esc(c.name)}</span>`).join(', ');
-    d.innerHTML = `<h3>${esc(v.motive)}</h3>
+    d.innerHTML = `<div class="dlghead"><h3>${esc(v.motive)}</h3><button class="chip x" data-close aria-label="${L`Close`}">✕</button></div>
      <p class="small">${esc(v.time.slice(0, 16).replace('T', ' '))} · ${L`for ${v.par}, against ${v.pret}, abstained ${v.atturas}`}${v.bill ? ` · <a href="${billHref(v.bill)}">${esc(v.bill)}</a>` : v.doc_nr ? ` · ${esc(v.doc_nr)}` : ''}. ${L`Underlined: voted against their party's majority.`}</p>
-     <div class="scroll"><table class="who"><thead><tr><th></th><th>${L`For`}</th><th>${L`Against`}</th><th>${L`Abstained`}</th><th>${L`Did not vote`}</th></tr></thead><tbody>
-     ${parties.map(p => { const mine = v.casts.filter(c => c.faction === p); return `<tr><td class="nb">${p ? partyTag(p) : sw(p) + esc(FNAME.IND)}</td>${[...cast, null].map(k => `<td class="small">${names(mine.filter(c => k ? c.vote === k : !cast.includes(c.vote)))}</td>`).join('')}</tr>`; }).join('')}
-     </tbody></table></div><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`;
+     <div class="scroll"><table class="who"><thead><tr><th></th>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+     ${parties.map(p => { const mine = v.casts.filter(c => c.faction === p); return `<tr><td class="nb">${p ? partyTag(p) : sw(p) + esc(FNAME.IND)}</td>${[...cast, null].map((k, i) => { const cs = mine.filter(c => k ? c.vote === k : !cast.includes(c.vote)); return `<td class="small" data-h="${heads[i]}${cs.length ? ` (${cs.length})` : ''}">${names(cs)}</td>`; }).join('')}</tr>`; }).join('')}
+     </tbody></table></div>`;
+    d.querySelector('.x').focus({preventScroll: true});
     d.addEventListener('click', e => { if (e.target === d || e.target.closest('a')) d.close(); });  // a link, or outside the dialog
   });
 }
@@ -1428,8 +1550,12 @@ const VKIND = {main: L`Readings and decisions`, all: L`All votes`, reading: L`Re
 const CASTS = {Par: ['support', L`For`], Pret: ['oppose', L`Against`], Atturas: ['mixed', L`Abstained`], none: ['', L`Did not vote`], absent: ['', L`Absent`]};
 const castTag = c => { const [cls, name] = CASTS[c] || ['', '–']; return cls ? `<span class="tag ${cls}">${name}</span>` : `<span class="small">${name}</span>`; };
 async function voteList(root, person) {
-  const st = {text: '', kind: 'main', result: '', cast: '', year: '', sort: 'date', desc: true, limit: person ? 10 : 50, ...(kept().vl || {})};
-  if (st.term !== term) Object.assign(st, {term, year: ''});  // the years of another term
+  const standard = {q: '', kind: 'main', result: '', cast: '', year: '', order: 'date:1'}, said = choices(standard);
+  const st = {text: said.q, kind: said.kind in VKIND ? said.kind : 'main', result: said.result, cast: said.cast, year: said.year, sort: said.order.split(':')[0], desc: said.order.endsWith(':1'), limit: +kept().vl || (person ? 10 : 50)};
+  if (!['passed', 'failed'].includes(st.result)) st.result = '';
+  if (!(st.cast in CASTS || st.cast === 'rebel')) st.cast = '';
+  if (!/^\d{4}$/.test(st.year)) st.year = '';
+  if (st.sort !== 'result') st.sort = 'date';
   root.innerHTML = `<div class="row"><input type="search" data-f="text" placeholder="${L`Title or bill number`}" aria-label="${L`Filter votes`}" style="width:min(100%,400px)">
     <select data-f="kind" aria-label="${L`Kind of vote`}">${Object.entries(VKIND).map(([k, name]) => `<option value="${k}">${name}</option>`).join('')}</select>
     <select data-f="result" aria-label="${L`Result`}"><option value="">${L`Passed or not`}</option><option value="passed">${L`Passed`}</option><option value="failed">${L`Did not pass`}</option></select>
@@ -1439,7 +1565,8 @@ async function voteList(root, person) {
   let runs = 0;
   const run = async () => {
     const mine = ++runs;
-    keep({vl: st});
+    keep({vl: st.limit});
+    choose({q: st.text, kind: st.kind, result: st.result, cast: st.cast, year: st.year, order: `${st.sort}:${+st.desc}`}, standard);
     const d = await api('vote_list', {term, ...st, ...(person ? {person} : {})});
     if (mine !== runs || !list.isConnected) return;  // a slower answer to an earlier filter
     const year = field('year');
@@ -1476,7 +1603,7 @@ async function votes(arg) {
     view.innerHTML = `<div class="head"><h1>${L`Find a vote`}</h1>${voteTabs(1)}<p>${L`Every roll-call vote of the ${ord(term)} Saeima. Attendance checks are left out.`}${partly(term)}</p></div><div class="card" id="vlist"></div>`;
     return voteList($('#vlist'));
   }
-  const year = sessionStorage.getItem('vy:' + term) || '';
+  const {year} = choices({year: ''});
   const d = await api('votes', {term, year});
   if (!d.votes) {
     view.innerHTML = `<div class="head"><h1>${L`Votes`}</h1><p>${L`The individual votes of the ${ord(term)} Saeima are not loaded yet.`}${partly(term)} ${L`They are a long download of their own: see Votes under Methods.`}</p></div>`;
@@ -1486,22 +1613,22 @@ async function votes(arg) {
   const wide = facs.length > 6 ? ' span-all' : '';  // more parties than fit in half the page (nine in the 13th Saeima)
   const pair = Object.fromEntries(d.pairs.map(p => [p.a + '|' + p.b, p]));
   view.innerHTML = `<div class="head"><h1>${L`Votes`}</h1>${voteTabs(0)}
-    <p>${L`How the deputies of the ${ord(term)} Saeima voted in ${num(d.votes)} roll-call votes: which parties vote together, how united each one is, and who breaks the line.`}${partly(term)}</p>
+    <p>${L`How the deputies of the ${ord(term)} Saeima voted in ${num(d.votes)} roll-call votes: which parties vote together, how united each one is, and who votes differently from their party.`}${partly(term)}</p>
     <div class="chips" role="group" aria-label="${L`Year`}"><button class="chip" data-y="" aria-pressed="${!year}">${L`Whole term`}</button>${d.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === year}">${y}</button>`).join('')}</div></div>
   <div class="grid">
    <div class="card${wide}"><h3>${L`Which parties vote together`}</h3><p class="small">${L`Share of votes in which the majorities of two parties made the same choice. Darker = more often together. Pick a year above to see how it shifted.`}</p>
     <div class="scroll"><table class="heat"><thead><tr><th></th>${facs.map(f => `<th>${partyTag(f)}</th>`).join('')}</tr></thead><tbody>
     ${facs.map(a => `<tr><td class="nb">${partyTag(a)}</td>${facs.map(b => { const p = pair[a + '|' + b]; if (a === b || !p) return '<td class="c"></td>';
-      const v = Math.max(0, (p.agree - .3) / .7); return `<td class="c" style="background:${seq(v)};color:${v > .55 ? '#fff' : 'inherit'}" data-tip="${L`${esc(a)} and ${esc(b)}: the same choice in ${pct(p.agree)} of ${num(p.n)} votes`}">${pct(p.agree)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>
+      const v = Math.max(0, (p.agree - .3) / .7); return `<td class="c" style="background:${seq(v)};color:${heatInk(v)}" data-tip="${L`${esc(a)} and ${esc(b)}: the same choice in ${pct(p.agree)} of ${num(p.n)} votes`}">${pct(p.agree)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>
    <div class="card"><h3>${L`How united each party is`}</h3><p class="small">${L`Share of its deputies' votes that followed the party's majority.`}</p>
     ${hbars([...d.parties].sort((a, b) => b.cohesion - a.cohesion).map(p => ({label: partyTag(p.faction), v: p.cohesion, color: fc(p.faction), tip: L`${esc(p.faction)}: ${num(p.votes)} votes`})), 1, v => pct(v, 1))}</div>
-   <div class="card"><h3>${L`Who breaks the line most`}</h3><p class="small">${L`Share of a deputy's votes that differed from their party's majority. Free votes and matters of conscience count too, so this is not a mark for or against anyone.`}</p>
+   <div class="card"><h3>${L`Who votes differently from their party most often`}</h3><p class="small">${L`Share of a deputy's votes that differed from their party's majority. Free votes and matters of conscience count too, so this is not a mark for or against anyone.`}</p>
     <div class="hbars wide">${hbars(d.rebels.map(r => ({label: `<a href="#members/${encodeURIComponent(r.person)}">${esc(r.name)}</a> <span class="small">${partyTag(r.faction)}</span>`, v: r.n / r.of, color: fc(r.faction), tip: L`${num(r.n)} of ${num(r.of)} votes`})), d.rebels.length ? d.rebels[0].n / d.rebels[0].of : 1, v => pct(v, 1)) || `<p class="small">${L`None.`}</p>`}</div></div>
-   <div class="card${wide}"><h3>${L`Votes that split the parties most`}</h3><p class="small">${L`Click a vote to see who voted how.`}</p>
-    <div class="scroll"><table data-sort="split"><thead><tr><th data-desc>${L`Vote`}</th><th class="num" data-tip="${esc(L`Sort by how clearly it passed: votes for minus against and abstained`)}">${L`For–against–abst.`}</th><th class="num" data-init>${L`Against the line`}</th></tr></thead><tbody>
+   <div class="card${wide}"><h3>${L`Votes on which the parties were least united`}</h3><p class="small">${L`Click a vote to see who voted how.`}</p>
+    <div class="scroll"><table data-sort="split"><thead><tr><th data-desc>${L`Vote`}</th><th class="num" data-tip="${esc(L`Sort by how clearly it passed: votes for minus against and abstained`)}">${L`For–against–abst.`}</th><th class="num" data-init>${L`Unlike their party`}</th></tr></thead><tbody>
     ${d.split.map(v => `<tr class="click" data-vote="${v.nr}"><td data-s="${esc(v.time)}"><span class="small">${esc(v.time.slice(0, 10))}</span><br><button class="link">${esc(v.motive.length > 130 ? v.motive.slice(0, 130) + '…' : v.motive)}</button></td><td class="num nb" data-s="${v.par - v.pret - v.atturas}">${v.par}–${v.pret}–${v.atturas}</td><td class="num" data-tip="${esc(v.parties)}">${v.n}</td></tr>`).join('')}</tbody></table></div></div>
   </div>`;
-  view.querySelectorAll('[data-y]').forEach(b => b.onclick = () => { sessionStorage.setItem('vy:' + term, b.dataset.y); redraw(votes); });
+  view.querySelectorAll('[data-y]').forEach(b => b.onclick = () => { choose({year: b.dataset.y}, {year: ''}); redraw(votes); });
   wireVotes(view);
   sortables();
 }
@@ -1599,7 +1726,7 @@ function archiveAnswer(got, key) {
 async function promises(arg) {
   // "#promises/14/NA": a link that brings its own term; from then on the term is the one selected in the header
   const own = /^(\d+)\/(.+)$/.exec(arg || '');
-  if (own) { arg = own[2]; setTerm(+own[1]); history.replaceState(history.state, '', '#promises/' + encodeURIComponent(arg)); }
+  if (own) { arg = own[2]; setTerm(+own[1]); history.replaceState(history.state, '', address('promises', arg, {term})); }
   const all = await api('promises', {term: 0});
   const terms = Object.keys(all.terms).map(Number).sort((a, b) => b - a);
   if (!terms.length) { view.innerHTML = `<div class="head"><h1>${L`Promise tracker`}</h1><p>${L`No election programmes loaded yet: run an update (Methods → Update the data).`}</p></div>`; return; }
@@ -1612,8 +1739,8 @@ async function promises(arg) {
   const byId = Object.fromEntries(answers.map(a => [a.id, a]));
   const target = {kind: 'promises', term: t, party, key: partyKey(t, party), href: `/api/export/promises?term=${t}&party=${encodeURIComponent(party)}&lang=${LANG}`};
   const sk = 'promises:' + target.key;
-  const last = kept().pf?.of === sk ? kept().pf : {};  // the filters as they were left, when coming back
-  const st = {topic: last.topic || '', match: last.match || '', status: answers.length && last.status || ''};
+  const standard = {topic: '', match: '', status: ''}, st = choices(standard);
+  if (!answers.length || st.status && !/^(differ|same)$/.test(st.status) && !st.status.replace('pair:', '').split('|').every(x => x in STATUS)) st.status = '';
   const who = {};
   d.promises.forEach(p => [...p.own, ...p.others].forEach(h => who[h.speech] = `${h.speaker} (${h.faction || '?'})`));
   view.innerHTML = `<div class="head"><h1>${L`Promise tracker`}</h1><p>${L`Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: ask Claude, or export the party to any chat LLM to research it with sources, then import the answer. Answers from several AIs can be compared.`}</p>
@@ -1629,11 +1756,12 @@ async function promises(arg) {
   view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => location.hash = 'promises/' + encodeURIComponent(b.dataset.p));
   wireAITools(target, id => { if (id) setAiSel(sk, {mode: 'one', a: id}); return promises(party); });
   const MATCH = {strong: L`A deputy of the party said something close in meaning (similarity ≥ 0.70). Said, not necessarily done.`, some: L`Related passages in the same area (similarity 0.60–0.70)`, none: L`Nothing close in this party's debate speeches`};
-  let A = null, B = null, shown = last.shown || 25;
+  let A = null, B = null, shown = kept().shown || 25;
   const vbox = (v, a, mark) => v ? `<div class="verdict">${mark}${B ? stat(STATUS[v.status] || STATUS.unclear) : `<span class="vlabel">${L`AI verdict`}</span>`} ${esc(v.explanation)} ${origin(v.evidence)}${cite(v.evidence, a, who)}</div>`
     : B ? `<div class="verdict none">${mark}<span class="small">${L`No verdict in this answer.`}</span></div>` : '';
   const render = () => {
-    keep({pf: {...st, shown, of: sk}});
+    keep({shown});
+    choose(st, standard);
     const va = p => A ? p.verdicts[A.id] : null, vb = p => B ? p.verdicts[B.id] : null;
     const differ = p => va(p) && vb(p) && va(p).status !== vb(p).status;
     const rows = d.promises.filter(p => (!st.topic || p.topic === st.topic) && (!st.match || p.match === st.match)
@@ -1650,7 +1778,7 @@ async function promises(arg) {
       ${p.own.length > 2 || p.others.length || p.bills.length ? `<details><summary>${L`More evidence${p.bills.length ? L` · ${p.bills.length} related bills` : ''}`}</summary>
         ${p.own.slice(2).map(evid).join('')}
         ${p.others.length ? `<p class="small" style="margin:8px 0 0"><b>${L`Other parties on this`}</b></p>${p.others.map(evid).join('')}` : ''}
-        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>${L`Bills those debates were about`}</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${aiBadge(b)} ${esc(b.title || '')}${b.party_vote ? ` · ${L`${esc(party)} voted <b>${esc(voteWord(b.party_vote))}</b>`}` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') + (rows.length > shown ? `<p><button class="chip" id="pmore">${L`Show ${Math.min(25, rows.length - shown)} more`}</button> <button class="chip" id="pall">${L`Show all ${rows.length}`}</button></p>` : '');
+        ${p.bills.length ? `<p class="small" style="margin:8px 0 0"><b>${L`Bills those debates were about`}</b></p><ul class="small">${p.bills.map(b => `<li><a href="#bills/${encodeURIComponent(b.bill)}">${esc(b.bill)}</a> ${aiBadge(b)} ${esc(b.title || '')}${b.party_vote ? ` · ${esc(party)} ${esc(voted(b.party_vote))}` : ''}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`).join('') + (rows.length > shown ? `<p><button class="chip" id="pmore">${L`Show ${Math.min(25, rows.length - shown)} more`}</button> <button class="chip" id="pall">${L`Show all ${rows.length}`}</button></p>` : '');
     if ($('#pmore')) { $('#pmore').onclick = () => { shown += 25; render(); }; $('#pall').onclick = () => { shown = rows.length; render(); }; }
   };
   const draw = () => {
@@ -1668,16 +1796,16 @@ async function promises(arg) {
     }
     render();
   };
-  $('#ptop').value = st.topic; $('#pmat').value = st.match;
+  for (const [id, k] of [['#ptop', 'topic'], ['#pmat', 'match']]) { $(id).value = st[k]; if ($(id).selectedIndex < 0) $(id).value = st[k] = ''; }
   $('#ptop').onchange = e => { st.topic = e.target.value; shown = 25; render(); };
   $('#pmat').onchange = e => { st.match = e.target.value; shown = 25; render(); };
   draw();
 }
 const ORDER = ['kept', 'partly_kept', 'in_progress', 'not_kept', 'broken', 'no_action', 'unclear'];
 const vbar = vs => { const n = k => vs.filter(v => v.status === k).length;
-  return `<div class="vbar" role="img" aria-label="${esc(ORDER.filter(k => n(k)).map(k => `${n(k)} ${STATUS[k][1]}`).join(', '))}">${ORDER.filter(k => n(k)).map(k => `<span class="${STATUS[k][0]}" style="flex:${n(k)}" data-tip="${n(k)} ${esc(STATUS[k][1])}"></span>`).join('')}</div>`; };
+  return `<div class="vbar" role="img" aria-label="${esc(ORDER.filter(k => n(k)).map(k => `${STATUS[k][1]}: ${n(k)}`).join(', '))}">${ORDER.filter(k => n(k)).map(k => `<span class="${STATUS[k][0]}" style="flex:${n(k)}" data-tip="${esc(STATUS[k][1])}: ${n(k)}"></span>`).join('')}</div>`; };
 const srcList = ans => { const redirects = ans.sources.filter(x => x.redirect).length;
-  return ans.sources.length ? `<details><summary>${L`${ans.sources.length} web sources${redirects ? L` – ${redirects} link through a search tool's redirect and may stop working` : ''}`}</summary><ol class="small srcs">${ans.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(x.type)}</span>${x.redirect ? ` <span class="badge src" data-tip="${L`The link goes through a search tool's redirect, not to the page itself; it may stop working`}">${L`redirect`}</span>` : ''}</li>`).join('')}</ol></details>` : ''; };
+  return ans.sources.length ? `<details><summary>${L`${ans.sources.length} web sources${redirects ? L` – ${redirects} link through a search tool's redirect and may stop working` : ''}`}</summary><ol class="small srcs">${ans.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a> – ${esc(x.publisher || '')} ${esc(x.date || '')} <span class="badge src">${esc(tr(x.type))}</span>${x.redirect ? ` <span class="badge src" data-tip="${L`The link goes through a search tool's redirect, not to the page itself; it may stop working`}">${L`redirect`}</span>` : ''}</li>`).join('')}</ol></details>` : ''; };
 // one AI answer for a party at a glance: how many promises it judged, the verdicts, where they come from
 function aiPromises(ans, promises) {
   const vs = promises.map(p => p.verdicts[ans.id]).filter(Boolean);
@@ -1685,8 +1813,8 @@ function aiPromises(ans, promises) {
   const web = vs.filter(v => isWeb(v.evidence)).length;
   return `<p class="small">${L`${esc(byModel(ans))} judged ${vs.length} of ${promises.length} promises from the exported evidence and a web search${ans.usage?.plan ? L` (through Claude Code, on your Claude plan)` : ans.usage?.cost != null ? L` (cost $${dec(ans.usage.cost.toFixed(2))})` : ''}. A verdict is a judgement, not a fact: read its reason and open the sources. Each says where it comes from: <span class="orig rec">records</span> (the programme, speeches, bills) or <span class="orig web">web</span>.`}</p>
    <div class="adds">${ORDER.filter(k => n(k)).map(k => `<div><b>${n(k)}</b><span>${stat(STATUS[k])}</span></div>`).join('')}<div><b>${web}</b><span>${L`verdicts use web sources`}</span></div></div>
-   ${vbar(vs)}${srcList(ans)}
-   ${ans.warnings.length ? `<details><summary>${L`${ans.warnings.length} import warnings`}</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
+   ${vbar(vs)}${srcList(ans)}${langNote(ans)}
+   ${ans.warnings.length ? `<details><summary>${L`${ans.warnings.length} import warnings`}</summary><ul class="small">${ans.warnings.map(w => `<li>${esc(trMsg(w))}</li>`).join('')}</ul></details>` : ''}`;
 }
 // two AI answers for a party: how often they agree, and a table of verdict A against verdict B
 function comparePromises(A, B, promises) {
@@ -1712,7 +1840,7 @@ async function sessions() {
   const rows = await api('sessions');
   const ok = rows.filter(r => !r.error), bad = rows.filter(r => r.error);
   const by = t => ok.filter(r => r.term === t);
-  view.innerHTML = `<div class="head"><h1>${L`Downloaded sessions`}</h1><p>${L`Every sitting the crawler found and what was extracted from it. Edited transcripts are preferred; the unedited live transcript is used until the edited one is published, or where it is pinned (timestamps for audio). The table lists the term chosen at the top.`}</p></div>
+  view.innerHTML = `<div class="head"><h1>${L`Downloaded sittings`}</h1><p>${L`Every sitting the crawler found and what was extracted from it. Edited transcripts are preferred; the unedited live transcript is used until the edited one is published, or where it is pinned (timestamps for audio). The table lists the term chosen at the top.`}</p></div>
   <div class="kpis">${[...new Set(ok.map(r => r.term))].sort((a, b) => b - a).map(t => `<div class="kpi"><b>${by(t).length}</b><span>${L`${ord(t)} Saeima sittings · ${num(by(t).reduce((a, r) => a + r.speeches, 0))} deputy speeches · ${num(by(t).reduce((a, r) => a + (r.votes || 0), 0))} vote records`}</span></div>`).join('')}
    <div class="kpi"><b>${bad.length}</b><span>${L`failed to download or parse`}</span></div></div>
   <h2>${L`${ord(term)} Saeima: ${by(term).length} sittings`}</h2>
@@ -1735,8 +1863,8 @@ async function methods() {
      <tr><td>${L`Speech role (debate / rapporteur / procedure)`}</td><td class="num">${pct(e.role_accuracy)}</td></tr>
      <tr><td>${L`Position found (explicit call to vote for/against)`}</td><td class="num">${pct(e.position_coverage)}</td></tr>
      <tr><td>${L`…and correct when found`}</td><td class="num">${pct(e.position_accuracy_when_found)}</td></tr>
-     <tr><td>${L`Heat of words: correlation with hand rating`}</td><td class="num">${e.heat_correlation ?? '–'}</td></tr>
-     <tr><td>${L`Sentiment: correlation with hand rating`}</td><td class="num">${e.sentiment_correlation ?? '–'}</td></tr>
+     <tr><td>${L`Heat of words: correlation with hand rating`}</td><td class="num">${dec(e.heat_correlation ?? '–')}</td></tr>
+     <tr><td>${L`Sentiment: correlation with hand rating`}</td><td class="num">${dec(e.sentiment_correlation ?? '–')}</td></tr>
     </tbody></table>
     <p class="small">${L`A position is the speaker's last call to vote. Calls inside an "if" clause ("ja mēs šo atbalstīsim, tad…") and fallbacks ("ja mēs šo neatbalstīsim, tad aicinu noraidīt visu likumprojektu") are hypotheticals, not the speaker's own side, and are skipped.`}</p>
     <p class="small">${L`Most topic disagreements are between two defensible topics: ${(e.topic_confusions || []).slice(0, 4).map(c => L`${esc(T(c.hand))} vs ${esc(T(c.rules))} (${c.n})`).join(', ')}. Sentiment from rules is too weak to show, so the app uses heat (sharpness of language) instead. Run <code>python -m saeimaread.analyze --sitting ID</code> with an Anthropic API key to label sittings with Claude.`}</p></div>
@@ -1762,11 +1890,22 @@ async function llmImports() {
   el.innerHTML = `<h3>${L`AI answers`}</h3>
    <p class="small">${L`Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.`}</p>
    <div class="row"><span class="small">${L`<b>Ask Claude:</b> ${cl?.configured ? L`ready – ${esc(trMsg(cl.via))}, using ${esc(cl.model)}.` : cl?.engine === 'code' ? L`Claude Code on this computer is not ready: see the Claude settings.` : L`no API key: add one in the Claude settings.`}`}</span><button class="chip" id="mcfg">${L`⚙ Claude settings`}</button></div>
+   <p class="small" style="margin:12px 0 6px"><b>${L`Backup:`}</b> ${L`the answers exist only on this computer and cannot be made again from the Saeima's data.`}</p>
+   <div class="row" style="margin-bottom:12px">${rows?.length ? `<a class="chip" href="/api/enrichments/backup" download>${L`⤓ Download all ${rows.length}`}</a>` : ''}<label class="chip"><input type="file" id="mback" accept=".zip" hidden><span class="lbl">${L`⤒ Restore from a backup`}</span></label></div>
    ${rows?.length ? `<div class="scroll"><table data-sort="answers"><thead><tr><th data-init>${L`Added`}</th><th>${L`What`}</th><th>${L`Model`}</th><th>${L`How`}</th><th class="num">${L`Cost`}</th><th class="num">${L`Warnings`}</th><th data-nosort></th></tr></thead><tbody>${rows.map(r => `<tr><td data-s="${esc(r.imported || '')}">${esc(when(r.imported))}</td>
      <td>${r.kind === 'archive' ? `<a href="#ask/${encodeURIComponent(r.key)}">${esc(r.question)}</a>` : r.kind === 'bill' ? `<a href="#bills/${encodeURIComponent(r.bill)}">${esc(r.bill)}</a>` : `<a href="${promisesHref(r.term, r.party)}">${L`promises ${esc(r.party)}, ${ord(r.term)}`}</a>`}</td><td>${esc(r.model)}${effortOf(r) ? `<div class="small">${esc(effortOf(r))}</div>` : ''}</td><td class="small" data-tip="${esc(r.file || '')}">${esc(SRC[r.source]?.[1] || r.source)}</td>
      <td class="num" data-s="${r.cost ?? ''}">${r.cost != null ? '$' + dec(r.cost.toFixed(2)) : '–'}</td><td class="num">${r.warnings}</td>
      <td><button class="chip" data-del="${esc(r.path)}">${L`Delete`}</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="small">${L`No AI answers yet.`}</p>`}`;
   sortables(el);
+  $('#mback').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = await fetch('/api/enrichments/restore', {method: 'POST', headers: {'X-SaeimaRead': '1', 'Content-Type': 'application/zip'}, body: f}).catch(err => ({ok: false, status: err.message, json: async () => ({})}));
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { depCache = {}; recount(); await llmImports().catch(() => {}); }
+    dialog(r.ok ? `<h3>${L`Backup restored`}</h3><p>${L`${d.added} answers brought back, ${d.here} were here already.`}</p>${d.refused.length ? `<p class="small">${L`${d.refused.length} files were left out:`}</p><ul class="small">${d.refused.slice(0, 20).map(x => `<li>${esc(x.name)}: ${esc(trMsg(x.why))}</li>`).join('')}</ul>` : ''}<div class="row end"><button class="chip" data-close>OK</button></div>`
+      : `<h3>${L`Nothing was restored`}</h3><p>${esc(trMsg(String(d.detail || r.status)))}.</p><div class="row end"><button class="chip" data-close>${L`Close`}</button></div>`);
+    e.target.value = '';
+  };
   $('#mcfg').onclick = () => claudeSettings(() => llmImports().catch(() => {}));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm(L`Delete this AI answer? This cannot be undone.`)) return;
@@ -1787,6 +1926,7 @@ async function updateCard() {
   const status = {
     idle: L`Last built ${esc(when(u.built))}.`,
     interrupted: `<span class="errtext">${L`The update started ${esc(when(u.started))} did not finish: the app was stopped meanwhile.`}</span> ${L`Start it again; what was already downloaded is kept. Data built ${esc(when(u.built))}.`}`,
+    elsewhere: L`An update is running in another window (launch.cmd --update or a terminal). Its new data shows after the app is started again.`,
     running: L`Running since ${esc(when(u.started))}. Keep the launcher window open until it ends.`,
     done: L`Finished ${esc(when(u.finished))}. <button class="chip" onclick="location.reload()">Reload to see the new data</button>`,
     failed: L`Failed ${esc(when(u.finished))}: ${esc(trMsg(u.error) || '')}`,
@@ -1795,7 +1935,7 @@ async function updateCard() {
   const atBottom = !scrolled || scrolled.scrollTop + scrolled.clientHeight >= scrolled.scrollHeight - 8;
   el.innerHTML = `<h3>${L`Update the data`}</h3>
     <p class="small">${L`Fetches new ${ord(15)} Saeima sittings (and edited versions of recent transcripts) from saeima.lv, the agendas, bill pages and explanatory memos from Titania, then re-parses, re-labels, rebuilds the database, adds new speeches to the meaning search and refreshes the promise tracker. Requests are spaced a second apart; a run takes 20–40 minutes (Titania is slow). The very first run after installing also downloads the language model (~220 MB) and embeds the whole archive, about an hour. The app keeps working meanwhile.`}</p>
-    <p><button class="chip" id="updGo" ${running || !u.writable ? 'disabled' : ''}>${running ? L`Updating…` : L`Fetch the newest sittings`}</button>
+    <p><button class="chip" id="updGo" ${running || u.state === 'elsewhere' || !u.writable ? 'disabled' : ''}>${running ? L`Updating…` : L`Fetch the newest sittings`}</button>
        <span class="small" role="status">${status}</span></p>
     ${u.writable ? '' : `<p class="small">${L`The data folder is read-only for this server, so updates are off. Mount <code>./data</code> without <code>:ro</code>, or run <code>launch.cmd --update</code>.`}</p>`}
     ${u.log.length ? `<pre class="log" style="max-height:260px;overflow:auto">${esc(u.log.join('\n'))}</pre>` : ''}`;

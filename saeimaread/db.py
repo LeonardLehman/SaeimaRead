@@ -327,14 +327,62 @@ def store_vote(con, sid: str | None, term: int, v: dict) -> bool:
     return not is_registration(cast)
 
 
-def build() -> None:
+PREVIOUS = DB.with_name("saeima.previous.db")  # the database before the last update, for one step back
+
+
+def shrunk(old: Path, new: Path) -> list[str]:
+    """Terms that lost a tenth of their sittings or speeches: no update does that, so something went wrong on the way."""
+    if not old.exists():
+        return []
+
+    def counts(p):
+        con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+        try:
+            return {t: (a, b) for t, a, b in con.execute("SELECT term, COUNT(DISTINCT sitting_id), COUNT(*) FROM speeches WHERE kind='member' GROUP BY term")}
+        except sqlite3.Error:  # not a database this version can read: nothing to compare with
+            return {}
+        finally:
+            con.close()
+
+    now = counts(new)
+    return [f"{t}th Saeima: {now.get(t, (0, 0))[0]} sittings and {now.get(t, (0, 0))[1]} speeches, {a} and {b} before"
+            for t, (a, b) in counts(old).items() if now.get(t, (0, 0))[0] < .9 * a or now.get(t, (0, 0))[1] < .9 * b]
+
+
+def swap_in(ready: Path) -> None:
+    """Make ready the live database and keep the one it replaces."""
+    if DB.exists():
+        os.replace(DB, PREVIOUS)
+    try:
+        os.replace(ready, DB)
+    except OSError:
+        if PREVIOUS.exists():
+            os.replace(PREVIOUS, DB)
+        raise
+
+
+def back() -> None:
+    """One step back: the previous database becomes the live one, and the other way round. Run it again to undo it."""
+    from . import llm, relink
+
+    if not PREVIOUS.exists():
+        raise SystemExit("There is no earlier database to go back to: one is kept from the next update on.")
+    change = relink.moves(DB, PREVIOUS, llm.STORE)
+    ready = DB.with_name(DB.name + ".new")
+    os.replace(PREVIOUS, ready)
+    swap_in(ready)
+    relink.apply(change, llm.STORE)
+    print("The database from before the last update is back. The next update builds a new one.")
+
+
+def build(force: bool = False) -> None:
     # built on this machine's own disk (in Docker, data/ is a folder of the host and many times slower), then copied
     # next to the live file and swapped in, so a running app never reads a half-built database
     with tempfile.TemporaryDirectory(prefix="saeimaread-") as work:
-        _build(Path(work) / DB.name)
+        _build(Path(work) / DB.name, force)
 
 
-def _build(tmp: Path) -> None:
+def _build(tmp: Path, force: bool = False) -> None:
     con = sqlite3.connect(tmp)
     con.executescript(SCHEMA)
     idx = json.loads((ROOT / "data" / "index" / "sittings.json").read_text(encoding="utf-8"))
@@ -458,10 +506,13 @@ def _build(tmp: Path) -> None:
     con.close()
     from . import llm, relink
 
+    if (less := shrunk(DB, tmp)) and not force:
+        raise RuntimeError("the new database holds much less than the one in use, which therefore stays: " + "; ".join(less)
+                           + ". If this is right, run: python -m saeimaread.db --force")
     change = relink.moves(DB, tmp, llm.STORE)
     ready = DB.with_name(DB.name + ".new")
     shutil.copyfile(tmp, ready)
-    os.replace(ready, DB)
+    swap_in(ready)
     if change:
         files = relink.apply(change, llm.STORE)
         lost = sum(v.endswith(relink.LOST) for v in change.values())
@@ -470,4 +521,12 @@ def _build(tmp: Path) -> None:
 
 
 if __name__ == "__main__":
-    build()
+    import sys
+
+    from . import lock
+
+    try:
+        with lock.hold():
+            back() if "--back" in sys.argv else build("--force" in sys.argv)
+    except lock.Busy:
+        sys.exit("An update is running. Wait until it ends, then try again.")

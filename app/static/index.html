@@ -8,30 +8,35 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<button class="skip" id="skip" type="button" data-l>Skip to the content</button>
 <header class="top">
  <div class="wrap bar">
-  <div><b class="brand">SaeimaRead</b> <span class="sub" data-l>What the Latvian parliament discusses, member by member</span></div>
+  <a class="brand" href="#overview">SaeimaRead</a>
+  <div class="find" role="search"><input id="find" type="search" role="combobox" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="found">
+   <ul id="found" role="listbox" aria-label="Suggestions" data-la hidden></ul><span id="foundn" class="sr" role="status"></span></div>
   <div class="tools"><label class="term"><span data-l>Term</span> <select id="term"></select></label>
   <button class="lang" id="lang" type="button"></button></div>
  </div>
- <nav class="wrap tabs" id="tabs" aria-label="Sections">
+ <nav class="wrap tabs" id="tabs" aria-label="Sections" data-la>
   <a href="#overview" data-l>Overview</a>
-  <a href="#research" data-l>AI research</a>
   <a href="#trending" data-l>Trending</a>
-  <a href="#topics" data-l>Topics</a>
-  <a href="#members" data-l>Members</a>
+  <a href="#research" data-l>AI research</a>
+  <a class="first" href="#members" data-l>Members</a>
   <a href="#parties" data-l>Parties</a>
   <a href="#seats" data-l>Seat map</a>
-  <a href="#bills" data-l>Bills</a>
+  <a class="first" href="#bills" data-l>Bills</a>
   <a href="#votes" data-l>Votes</a>
   <a href="#promises" data-l>Promises</a>
-  <a href="#ask" data-l>Ask the archive</a>
+  <a class="first" href="#topics" data-l>Topics</a>
   <a href="#search" data-l>Search speeches</a>
-  <a href="#sessions" data-l>Sessions</a>
-  <a href="#methods" data-l>Methods</a>
+  <a href="#ask" data-l>Ask the archive</a>
  </nav>
 </header>
-<main class="wrap" id="view"><p class="muted" data-l>Loading…</p></main>
+<main class="wrap" id="view" tabindex="-1"><p class="muted" data-l>Loading…</p></main>
+<footer class="wrap foot"><nav id="foot" aria-label="About the data" data-la>
+ <a href="#sessions" data-l>Sittings</a>
+ <a href="#methods" data-l>Methods and data updates</a>
+</nav><p class="small" data-l>Speeches and votes: saeima.lv and titania.saeima.lv. This app is not made by the Saeima.</p></footer>
 <div id="tip" role="tooltip"></div>
 <script src="/static/lv.js"></script>
 <script src="/static/i18n.js"></script>

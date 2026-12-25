@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import audio, context, crawl, db, embed, label, parse, promises
+from . import audio, common, context, crawl, db, embed, label, lock, parse, promises
 
 
 # steps that add to the data; when they fail the rest still runs
@@ -30,6 +30,15 @@ def main(argv: list[str] | None = None) -> None:
         ("embed", embed.build),  # only new or changed speeches are embedded
         ("promises", promises.main),
     ]
+    common.PATIENT = True
+    try:
+        with lock.hold():
+            run(steps)
+    except lock.Busy:
+        sys.exit("An update is already running (in the app, or in another window). Wait until it ends, then try again.")
+
+
+def run(steps: list) -> None:
     failed = []
     for name, fn in steps:
         print(f"== {name}", flush=True)

@@ -22,7 +22,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from saeimaread import live
+from saeimaread import live, lock
 from saeimaread.outcomes import bill_state, open_state, passed, vote_kind
 
 from . import cache
@@ -436,6 +436,62 @@ def api_search(text: str = "", term: str | None = None, faction: str | None = No
     return {"count": count, "rows": _ai_answers(rows), "by_term": by_term}
 
 
+_found: dict = {"db": None}
+
+
+def _find_index() -> dict:
+    """Everyone and every bill, ready to compare with what is typed; read again when the database changes."""
+    at = DB.stat().st_mtime_ns
+    if _found["db"] != at:
+        people: dict[str, dict] = {}
+        for r in q("SELECT person, name, term, faction FROM deputies ORDER BY term"):
+            p = people.setdefault(r["person"], {"person": r["person"], "terms": []})
+            p["terms"].append(r["term"])
+            p.update(name=r["name"], faction=r["faction"] or p.get("faction"))
+        for p in people.values():
+            p["key"] = _fold(p["name"]).replace("-", " ").split()
+        bills = q("SELECT term, bill, title, speeches, last_date FROM bills")
+        for b in bills:
+            b["key"] = " ".join(re.findall(r"\w+", _fold(b["title"])))
+            b["tight"] = b["key"].replace(" ", "")
+        _found.update(db=at, people=list(people.values()), bills=bills)
+    return _found
+
+
+@app.get("/api/find")
+def api_find(text: str = Query("", max_length=200), term: Term = 0):
+    """What the box at the top suggests while typing: members of any term by name, bills by number or title."""
+    typed = _fold(text).strip()
+    words = re.findall(r"\w+", typed)
+    if not words or len("".join(words)) < 2:
+        return {"people": [], "bills": []}
+    idx = _find_index()
+    people = [p for p in idx["people"] if all(any(k.startswith(w) for k in p["key"]) for w in words)]
+    people.sort(key=lambda p: (term not in p["terms"], -p["terms"][-1], p["name"]))
+    # Latvian endings change: compare longer words without theirs. "airBaltic" is written "Air Baltic" in most titles
+    stems, tight = [w[:-2] if len(w) > 7 else w[:-1] if len(w) > 4 else w for w in words], "".join(words)
+    number = typed if re.match(r"\d+(/\w*)?$", typed) else ""
+    bills = []
+    for b in idx["bills"]:
+        nr = b["bill"].lower()
+        if number and (nr.startswith(number) if "/" in number else nr.split("/")[0] == number):
+            rank = 0
+        elif number:
+            continue
+        elif " ".join(words) in b["key"]:
+            rank = 1
+        elif all(w in b["key"] for w in stems) or len(tight) > 4 and tight in b["tight"]:
+            rank = 2
+        else:
+            continue
+        bills.append((rank, b["term"] != term, not b["speeches"], b))
+    bills.sort(key=lambda x: x[3]["last_date"] or "", reverse=True)
+    bills.sort(key=lambda x: x[:3])
+    show = lambda r, keys: {k: r[k] for k in keys}  # noqa: E731
+    return {"people": [show(p, ("person", "name", "terms", "faction")) for p in people[:5]], "more_people": max(0, len(people) - 5),
+            "bills": [show(b, ("term", "bill", "title", "speeches", "last_date")) for *_, b in bills[:6]], "more_bills": max(0, len(bills) - 6)}
+
+
 @app.get("/api/speech/{sid}")
 def api_speech(sid: str):
     r = q("SELECT s.*, t.transcript, t.title FROM speeches s JOIN sittings t ON t.id=s.sitting_id WHERE s.id=?", sid)
@@ -571,7 +627,7 @@ def api_bill(term: Term, bill: str):
     for a in answers:  # an answer can be older than a correction of which bill a speech is about
         gone = [s["id"] for s in a.get("speeches") or [] if s.get("id") not in here]
         a["_moved"] = q(f"SELECT id, bill, speaker, person, faction FROM speeches WHERE id IN ({','.join('?' * len(gone))})", *gone) if gone else []
-    return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "same_title": _ai_answers(llm.same_title(term, bill, DB), term)}
+    return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "shortened": llm.shortened([s["words"] for s in speeches]), "same_title": _ai_answers(llm.same_title(term, bill, DB), term)}
 
 
 # ------------------------------------------------------------------ parties
@@ -731,18 +787,18 @@ def _download(text: str, name: str):
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-def _bill_export(term: int, bill: str, max_words: int = 60000, lang: str = "en") -> str:
+def _bill_export(term: int, bill: str, max_words: int | None = None, lang: str = "en") -> str:
     from saeimaread import llm
 
     ctx = _context(term, bill)
     try:
-        return llm.export_bill(term, bill, DB, None if ctx.get("error") else ctx, max_words, lang)
+        return llm.export_bill(term, bill, DB, None if ctx.get("error") else ctx, max_words or llm.MAX_WORDS, lang)
     except KeyError as e:
         raise HTTPException(404, e.args[0]) from None
 
 
 @app.get("/api/export/bill")
-def api_export_bill(term: Term, bill: str, max_words: int = Query(60000, ge=2000, le=400000), lang: str = "en"):
+def api_export_bill(term: Term, bill: str, max_words: int = Query(60000, ge=2000, le=1000000), lang: str = "en"):
     return _download(_bill_export(term, bill, max_words, lang), f"saeimaread-{_bill_key(term, bill)}.md")
 
 
@@ -789,7 +845,7 @@ def api_promises(term: Term = 15, party: str = ""):
                     by_id[v["id"]]["verdicts"][ans["_id"]] = {**v, "sources": [sources[e] for e in v["evidence"] if e in sources]}
             answers[code].append({"id": ans["_id"], "model": ans["model"], "source": ans["_source"], "imported": ans["_imported"], "effort": ans.get("_effort"),
                                   "warnings": ans.get("_warnings", []), "sources": ans.get("sources", []), "judged": len(ans["promises"]),
-                                  "usage": ans.get("_usage")})
+                                  "usage": ans.get("_usage"), "lang": ans["_lang"]})
     return {"terms": {t: sorted(v.values(), key=lambda x: -x["n"]) for t, v in sorted(parties.items(), reverse=True)},
             "promises": mine, "answers": answers}
 
@@ -833,6 +889,33 @@ def api_enrichments():
     from saeimaread import llm
 
     return llm.listing()
+
+
+@app.get("/api/enrichments/backup")
+def api_enrichments_backup():
+    """Every stored answer in one zip file: they exist nowhere else."""
+    from fastapi.responses import Response
+
+    from saeimaread import backup
+
+    return Response(backup.pack(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="saeimaread-ai-answers-{date.today()}.zip"', "Cache-Control": "no-store"})
+
+
+@app.post("/api/enrichments/restore")
+async def api_enrichments_restore(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    from saeimaread import backup, llm
+
+    _check_header(request)
+    if int(request.headers.get("content-length") or 0) > 100_000_000:
+        raise HTTPException(413, "file too large")
+    raw = await request.body()
+    try:
+        return await run_in_threadpool(backup.restore, raw, DB, promises_data())
+    except llm.ImportError_ as e:
+        raise HTTPException(422, str(e)) from None
 
 
 @app.get("/api/research")
@@ -1152,7 +1235,9 @@ def _run_update(terms: list[str]) -> None:
 def update_status() -> dict:
     writable = DATA.is_dir() and os.access(DATA, os.W_OK)
     state = {k: v for k, v in UPDATE.items() if k != "log"}
-    if state["state"] == "idle" and UPDATE_MARK.exists():  # the app was stopped in the middle of an update
+    if state["state"] != "running" and lock.held():  # launch.cmd --update, or a terminal
+        state["state"] = "elsewhere"
+    elif state["state"] == "idle" and UPDATE_MARK.exists():  # the app was stopped in the middle of an update
         state.update(state="interrupted", started=UPDATE_MARK.read_text(encoding="utf-8"))
     return {**state, "log": list(UPDATE["log"] or [])[-80:], "writable": writable,
             "built": meta("built") if DB.exists() else None}
@@ -1172,7 +1257,7 @@ def api_update(request: Request, terms: str = "15"):
     if not update_status()["writable"]:
         raise HTTPException(409, "the data folder is read-only here (mount ./data without :ro)")
     wanted = [t for t in terms.split(",") if t.strip() in {"12", "13", "14", "15"}] or ["15"]
-    if not _update_lock.acquire(blocking=False):
+    if lock.held() or not _update_lock.acquire(blocking=False):
         raise HTTPException(409, "an update is already running")
     threading.Thread(target=_run_update, args=(wanted,), daemon=True).start()
     return update_status()

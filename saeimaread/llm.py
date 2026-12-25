@@ -13,6 +13,7 @@ import json
 import re
 import sqlite3
 import time
+from collections.abc import Container
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -94,7 +95,30 @@ BILL_TEMPLATE = {
 }
 
 
-def export_bill(term: int, bill: str, db: Path, context: dict | None, max_words: int = 60000,
+MAX_WORDS = 60_000  # of speeches in one file: about 160,000 tokens, which every AI the app offers can read
+
+
+def word_cap(lengths: list[int], budget: int = MAX_WORDS) -> int | None:
+    """The length at which speeches must be cut so that all of them fit the budget; None if they fit whole.
+    Speeches shorter than that leave their room to the longer ones."""
+    if sum(lengths) <= budget:
+        return None
+    left = budget
+    for i, n in enumerate(sorted(lengths)):
+        cap = left // (len(lengths) - i)
+        if n > cap:
+            return max(cap, 1)
+        left -= n
+    return None
+
+
+def shortened(lengths: list[int], budget: int = MAX_WORDS) -> dict | None:
+    """What an AI does not get to read of a long debate, for the page; None if it reads everything."""
+    cap = word_cap(lengths, budget)
+    return cap and {"words": sum(lengths), "sent": sum(min(n, cap) for n in lengths), "speeches": sum(n > cap for n in lengths), "cap": cap}
+
+
+def export_bill(term: int, bill: str, db: Path, context: dict | None, max_words: int = MAX_WORDS,
                 lang: str = "en") -> str:
     con = _con(db)
     b = con.execute("SELECT * FROM bills WHERE term=? AND bill=?", (term, bill)).fetchone()
@@ -137,17 +161,21 @@ def export_bill(term: int, bill: str, db: Path, context: dict | None, max_words:
     out.append("")
     if memo.get("text"):
         what = "Explanatory memo (anotācija)" if memo["kind"] == "memo" else "Bill text (no separate memo found)"
-        out += [f"### {what} – OFFICIAL:memo", f"Source: {memo['url']}", "", memo["text"][:30000].strip(), ""]
+        out += [f"### {what} – OFFICIAL:memo", f"Source: {memo['url']}", "", memo["text"].strip(), ""]
+        if memo.get("length", 0) > len(memo["text"]):
+            out += [f"[The document goes on: these are the first {len(memo['text']):,} of its {memo['length']:,} characters. The rest is at the source above.]", ""]
     else:
         out += ["### Explanatory memo – not available", f"({memo.get('error') or 'not fetched'}). Find it on Titania via the page above if you can.", ""]
     if votes:
         out.append("### Recorded votes")
         out += [f"- {v['time'][:16].replace('T', ' ')} {v['motive']}: for {v['par']}, against {v['pret']}, abstained {v['atturas']}" for v in votes]
         out.append("")
-    total = sum(x["words"] for x in sp)
-    cap = None if total <= max_words else max(150, max_words // max(len(sp), 1))
+    lengths = [len(x["text"].split()) for x in sp]
+    cap, cut = word_cap(lengths, max_words), shortened(lengths, max_words)
     out += ["## SPEECHES", f"{len(sp)} speeches by deputies, in order." +
-            (f" Long speeches are cut to {cap} words (marked […])." if cap else ""), ""]
+            (f" The debate is too long to include whole: this file holds {cut['sent']:,} of its {cut['words']:,} words. {cut['speeches']} speeches are cut"
+             f" to their first {cap} words, marked […]. Do not take something for unsaid because a cut speech does not show it, and say in the"
+             " summary that you read a shortened debate." if cap else ""), ""]
     for x in sp:
         words = x["text"].split()
         text = " ".join(words[:cap]) + " […]" if cap and len(words) > cap else x["text"]
@@ -305,7 +333,7 @@ def _check_sources(data: dict, warnings: list[str]) -> set[str]:
     return ids
 
 
-def _refs(items, valid: set[str], speech_ids: set[str], warnings: list[str], where: str) -> list[str]:
+def _refs(items, valid: set[str], speech_ids: Container[str], warnings: list[str], where: str) -> list[str]:
     out = []
     for r in _list(items):
         r = str(r)
@@ -316,11 +344,19 @@ def _refs(items, valid: set[str], speech_ids: set[str], warnings: list[str], whe
     return out
 
 
-def validate(data: dict, db: Path, promises: list[dict] | None = None) -> tuple[dict, list[str]]:
+class _AnySpeech(dict):
+    """For an answer that comes back from a backup: it was checked when it came in, and what it cites may since have moved
+    to another bill. That is shown with the answer; it is no reason to lose a part of it."""
+
+    def __contains__(self, key):
+        return True
+
+
+def validate(data: dict, db: Path, promises: list[dict] | None = None, restoring: bool = False) -> tuple[dict, list[str]]:
     """Check an imported answer against the database; returns the cleaned answer and warnings."""
     con = _con(db)
     try:
-        return _validate(data, con, promises)
+        return _validate(data, con, promises, restoring)
     except ImportError_:
         raise
     except (TypeError, AttributeError, ValueError, OverflowError):  # a list where a text belongs, and the like
@@ -329,7 +365,7 @@ def validate(data: dict, db: Path, promises: list[dict] | None = None) -> tuple[
         con.close()
 
 
-def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[str]]:
+def _validate(data: dict, con, promises: list[dict] | None, restoring: bool = False) -> tuple[dict, list[str]]:
     warnings: list[str] = []
     for k in [k for k in data if k.startswith("_")]:  # the app's own fields (cost, source, …) cannot be imported
         data.pop(k)
@@ -357,6 +393,8 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
         if not con.execute("SELECT 1 FROM bills WHERE term=? AND bill=?", (term, bill)).fetchone():
             raise ImportError_(f"bill {bill!r} of the {term}th Saeima is not in the database")
         texts = {r[0]: r[1] for r in con.execute("SELECT id, text FROM speeches WHERE term=? AND bill=? AND kind='member'", (term, bill))}
+        if restoring:
+            texts = _AnySpeech(texts)
         for key in ("summary", "outcome"):
             v = data.get(key)
             if isinstance(v, str):
@@ -364,12 +402,12 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
             elif v and not isinstance(v, dict):
                 warnings.append(f"{key} is not in the format asked for and was dropped")
                 v = None
-            data[key] = {"text": str((v or {}).get("text") or ""), "sources": _refs((v or {}).get("sources"), src, set(texts), warnings, key)} if v else None
+            data[key] = {"text": str((v or {}).get("text") or ""), "sources": _refs((v or {}).get("sources"), src, texts, warnings, key)} if v else None
         for key in ("what_changes", "who_is_affected", "background"):
-            data[key] = [{"text": str(x.get("text") or ""), "sources": _refs(x.get("sources"), src, set(texts), warnings, key)}
+            data[key] = [{"text": str(x.get("text") or ""), "sources": _refs(x.get("sources"), src, texts, warnings, key)}
                          for x in _list(data.get(key)) if isinstance(x, dict) and x.get("text")]
         data["timeline"] = [{"date": str(x.get("date") or ""), "event": str(x.get("event") or ""),
-                             "sources": _refs(x.get("sources"), src, set(texts), warnings, "timeline")}
+                             "sources": _refs(x.get("sources"), src, texts, warnings, "timeline")}
                             for x in _list(data.get("timeline")) if isinstance(x, dict) and x.get("event")]
         args = []
         for a in _list(data.get("arguments")):
@@ -391,7 +429,8 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
                 warnings.append(f"speech {s.get('id') if isinstance(s, dict) else s!r} is not part of this bill and was dropped")
                 continue
             quote = str(s.get("quote") or "")
-            quote_ok = bool(quote) and _norm(quote) in _norm(texts[s["id"]])
+            text = texts.get(s["id"])
+            quote_ok = bool(quote) and (_norm(quote) in _norm(text) if text is not None else bool(s.get("quote_ok")))
             if quote and not quote_ok:
                 warnings.append(f"speech {s['id']}: quote not found word for word in the speech (kept, marked unverified)")
             claims = []
@@ -399,7 +438,7 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
                 if not isinstance(c, dict) or not c.get("claim"):
                     continue
                 verdict = c.get("verdict") if c.get("verdict") in VERDICTS else "unverifiable"
-                refs = _refs(c.get("sources"), src, set(texts), warnings, f"claim in {s['id']}")
+                refs = _refs(c.get("sources"), src, texts, warnings, f"claim in {s['id']}")
                 if verdict != "unverifiable" and not [r for r in refs if not r.startswith("SPEECH:")]:
                     warnings.append(f"speech {s['id']}: a '{verdict}' claim has no source, so it is shown as unverifiable")
                     verdict = "unverifiable"
@@ -421,7 +460,7 @@ def _validate(data: dict, con, promises: list[dict] | None) -> tuple[dict, list[
             ev = []
             for r in _list(p.get("evidence")):
                 r = str(r)
-                if r.startswith("SPEECH:") and not con.execute("SELECT 1 FROM speeches WHERE id=?", (r[7:],)).fetchone():
+                if r.startswith("SPEECH:") and not restoring and not con.execute("SELECT 1 FROM speeches WHERE id=?", (r[7:],)).fetchone():
                     warnings.append(f"{p['id']}: unknown speech {r} dropped")
                 elif r.startswith("BILL:") and not con.execute("SELECT 1 FROM bills WHERE bill=?", (r[5:],)).fetchone():
                     warnings.append(f"{p['id']}: unknown bill {r} dropped")
@@ -484,6 +523,28 @@ def version() -> tuple:
     return _seen["version"]
 
 
+def language(data: dict) -> str:
+    """"lv" or "en": which language an answer is written in, by its smallest words. Latvian letters say little: an English
+    answer is full of Latvian names."""
+    texts = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in TEXT_KEYS and isinstance(v, str):
+                    texts.append(v)
+                elif k not in ("sources", "claims"):
+                    walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(data)
+    words = re.findall(r"\w+", " ".join(texts).lower())
+    count = lambda few: sum(w in few for w in words)  # noqa: E731
+    return "lv" if count({"un", "ir", "ar", "par", "no", "uz", "ka", "kas", "lai", "bet"}) > count({"the", "and", "of", "to", "in", "that", "is", "a", "it", "by"}) else "en"
+
+
 _cleaned: dict[Path, tuple] = {}  # file → (its time and size, the cleaned answer as JSON)
 
 
@@ -501,12 +562,13 @@ def _load(f: Path) -> dict | None:
     data["_source"] = data.get("_source") or "file"
     if data["_source"] in ("code", "api") and not data.get("_effort"):  # before the effort could be chosen
         data["_effort"] = "medium" if data.get("kind") == "archive" else "high"
+    data["_lang"] = data.get("lang") or language(data)
     _cleaned[f] = (sign, json.dumps(data, ensure_ascii=False))
     return data
 
 
 def answers(kind: str, key: str) -> list[dict]:
-    """The newest answer of every AI (model, effort and how it came in) for a bill or a party, newest first.
+    """The newest answer of every AI (model, effort, language and how it came in) for a bill or a party, newest first.
     Older answers of the same AI stay on disk and in the Methods list, but are not shown next to the data."""
     if not re.fullmatch(r"[\w-]{1,80}", key):  # it comes from the address of a page: never a path to somewhere else
         return []
@@ -516,7 +578,7 @@ def answers(kind: str, key: str) -> list[dict]:
         data = _load(f)
         if not data:
             continue
-        who = (re.sub(r"\s+", " ", str(data.get("model") or "")).strip().lower(), data["_source"], data.get("_effort"))
+        who = (re.sub(r"\s+", " ", str(data.get("model") or "")).strip().lower(), data["_source"], data.get("_effort"), data["_lang"])
         if who in seen:
             continue
         seen.add(who)
@@ -538,7 +600,7 @@ def listing() -> list[dict]:
     out = []
     for d in everything():
         out.append({"path": d["_id"], "kind": d.get("kind"), "key": d.get("_key"), "term": d.get("term"),
-                    "bill": d.get("bill"), "party": d.get("party"), "question": d.get("question"), "lang": d.get("lang"), "model": d.get("model"), "effort": d.get("_effort"), "imported": d.get("_imported"),
+                    "bill": d.get("bill"), "party": d.get("party"), "question": d.get("question"), "lang": d["_lang"], "model": d.get("model"), "effort": d.get("_effort"), "imported": d.get("_imported"),
                     "file": d.get("_file"), "source": d["_source"], "cost": (d.get("_usage") or {}).get("cost"),
                     "warnings": len(d.get("_warnings") or [])})
     return out

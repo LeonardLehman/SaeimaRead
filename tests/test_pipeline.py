@@ -422,6 +422,14 @@ class BugFixes(unittest.TestCase):
                 {"label": "[Nr. 64] LP teksts: un anotācija", "url": "plain"}]
         self.assertEqual([d["url"] for d in pick_docs(docs)[0]], ["plain", "signed"])
 
+    def own_lock(self):
+        import tempfile
+        from unittest import mock
+        from saeimaread import lock
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        return mock.patch.object(lock, "PATH", Path(d.name) / "update.lock")
+
     def test_optional_step_failure_does_not_stop_the_update(self):
         from unittest import mock
         from saeimaread import update
@@ -430,10 +438,10 @@ class BugFixes(unittest.TestCase):
         with mock.patch.multiple(update.crawl, main=ok), mock.patch.multiple(update.parse, main=ok), \
              mock.patch.multiple(update.context, main=boom), mock.patch.multiple(update.label, main=ok), \
              mock.patch.multiple(update.audio, main=ok), mock.patch.multiple(update.db, build=ok), \
-             mock.patch.multiple(update.embed, build=boom), mock.patch.multiple(update.promises, main=ok):
+             mock.patch.multiple(update.embed, build=boom), mock.patch.multiple(update.promises, main=ok), self.own_lock():
             update.main(["--terms", "15"])  # context and embed fail, the rest runs
             self.assertTrue(update.db.build.called)
-        with mock.patch.multiple(update.crawl, main=boom):
+        with mock.patch.multiple(update.crawl, main=boom), self.own_lock():
             with self.assertRaises(RuntimeError):  # a failed crawl must stop it
                 update.main(["--terms", "15"])
 
@@ -1196,10 +1204,270 @@ class Server(unittest.TestCase):
 
         from app import server
         with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "UPDATE_MARK", Path(d) / "update-running"), \
-                mock.patch.object(server, "meta", return_value=None):
+                mock.patch.object(server, "meta", return_value=None), mock.patch.object(server.lock, "PATH", Path(d) / "update.lock"):
             self.assertEqual(server.update_status()["state"], "idle")
             server.UPDATE_MARK.write_text("2026-12-17T15:38:21+00:00", encoding="utf-8")
             self.assertEqual(server.update_status()["state"], "interrupted")
+            with server.lock.hold():  # an update started by launch.cmd
+                self.assertEqual(server.update_status()["state"], "elsewhere")
+
+
+class SafeUpdates(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+
+        from saeimaread import common
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        for m in (mock.patch.object(common, "MIN_INTERVAL_S", 0), mock.patch.object(common, "RETRY_AFTER", (0, 0)),
+                  mock.patch.object(common, "PATIENT", True), mock.patch.object(common, "_failures", {})):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def site(self, *answers):
+        """A web site that gives these answers in turn: bytes, a status, or no answer at all (None)."""
+        from unittest import mock
+
+        import requests
+
+        from saeimaread import common
+        left = list(answers)
+
+        def get(url, timeout):
+            a = left.pop(0)
+            if a is None:
+                raise requests.ConnectionError("down")
+            r = requests.Response()
+            r.status_code, r._content = (a, b"") if isinstance(a, int) else (200, a)
+            return r
+
+        m = mock.patch.object(common, "_session", return_value=mock.Mock(get=mock.Mock(side_effect=get)))
+        m.start()
+        self.addCleanup(m.stop)
+        return left
+
+    def test_a_download_is_tried_again(self):
+        from saeimaread import common
+        self.site(None, 503, b"page")
+        self.assertEqual(common.fetch("https://x.lv/a", self.dir / "a"), b"page")
+
+    def test_the_saved_copy_stands_in(self):
+        import requests
+
+        from saeimaread import common
+        (self.dir / "a").write_bytes(b"old")
+        left = self.site(None, None, None, 404, b"new")
+        self.assertEqual(common.fetch("https://x.lv/a", self.dir / "a", refresh=True), b"old")
+        with self.assertRaises(requests.HTTPError):  # nothing saved; "not found" is not asked again
+            common.fetch("https://x.lv/b", self.dir / "b")
+        self.assertEqual(left, [b"new"])
+        self.assertEqual(common.fetch("https://x.lv/a", self.dir / "a", refresh=True), b"new")
+
+    def test_a_site_that_is_down_is_not_asked_three_times_for_every_page(self):
+        import requests
+
+        from saeimaread import common
+        left = self.site(*[None] * 20)
+        for i in range(5):
+            with self.assertRaises(requests.ConnectionError):
+                common.fetch(f"https://x.lv/{i}", self.dir / str(i))
+        self.assertEqual(20 - len(left), 3 * 3 + 2)
+
+    def test_known_sittings_are_not_lost(self):
+        from saeimaread.crawl import PageChanged, keep_known
+        s = lambda i, t=15: {"id": f"{t}-{i}", "term": t, "transcript": f"t{t}-{i}", "sitting_page": f"p{i}" if t == 15 else None}  # noqa: E731
+        old = [s(i) for i in range(13)] + [s(i, 14) for i in range(200)]
+        with self.assertRaises(PageChanged):  # the page changed: not one sitting found
+            keep_known([], old, [15])
+        self.assertEqual(keep_known([], old, [15], force=True), [])
+        new = [s(i) for i in range(12)] + [s(20)]  # one download failed, one sitting is new
+        self.assertEqual({x["id"] for x in keep_known(new, old, [15])}, {f"15-{i}" for i in (*range(13), 20)})
+        edited = [{**s(i), "transcript": f"edited{i}"} for i in range(13)]  # the same sittings, their edited transcripts
+        self.assertEqual(len(keep_known(edited, old, [15])), 13)
+        self.assertEqual(len(keep_known([s(i, 14) for i in range(190)], old, [14])), 200)
+
+    def test_one_missing_vote_page_costs_one_vote(self):
+        from unittest import mock
+
+        from saeimaread import crawl
+        unid = [f"{i:032X}" for i in range(3)]
+        agenda = "".join(f'addVotesLink("{"A" * 32}","{u}")' for u in unid).encode()
+
+        def fetch(url, dest, refresh=False):
+            if unid[1] in url:
+                raise OSError("down")
+            return agenda
+        (self.dir / "raw").mkdir()
+        s = {"term": 15, "agenda_nr": "n", "date": "2026-12-01"}
+        with mock.patch.object(crawl, "fetch", fetch), mock.patch.object(crawl, "RAW", self.dir / "raw"), mock.patch.object(crawl, "ROOT", self.dir):
+            crawl.fetch_votes(s)
+        self.assertEqual((s["vote_records"], s["votes_dir"]), (3, "raw/votes/15/n"))
+        self.assertIn("1 of 3", s["votes_error"])
+
+    def test_two_updates_do_not_run_at_once(self):
+        import os
+        import time
+
+        from saeimaread import lock
+        path = self.dir / "update.lock"
+        with lock.hold(path):
+            self.assertTrue(lock.held(path))
+            with self.assertRaises(lock.Busy), lock.hold(path):
+                pass
+            self.assertTrue(path.exists())  # the second one leaves the first one's lock alone
+        self.assertFalse(path.exists())
+        path.write_text("killed")
+        os.utime(path, (time.time() - 600,) * 2)
+        with lock.hold(path):  # left behind by an update that was killed
+            self.assertTrue(lock.held(path))
+
+    def test_a_much_smaller_database_is_not_taken(self):
+        import sqlite3
+        from unittest import mock
+
+        from saeimaread import db
+
+        def make(name, n):
+            con = sqlite3.connect(self.dir / name)
+            con.execute("CREATE TABLE speeches(term INT, sitting_id TEXT, kind TEXT)")
+            con.executemany("INSERT INTO speeches VALUES(15, ?, 'member')", [(f"s{i // 5}",) for i in range(n)])
+            con.commit()
+            con.close()
+            return self.dir / name
+        old = make("saeima.db", 100)
+        self.assertEqual(db.shrunk(old, make("a", 98)), [])
+        self.assertIn("2 sittings and 10 speeches, 20 and 100 before", db.shrunk(old, make("b", 10))[0])
+        self.assertEqual(db.shrunk(self.dir / "none", old), [])
+        with mock.patch.object(db, "DB", old), mock.patch.object(db, "PREVIOUS", self.dir / "saeima.previous.db"):
+            db.swap_in(self.dir / "a")
+            size = lambda p: sqlite3.connect(p).execute("SELECT COUNT(*) FROM speeches").fetchone()[0]  # noqa: E731
+            self.assertEqual((size(old), size(db.PREVIOUS)), (98, 100))
+
+    def test_a_memo_is_not_lost_when_titania_is_down(self):
+        import json
+        from unittest import mock
+
+        from saeimaread import context
+        (self.dir / "memo.json").write_text(json.dumps({"text": "Anotācija", "kind": "memo"}), encoding="utf-8")
+        with mock.patch.object(context, "bill_dir", return_value=self.dir), mock.patch.object(context, "fetch", side_effect=OSError("down")):
+            memo = context.fetch_memo({"term": 15, "bill": "1/Lp15", "documents": [{"label": "LP teksts: un anotācija", "url": "u"}]}, refresh=True)
+        self.assertEqual(memo["text"], "Anotācija")
+
+
+class Backup(LLMImport):
+    """The stored answers as a zip file, and back."""
+
+    def store_one(self, store):
+        from unittest import mock
+
+        from saeimaread import llm
+        m = mock.patch.object(llm, "STORE", store)
+        m.start()
+        self.addCleanup(m.stop)
+        data, warnings = self.answer()
+        data["_source"], data["_effort"], data["_usage"] = "code", "high", {"cost": None, "plan": True, "models": ["m"], "input_tokens": 5}
+        return llm.store(data, warnings, "x.json")
+
+    def test_round_trip(self):
+        import json
+        import sqlite3
+
+        from saeimaread import backup
+        path = self.store_one(Path(self.dir.name) / "e")
+        before, raw = json.loads(path.read_text(encoding="utf-8")), backup.pack()
+        self.assertEqual(backup.restore(raw, self.db, []), {"added": 0, "here": 1, "refused": []})
+        path.unlink()
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE speeches SET bill='23/Lp15'")  # what the answer read is now under another bill: nothing is lost
+        con.commit()
+        con.close()
+        self.assertEqual(backup.restore(raw, self.db, [])["added"], 1)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), before)
+
+    def test_foreign_files_stay_out(self):
+        import io
+        import json
+        import zipfile
+
+        from saeimaread import backup, llm
+        path = self.store_one(Path(self.dir.name) / "e")
+        good = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink()
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("../../evil.json", "{}")
+            z.writestr("bill/15-22_Lp15/20260101T000000.json", "{broken")
+            z.writestr("bill/15-22_Lp15/20260102T000000.json", json.dumps({**good, "bill": "99/Lp15"}))
+            z.writestr("bill/15-23_Lp15/20260103T000000.json", json.dumps(good))  # stored under another bill
+            z.writestr("bill/15-22_Lp15/20260104T000000.json", json.dumps({**good, "_usage": {"cost": "<b>", "seconds": 3}}))
+            z.writestr("archive/15-22/20260105T000000.json", json.dumps({"kind": "archive", "_imported": "2026-01-01"}))
+        got = backup.restore(out.getvalue(), self.db, [])
+        self.assertEqual((got["added"], len(got["refused"])), (1, 5))
+        kept = json.loads(next(llm.STORE.glob("*/*/*.json")).read_text(encoding="utf-8"))
+        self.assertEqual(kept["_usage"], {"seconds": 3})
+        for raw in (b"no zip", b""):
+            with self.assertRaises(llm.ImportError_):
+                backup.restore(raw, self.db, [])
+
+    def test_archive_answer_comes_back(self):
+        import json
+        from unittest import mock
+
+        from saeimaread import backup, llm
+        data, warnings = Archive().check({"answered": "yes", "short": "S", "points": [{"text": "P", "quotes": [{"speech": "s1", "quote": "vajadzīga nacionālā aviokompānija"}]}]})
+        with mock.patch.object(llm, "STORE", Path(self.dir.name) / "a"):
+            path = llm.store({**data, "model": "m", "_source": "code"}, warnings, "x")
+            before, raw = json.loads(path.read_text(encoding="utf-8")), backup.pack()
+            path.unlink()
+            self.assertEqual(backup.restore(raw, self.db, [])["added"], 1)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), before)
+
+
+class LongDebates(unittest.TestCase):
+    def test_short_speeches_leave_their_room_to_long_ones(self):
+        from saeimaread.llm import shortened, word_cap
+        self.assertIsNone(word_cap([10, 20], 30))
+        self.assertEqual(word_cap([10, 100, 100], 110), 50)  # not 36, a third of the room each
+        self.assertEqual(shortened([10, 100, 100], 110), {"words": 210, "sent": 110, "speeches": 2, "cap": 50})
+        self.assertIsNone(shortened([]))
+        lengths = [i % 700 for i in range(900)]
+        self.assertGreater(shortened(lengths)["sent"], 59_000)
+
+    def test_language_of_an_answer(self):
+        from saeimaread.llm import language
+        self.assertEqual(language({"summary": {"text": "Likumprojekts paredz samazināt iedzīvotāju ienākuma nodokli ģimenēm ar bērniem."}}), "lv")
+        self.assertEqual(language({"summary": {"text": "Jūlija Stepaņenko and Ainārs Šlesers argued that the bill would lower the tax for families, while Nacionālā apvienība opposed it."}}), "en")
+        self.assertEqual(language({}), "en")
+
+
+class Find(unittest.TestCase):
+    def test_suggestions(self):
+        import sqlite3
+        import tempfile
+        from unittest import mock
+
+        from app import server
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.db"
+            con = sqlite3.connect(path)
+            con.execute("CREATE TABLE deputies(person TEXT, name TEXT, term INT, faction TEXT)")
+            con.executemany("INSERT INTO deputies VALUES(?,?,?,?)", [("julija stepanenko", "Jūlija Stepaņenko", 13, "SASKAŅA"), ("julija stepanenko", "Jūlija Stepaņenko", 15, "SV/AJ"), ("a b", "Regīna Ločmele-Luņova", 14, "X")])
+            con.execute("CREATE TABLE bills(term INT, bill TEXT, title TEXT, speeches INT, last_date TEXT)")
+            con.executemany("INSERT INTO bills VALUES(?,?,?,?,?)", [(15, "22/Lp15", "Grozījumi “Air Baltic Corporation AS” likumā", 5, "2026-12-01"),
+                (14, "22/Lp14", "Par pensijām", 0, None), (15, "122/Lp15", "Par valsts pensiju", 2, "2026-12-02")])
+            con.commit()
+            con.close()
+            with mock.patch.object(server, "DB", path), mock.patch.object(server, "_found", {"db": None}):
+                find = lambda t: server.api_find(t, 15)  # noqa: E731
+                self.assertEqual([(p["name"], p["terms"], p["faction"]) for p in find("stepanenko j")["people"]], [("Jūlija Stepaņenko", [13, 15], "SV/AJ")])
+                self.assertEqual(len(find("lunova")["people"]), 1)
+                self.assertEqual([b["bill"] for b in find("airbaltic")["bills"]], ["22/Lp15"])
+                self.assertEqual([b["bill"] for b in find("22")["bills"]], ["22/Lp15", "22/Lp14"])
+                self.assertEqual([b["bill"] for b in find("22/lp14")["bills"]], ["22/Lp14"])
+                self.assertEqual([b["bill"] for b in find("pensijas")["bills"]], ["122/Lp15", "22/Lp14"])
+                self.assertEqual(find("“”")["bills"], [])
 
 
 class Speed(unittest.TestCase):

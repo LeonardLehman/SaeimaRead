@@ -113,7 +113,7 @@ const LV = {
  "An AI picked out the factual claims in the speeches and checked them on the web. Only debates on the {0} bills with an AI answer are covered: {1} of {2} debate speeches here. This is a sample, and the verdicts can be wrong: open the sources. Disputed and unverifiable claims are not counted as false.":
   "MI runās atrada apgalvojumus par faktiem un pārbaudīja tos tīmeklī. Aptvertas tikai debates par likumprojektiem, kuriem ir MI atbilde (to ir {0}): šeit {1} no {2} debašu runām. Tā ir izlase, un slēdzieni var būt kļūdaini: atver avotus. Apstrīdētus un nepārbaudāmus apgalvojumus par nepatiesiem neskaita.",
  "Bar: share of all debate words. Thin grey line: share of the seats. A longer bar than line means the party speaks more than its size.":
-  "Josla: daļa no visiem debašu vārdiem. Tievā pelēkā līnija: daļa no vietām. Ja josla garāka par līniju, partija runā vairāk, nekā atbilst tās lielumam.",
+  "Josla: daļa no visiem debašu vārdiem. Tievā pelēkā līnija: daļa no mandātiem. Ja josla garāka par līniju, partija runā vairāk, nekā atbilst tās lielumam.",
  "Bill or agenda item":
   "Likumprojekts vai darba kārtības punkts",
  "Bills and agenda items by the party's debate words, and how it voted in the last vote on them.":
@@ -129,11 +129,11 @@ const LV = {
  "Debate":
   "Debates",
  "Debate words divided by seats":
-  "Debašu vārdi, dalīti ar vietu skaitu",
+  "Debašu vārdi, dalīti ar mandātu skaitu",
  "Debate words. Click a name for the member's profile.":
   "Debašu vārdi. Noklikšķini uz vārda, lai atvērtu deputāta profilu.",
  "Each bar is {0}: the party's share of the debate words. Dashed line: its share of the seats ({1}).":
-  "Katrs stabiņš ir {0}: partijas daļa no debašu vārdiem. Raustītā līnija: tās daļa no vietām ({1}).",
+  "Katrs stabiņš ir {0}: partijas daļa no debašu vārdiem. Pārtrauktā līnija: tās daļa no mandātiem ({1}).",
  "Fact-check statistics":
   "Faktu pārbaudes statistika",
  "Fact-checks":
@@ -155,9 +155,9 @@ const LV = {
  "What AI fact-checks of their claims found":
   "Ko par apgalvojumiem atklāja MI faktu pārbaude",
  "Its agenda":
-  "Partijas darba kārtība",
+  "Par ko partija runā",
  "Its election promises":
-  "Vēlēšanu solījumi",
+  "Priekšvēlēšanu solījumi",
  "Its members":
   "Partijas deputāti",
  "Its {0} promises":
@@ -169,7 +169,7 @@ const LV = {
  "The figures count the claims an AI checked in the debates on bills. If several AIs answered one bill, its newest answer counts, so no claim is counted twice. Which debates are covered depends on which bills were analysed here, and the AI chooses which claims to check, so the counts do not measure who is more truthful, and no percentages are shown.":
   "Skaitļi rāda apgalvojumus, ko MI pārbaudīja debatēs par likumprojektiem. Ja par likumprojektu atbildējuši vairāki MI, skaita jaunāko atbildi, tāpēc neviens apgalvojums netiek skaitīts divreiz. Tas, kuras debates aptvertas, atkarīgs no šeit analizētajiem likumprojektiem, un pārbaudāmos apgalvojumus izvēlas MI, tāpēc skaitļi nerāda, kurš ir patiesāks, un procentus nerāda.",
  "More than half of the signatures are the party's: {0} ({1} passed, {2} rejected, {3} open). The government and committees hand in most other bills.":
-  "Vairāk nekā puse parakstu ir šīs partijas: {0} (pieņemti {1}, noraidīti {2}, atvērti {3}). Lielāko daļu pārējo likumprojektu iesniedz valdība un komisijas.",
+  "Vairāk nekā puse parakstu ir šīs partijas: {0} (pieņemti {1}, noraidīti {2}, izskatīšanā {3}). Lielāko daļu pārējo likumprojektu iesniedz valdība un komisijas.",
  "Most often against the party's majority":
   "Visbiežāk pret partijas vairākumu",
  "No checked claims by this member yet.":
@@ -191,9 +191,9 @@ const LV = {
  "Rejected":
   "Noraidīts",
  "Seats":
-  "Vietas",
+  "Mandāti",
  "Seats are today's.":
-  "Vietu skaits ir pašreizējais.",
+  "Mandātu skaits ir pašreizējais.",
  "How many of the checked claims the AI's sources contradict; disputed and unverifiable claims are counted apart. A count, not a score: it depends on which bills were analysed here.":
   "Cik pārbaudītajiem apgalvojumiem MI avoti ir pretrunā; apstrīdētos un nepārbaudāmos skaita atsevišķi. Tas ir skaits, nevis vērtējums: tas atkarīgs no tā, kuri likumprojekti šeit analizēti.",
  "How many of the checked claims the AI's sources support. A count, not a score: it depends on which bills were analysed here.":
@@ -209,7 +209,7 @@ const LV = {
  "Side by side":
   "Salīdzinājums",
  "Speeches count for the party a member belonged to on the day. In finished terms, seats are the party's average number of members at a vote. A bill counts as a party's when more than half of the deputies who signed it belong to the party.":
-  "Runas pieskaita partijai, kurā deputāts bija tajā dienā. Beigušos sasaukumu vietu skaits ir vidējais partijas deputātu skaits balsojumā. Likumprojektu uzskata par partijas iesniegtu, ja tai pieder vairāk nekā puse parakstītāju.",
+  "Runas pieskaita partijai, kurā deputāts bija tajā dienā. Beigušos sasaukumu mandātu skaits ir vidējais partijas deputātu skaits balsojumā. Likumprojektu uzskata par partijas iesniegtu, ja tai pieder vairāk nekā puse parakstītāju.",
  "Spoke":
   "Runājuši",
  "State":
@@ -217,7 +217,7 @@ const LV = {
  "The {0} checked claims":
   "Pārbaudītie apgalvojumi ({0})",
  "This term is over: seats are the average number of the party's members at a vote, because members changed parties.":
-  "Šis sasaukums ir beidzies: vietu skaits ir vidējais partijas deputātu skaits balsojumā, jo deputāti mainīja partijas.",
+  "Šis sasaukums ir beidzies: mandātu skaits ir vidējais partijas deputātu skaits balsojumā, jo deputāti mainīja partijas.",
  "Checked by {0}.":
   "Pārbaudīja {0}.",
  "Top speakers":
@@ -231,13 +231,13 @@ const LV = {
  "Votes like…":
   "Balso līdzīgi kā…",
  "What each party in the {0} Saeima does: seats, share of the debate, votes and the bills its members handed in. Click a party for its topics, speakers and bills.":
-  "Ko dara katra {0} Saeimas partija: vietas, daļa no debatēm, balsojumi un deputātu iesniegtie likumprojekti. Noklikšķini uz partijas, lai redzētu tās tēmas, runātājus un likumprojektus.",
+  "Ko dara katra {0} Saeimas partija: mandāti, daļa no debatēm, balsojumi un deputātu iesniegtie likumprojekti. Noklikšķini uz partijas, lai redzētu tās tēmas, runātājus un likumprojektus.",
  "What it spoke about most":
   "Par ko runāja visvairāk",
- "Who fills the debate":
-  "Kas aizpilda debates",
+ "How much each party speaks":
+  "Cik daudz runā katra partija",
  "Words per seat":
-  "Vārdi uz vietu",
+  "Vārdi uz mandātu",
  "a month":
   "mēnesis",
  "a sitting day":
@@ -251,15 +251,15 @@ const LV = {
  "members have spoken in a debate":
   "deputāti runājuši debatēs",
  "of all debate words, with {0} of the seats":
-  "no visiem debašu vārdiem, ar {0} vietu",
+  "no visiem debašu vārdiem; mandātu daļa: {0}",
  "of its members' possible votes were cast":
   "no tās deputātu iespējamajām balsīm nodotas",
  "claims checked by an AI: {0} supported, {1} false":
   "MI pārbaudīti apgalvojumi: {0} apstiprināti, {1} nepatiesi",
  "seats, {0} of them new members":
-  "vietas, no tām jauni deputāti: {0}",
+  "mandāti, no tiem jauniem deputātiem: {0}",
  "voted with the party's majority":
-  "balsots kopā ar partijas vairākumu",
+  "balsu kopā ar partijas vairākumu",
  "with {0}":
   "kopā ar {0}",
  "{0} claims checked":
@@ -273,7 +273,7 @@ const LV = {
  "{0} of the debate, {1} speeches":
   "{0} no debatēm, {1} runas",
  "{0} of the words, {1} of the seats":
-  "{0} vārdu, {1} vietu",
+  "vārdu daļa: {0}, mandātu daļa: {1}",
  "{0} votes with a clear line in both parties":
   "{0} balsojumi, kuros abām partijām bija skaidra nostāja",
  "← All parties":
@@ -341,17 +341,17 @@ const LV = {
  "the server answered {0}":
   "serveris atbildēja {0}",
  "Independent":
-  "Pie frakcijām nepiederošs",
+  "Pie frakcijām nepiederošie",
  "Picked automatically: the sentence with the call to vote, or the most on-topic one":
   "Izvēlēts automātiski: teikums ar aicinājumu balsot vai tēmai atbilstošākais teikums",
  "Picked by hand":
   "Izvēlēts ar roku",
  "new":
-  "jauns",
+  "pirmoreiz",
  "returning":
   "atkārtoti",
  "Automatic keyword/phrase rules – see Methods for accuracy":
-  "Automātiski atslēgvārdu un frāžu likumi – par precizitāti sk. Metodes",
+  "Noteikts automātiski pēc atslēgvārdiem un frāzēm – par precizitāti sk. Metodes",
  "({0}% of the term's votes are downloaded so far)":
   "(līdz šim lejupielādēti {0}% sasaukuma balsojumu)",
  "Loading…":
@@ -369,13 +369,13 @@ const LV = {
  "{0}th Saeima: what is being discussed":
   "{0}. Saeima: par ko runā",
  "Debate speeches by deputies only (no chair, rapporteur reports or procedure). Topics come from hand labels where available and automatic rules elsewhere (see Methods).":
-  "Tikai deputātu runas debatēs (bez sēdes vadītāja, ziņotāju un procedūras). Tēmas noteiktas ar roku, kur tas izdarīts, citur ar automātiskiem likumiem (sk. Metodes).",
+  "Tikai deputātu runas debatēs (bez sēdes vadītāja, referentu ziņojumu un procedūras). Tēmas noteiktas ar roku, kur tas izdarīts, citur automātiski (sk. Metodes).",
  "sittings analysed":
   "analizētas sēdes",
  "debate speeches":
   "runas debatēs",
  "words spoken":
-  "izrunāti vārdi",
+  "vārdu skaits debatēs",
  "deputies took part in debates":
   "deputāti piedalījās debatēs",
  "{0} of {1}":
@@ -581,13 +581,13 @@ const LV = {
  "All parties":
   "Visas partijas",
  "(left)":
-  "(aizgājis)",
+  "(mandāts beidzies)",
  "Nobody in this group matches, but {0} other {1}. <button class=\"link\" id=\"mall\">Show everyone</button>":
   "Šajā grupā neviens neatbilst, bet atbilst {0} {0|cits deputāts|citi deputāti}. <button class=\"link\" id=\"mall\">Rādīt visus</button>",
  "Nobody matches.":
   "Neviens neatbilst.",
  "Born {0}":
-  "Dzimis(-usi) {0}",
+  "Dzimšanas gads: {0}",
  "(not official)":
   "(neoficiāli)",
  "No birth year in the CVK 2026 candidate data or Wikidata":
@@ -597,7 +597,7 @@ const LV = {
  "{0} district":
   "vēlēšanu apgabals: {0}",
  " · also served in the {0} Saeima":
-  " · bijis(-usi) arī {0} Saeimā",
+  " · deputāta mandāts arī {0} Saeimā",
  "Saeima profile":
   "Saeimas profils",
  "✦ Ask about this deputy":
@@ -609,7 +609,7 @@ const LV = {
  "words":
   "vārdi",
  "first elected {0}, at about {1}":
-  "pirmoreiz ievēlēts(-a) {0}. gadā, apmēram {1} gadu vecumā",
+  "pirmoreiz ievēlēts(-a) {0}. gadā, apmēram {1} {1|gada|gadu} vecumā",
  "in the Saeima, all terms ({0})":
   "Saeimā, visi sasaukumi ({0})",
  "Debate words spoken in the 12th–15th Saeima divided by the time served in those terms{0}":
@@ -646,8 +646,6 @@ const LV = {
   "Balso vismazāk kā…",
  "{0} · {1} shared votes":
   "{0} · {1} kopīgi balsojumi",
- "voted {0}":
-  "balsoja {0}",
  "Their distinctive words":
   "Raksturīgie vārdi",
  "{0} times, {1}× the Saeima average":
@@ -662,8 +660,6 @@ const LV = {
   "Jaunākās {0} no {1}.",
  "Newest first.":
   "Jaunākās vispirms.",
- "voted <b>{0}</b>":
-  "balsoja <b>{0}</b>",
  "{0} applause":
   "aplausi: {0}",
  "Full text ({0} words)":
@@ -796,8 +792,8 @@ const LV = {
   "Procesā",
  "Not kept":
   "Nav izpildīts",
- "Broken":
-  "Lauzts",
+ "Acted against it":
+  "Rīkojies pretēji",
  "No action found":
   "Rīcība nav atrasta",
  "Unclear":
@@ -849,7 +845,7 @@ const LV = {
  "Claude settings: API key":
   "Claude iestatījumi: ar ko darbināt",
  "✓ Claude answered {0}":
-  "✓ Claude atbildēja {0}",
+  "✓ Claude atbilde: {0}",
  "Show it":
   "Parādīt",
  "Claude {0}{1}":
@@ -907,7 +903,7 @@ const LV = {
  "<span class=\"status bad\">Not found</span> The <code>claude</code> command is not installed on this computer (claude.com/claude-code).":
   "<span class=\"status bad\">Nav atrasts</span> Komanda <code>claude</code> šajā datorā nav instalēta (claude.com/claude-code).",
  "Ask Claude runs with":
-  "Jautāt Claude darbina",
+  "Ar ko darbināt „Jautāt Claude”",
  "<b>Claude Code on this computer</b> – your Claude login and plan (Pro, Max…): runs count toward the plan's usage limits, with no API tokens or cost.":
   "<b>Claude Code šajā datorā</b> – tavs Claude konts un plāns (Pro, Max…): jautājumi tiek ieskaitīti plāna limitos, bez API žetoniem un maksas.",
  "Check that Claude Code is signed in":
@@ -933,7 +929,7 @@ const LV = {
  "Forget the saved key":
   "Aizmirst saglabāto atslēgu",
  "Ask Claude now runs with {0}.":
-  "Jautāt Claude tagad darbina {0}.",
+  "„Jautāt Claude” tagad darbina {0}.",
  "Claude Code on this computer":
   "Claude Code šajā datorā",
  "the API key":
@@ -989,7 +985,7 @@ const LV = {
  "The file holds only public Saeima records. {0}":
   "Failā ir tikai publiski Saeimas dati. {0}",
  "Change the engine in the Claude settings (⚙).":
-  "Dzinēju var mainīt Claude iestatījumos (⚙).",
+  "To, ar ko darbināt Claude, var mainīt iestatījumos (⚙).",
  "It goes to Anthropic's API.":
   "To nosūta uz Anthropic API.",
  "✗ Not started":
@@ -1259,11 +1255,11 @@ const LV = {
  "Where they disagree":
   "Kur atšķiras",
  "Rules":
-  "Likumi",
+  "Automātiski",
  "Voted":
   "Balsoja",
  "\"Rules\" is the app's own reading of the speaker's call to vote; \"voted\" is the recorded vote, where there is one.":
-  "„Likumi” ir lietotnes pašas noteiktais runātāja aicinājums balsot; „balsoja” ir reģistrētais balsojums, ja tāds ir.",
+  "„Automātiski” ir lietotnes pašas noteiktais runātāja aicinājums balsot; „balsoja” ir reģistrētais balsojums, ja tāds ir.",
  "Everything else side by side: what changes, who is affected, background, arguments":
   "Viss pārējais blakus: kas mainās, ko tas skar, konteksts, argumenti",
  "Fact-checks of both answers are shown under each speech below, marked {0} and {1}.":
@@ -1284,8 +1280,8 @@ const LV = {
   "{0} Saeimas deputātu balsojumi vēl nav ielādēti.",
  "They are a long download of their own: see Votes under Methods.":
   "Tos lejupielādē atsevišķi, un tas ir ilgi: sk. Balsojumi sadaļā Metodes.",
- "How the deputies of the {0} Saeima voted in {1} roll-call votes: which parties vote together, how united each one is, and who breaks the line.":
-  "Kā {0} Saeimas deputāti balsoja {1} atklātos balsojumos: kuras partijas balso kopā, cik vienota ir katra un kas balso citādi nekā savējie.",
+ "How the deputies of the {0} Saeima voted in {1} roll-call votes: which parties vote together, how united each one is, and who votes differently from their party.":
+  "Kā {0} Saeimas deputāti balsoja {1} atklātos balsojumos: kuras partijas balso kopā, cik vienota ir katra un kas balso citādi nekā partijas vairākums.",
  "Year":
   "Gads",
  "Whole term":
@@ -1302,18 +1298,18 @@ const LV = {
   "Daļa partijas deputātu balsu, kas sakrita ar partijas vairākumu.",
  "{0}: {1} votes":
   "{0}: {1} {1|balss|balsis}",
- "Who breaks the line most":
-  "Kas visbiežāk balso citādi nekā savējie",
+ "Who votes differently from their party most often":
+  "Kas visbiežāk balso citādi nekā partijas vairākums",
  "Share of a deputy's votes that differed from their party's majority. Free votes and matters of conscience count too, so this is not a mark for or against anyone.":
   "Daļa deputāta balsu, kas atšķīrās no viņa partijas vairākuma. Ieskaitīti arī brīvie un sirdsapziņas balsojumi, tāpēc tas nav ne slavējums, ne pārmetums.",
  "{0} of {1} votes":
   "{0} no {1} balsojumiem",
- "Votes that split the parties most":
-  "Balsojumi, kas partijas sašķēla visvairāk",
+ "Votes on which the parties were least united":
+  "Balsojumi, kuros partijas balsoja visnevienotāk",
  "Click a vote to see who voted how.":
   "Klikšķini uz balsojuma, lai redzētu, kurš kā balsoja.",
- "Against the line":
-  "Citādi nekā savējie",
+ "Unlike their party":
+  "Citādi nekā partija",
  "What has {0} said about ":
   "Ko {0} ir teicis(-kusi) par ",
  "What has Šlesers said about airBaltic since 2018, and did it change?":
@@ -1331,7 +1327,7 @@ const LV = {
  "✦ Ask":
   "✦ Jautāt",
  "AI research":
-  "MI pētījumi",
+  "MI analīzes",
  "{0} new since your last visit":
   "{0|Jauns|Jauni} kopš pēdējā apmeklējuma: {0}",
  "Date unknown":
@@ -1409,11 +1405,11 @@ const LV = {
  "quoted":
   "citēts",
  "Promise tracker":
-  "Solījumu izsekotājs",
+  "Solījumu pārskats",
  "No election programmes loaded yet: run an update (Methods → Update the data).":
   "Vēlēšanu programmas vēl nav ielādētas: palaid atjaunināšanu (Metodes → Atjaunināt datus).",
  "Each party's {0} election programme cut into promises, and what its deputies said about each one in the {1} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: ask Claude, or export the party to any chat LLM to research it with sources, then import the answer. Answers from several AIs can be compared.":
-  "Katras partijas {0}. gada vēlēšanu programma sadalīta solījumos, un pie katra tas, ko partijas deputāti par to teikuši {1} Saeimā; atrasts pēc nozīmes (ar vietēju valodas modeli), nevis atslēgvārdiem. Vai solījums ir <i>izpildīts</i>, ir vērtējums: jautā Claude vai eksportē partiju jebkuram tērzēšanas MI, lai tas to izpēta ar avotiem, un importē atbildi. Vairāku MI atbildes var salīdzināt.",
+  "Katras partijas {0}. gada priekšvēlēšanu programma sadalīta solījumos, un pie katra tas, ko partijas deputāti par to teikuši {1} Saeimā; atrasts pēc nozīmes (ar vietēju valodas modeli), nevis atslēgvārdiem. Vai solījums ir <i>izpildīts</i>, ir vērtējums: jautā Claude vai eksportē partijas solījumus jebkuram tērzēšanas MI, lai tas to izpēta ar avotiem, un importē atbildi. Vairāku MI atbildes var salīdzināt.",
  "Showing the {0} Saeima: programmes are loaded for the {1} Saeima (the CVK archive has none for 2014).":
   "Rādīta {0} Saeima: programmas ir ielādētas {1} Saeimai (CVK arhīvā 2014. gada programmu nav).",
  "programme on cvk.lv":
@@ -1472,8 +1468,6 @@ const LV = {
   "Citas partijas par to",
  "Bills those debates were about":
   "Likumprojekti, par kuriem bija šīs debates",
- "{0} voted <b>{1}</b>":
-  "{0} balsoja <b>{1}</b>",
  "Show {0} more":
   "Rādīt vēl {0}",
  "Show all {0}":
@@ -1510,7 +1504,7 @@ const LV = {
   "Diagonālē abi deva vienādu slēdzienu.",
  "Similarity of meaning, 0–1 (local model)":
   "Nozīmes līdzība, 0–1 (vietējs modelis)",
- "Downloaded sessions":
+ "Downloaded sittings":
   "Lejupielādētās sēdes",
  "Every sitting the crawler found and what was extracted from it. Edited transcripts are preferred; the unedited live transcript is used until the edited one is published, or where it is pinned (timestamps for audio). The table lists the term chosen at the top.":
   "Visas atrastās sēdes un tas, kas no tām iegūts. Priekšroka ir rediģētām stenogrammām; nerediģēto izmanto, līdz publicēta rediģētā, vai kur tā piesaistīta (laiki audio ierakstam). Tabulā ir augšā izvēlētais sasaukums.",
@@ -1525,7 +1519,7 @@ const LV = {
  "Transcript":
   "Stenogramma",
  "Turns":
-  "Uzrunas",
+  "Izteikumi",
  "Chair":
   "Vadītājs",
  "Deputy speeches":
@@ -1537,7 +1531,7 @@ const LV = {
  "Votes text/records/linked":
   "Balsojumi: tekstā/dati/saistīti",
  "Labels":
-  "Iezīmes",
+  "Marķējums",
  "Audio":
   "Audio",
  "An alternative transcript exists for this day":
@@ -1549,15 +1543,15 @@ const LV = {
  "Methods and caveats":
   "Metodes un ierobežojumi",
  "How the numbers are made, how far the automatic labels can be trusted, and what is still open.":
-  "Kā iegūti skaitļi, cik var uzticēties automātiskajām iezīmēm un kas vēl nav atrisināts.",
+  "Kā iegūti skaitļi, cik var uzticēties automātiskajam marķējumam un kas vēl nav atrisināts.",
  "Automatic labels vs hand labels":
-  "Automātiskās iezīmes un ar roku liktās",
+  "Automātiskais marķējums un ar roku veiktais",
  "The keyword/phrase rules were scored against {0} debate speeches that were labelled by hand (10 December 2026).":
-  "Atslēgvārdu un frāžu likumi salīdzināti ar {0} debašu runām, kas iezīmētas ar roku (2026. gada 10. decembrī).",
+  "Automātiskā noteikšana pēc atslēgvārdiem un frāzēm salīdzināta ar {0} debašu runām, kas marķētas ar roku (2026. gada 10. decembrī).",
  "Topic matches the hand label":
   "Tēma sakrīt ar roku likto",
  "Speech role (debate / rapporteur / procedure)":
-  "Runas loma (debates / ziņotājs / procedūra)",
+  "Runas loma (debates / referents / procedūra)",
  "Position found (explicit call to vote for/against)":
   "Atrasta nostāja (skaidrs aicinājums balsot par/pret)",
  "…and correct when found":
@@ -1569,7 +1563,7 @@ const LV = {
  "A position is the speaker's last call to vote. Calls inside an \"if\" clause (\"ja mēs šo atbalstīsim, tad…\") and fallbacks (\"ja mēs šo neatbalstīsim, tad aicinu noraidīt visu likumprojektu\") are hypotheticals, not the speaker's own side, and are skipped.":
   "Nostāja ir runātāja pēdējais aicinājums balsot. Aicinājumi nosacījuma teikumos („ja mēs šo atbalstīsim, tad…”) un rezerves varianti („ja mēs šo neatbalstīsim, tad aicinu noraidīt visu likumprojektu”) ir pieņēmumi, nevis paša runātāja nostāja, un tos neņem vērā.",
  "Most topic disagreements are between two defensible topics: {0}. Sentiment from rules is too weak to show, so the app uses heat (sharpness of language) instead. Run <code>python -m saeimaread.analyze --sitting ID</code> with an Anthropic API key to label sittings with Claude.":
-  "Tēmas visbiežāk atšķiras tur, kur der abas: {0}. Ar likumiem noteikts noskaņojums ir pārāk neprecīzs, tāpēc lietotne rāda asumu (cik asa ir valoda). Lai sēdes iezīmētu ar Claude, palaid <code>python -m saeimaread.analyze --sitting ID</code> ar Anthropic API atslēgu.",
+  "Tēmas visbiežāk atšķiras tur, kur der abas: {0}. Automātiski noteikts noskaņojums ir pārāk neprecīzs, tāpēc lietotne rāda asumu (cik asa ir valoda). Lai sēdes marķētu ar Claude, palaid <code>python -m saeimaread.analyze --sitting ID</code> ar Anthropic API atslēgu.",
  "{0} vs {1} ({2})":
   "{0} un {1} ({2})",
  "Pipeline":
@@ -1581,7 +1575,7 @@ const LV = {
  "AI answers":
   "MI atbildes",
  "Open a bill (Bills tab) or a party's promises (Promises tab) and either <b>Ask Claude</b> – the app runs Claude Code on this computer (your Claude plan) or the Claude API, and stores the answer – or export it (as a file, or copied to the clipboard) to any chat LLM with web search and import its JSON answer (from a file, or pasted). Every answer is checked for format, ids, verbatim quotes and sources before it is kept in <code>data/enrichments/</code>. Answers are shown as AI-written and never replace the Saeima's data or the hand labels. The newest answer of each AI is shown, and two can be compared side by side.":
-  "Atver likumprojektu vai partijas solījumus un vai nu <b>jautā Claude</b> (lietotne palaiž Claude Code šajā datorā, tavā Claude plānā, vai Claude API un saglabā atbildi), vai eksportē (failā vai starpliktuvē) jebkuram tērzēšanas MI ar meklēšanu tīmeklī un importē tā JSON atbildi (no faila vai ielīmētu). Pirms glabāšanas mapē <code>data/enrichments/</code> katrai atbildei pārbauda formātu, identifikatorus, burtiskus citātus un avotus. Atbildes vienmēr ir apzīmētas kā MI rakstītas un neaizstāj Saeimas datus vai ar roku liktās iezīmes. Rāda katra MI jaunāko atbildi, un divas var salīdzināt.",
+  "Atver likumprojektu vai partijas solījumus un vai nu <b>jautā Claude</b> (lietotne palaiž Claude Code šajā datorā, tavā Claude plānā, vai Claude API un saglabā atbildi), vai eksportē (failā vai starpliktuvē) jebkuram tērzēšanas MI ar meklēšanu tīmeklī un importē tā JSON atbildi (no faila vai ielīmētu). Pirms glabāšanas mapē <code>data/enrichments/</code> katrai atbildei pārbauda formātu, identifikatorus, burtiskus citātus un avotus. Atbildes vienmēr ir apzīmētas kā MI rakstītas un neaizstāj Saeimas datus vai ar roku veikto marķējumu. Rāda katra MI jaunāko atbildi, un divas var salīdzināt.",
  "<b>Ask Claude:</b> {0}":
   "<b>Jautāt Claude:</b> {0}",
  "ready – {0}, using {1}.":
@@ -1613,19 +1607,19 @@ const LV = {
  "Status unavailable: {0}":
   "Stāvoklis nav pieejams: {0}",
  "Last built {0}.":
-  "Pēdējoreiz izveidots {0}.",
+  "Dati atjaunināti: {0}.",
  "The update started {0} did not finish: the app was stopped meanwhile.":
-  "{0} sāktā atjaunināšana netika pabeigta: lietotne pa to laiku tika apturēta.",
+  "Atjaunināšana (sākums: {0}) netika pabeigta: lietotne pa to laiku tika apturēta.",
  "Start it again; what was already downloaded is kept. Data built {0}.":
-  "Sāc vēlreiz; jau lejupielādētais ir saglabāts. Dati izveidoti {0}.",
+  "Sāc vēlreiz; jau lejupielādētais ir saglabāts. Dati atjaunināti: {0}.",
  "Running since {0}. Keep the launcher window open until it ends.":
-  "Darbojas kopš {0}. Līdz beigām neaizver palaidēja logu.",
+  "Atjaunina; sākums: {0}. Līdz beigām neaizver palaidēja logu.",
  "Finished {0}. <button class=\"chip\" onclick=\"location.reload()\">Reload to see the new data</button>":
-  "Pabeigts {0}. <button class=\"chip\" onclick=\"location.reload()\">Pārlādēt, lai redzētu jaunos datus</button>",
+  "Pabeigts: {0}. <button class=\"chip\" onclick=\"location.reload()\">Pārlādēt, lai redzētu jaunos datus</button>",
  "Failed {0}: {1}":
-  "Neizdevās {0}: {1}",
+  "Neizdevās ({0}): {1}",
  "Fetches new {0} Saeima sittings (and edited versions of recent transcripts) from saeima.lv, the agendas, bill pages and explanatory memos from Titania, then re-parses, re-labels, rebuilds the database, adds new speeches to the meaning search and refreshes the promise tracker. Requests are spaced a second apart; a run takes 20–40 minutes (Titania is slow). The very first run after installing also downloads the language model (~220 MB) and embeds the whole archive, about an hour. The app keeps working meanwhile.":
-  "Lejupielādē jaunās {0} Saeimas sēdes (un neseno stenogrammu rediģētās versijas) no saeima.lv, darba kārtības, likumprojektu lapas un anotācijas no Titānijas, tad visu no jauna nolasa, iezīmē, pārbūvē datubāzi, pievieno jaunās runas meklēšanai pēc nozīmes un atjaunina solījumus. Starp pieprasījumiem ir sekunde; tas aizņem 20–40 minūtes (Titānija ir lēna). Pirmajā reizē pēc instalēšanas lejupielādē arī valodas modeli (~220 MB) un apstrādā visu arhīvu, apmēram stundu. Lietotne pa to laiku darbojas.",
+  "Lejupielādē jaunās {0} Saeimas sēdes (un neseno stenogrammu rediģētās versijas) no saeima.lv, darba kārtības, likumprojektu lapas un anotācijas no Titānijas, tad visu no jauna nolasa, marķē, pārbūvē datubāzi, pievieno jaunās runas meklēšanai pēc nozīmes un atjaunina solījumus. Starp pieprasījumiem ir sekunde; tas aizņem 20–40 minūtes (Titānija ir lēna). Pirmajā reizē pēc instalēšanas lejupielādē arī valodas modeli (~220 MB) un apstrādā visu arhīvu, apmēram stundu. Lietotne pa to laiku darbojas.",
  "Updating…":
   "Atjaunina…",
  "Fetch the newest sittings":
@@ -1671,7 +1665,7 @@ const LV = {
  "Speeches are linked to bill numbers by matching the title the chair reads out to the sitting's Titania agenda. Several bills often share a title; they are told apart by the number, if the chair read it, then by the vote result, the reading and who submitted the bill. Tested on 1,270 speeches where the number was read but hidden from the method, this found the right bill for 96%. When a bill is debated together with a committee's alternative to it, the speeches are listed under the alternative. The explanatory memo is taken from the bill's first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported. A bill's state is the last step it completed in the loaded sittings; being taken off an agenda does not change it. “Not finished” means the term ended first. Titania dates results by the day an agenda began; where the recorded vote was in a later sitting, that sitting's day is shown.":
   "Runas ar likumprojektu numuriem sasaista, salīdzinot sēdes vadītāja nolasīto nosaukumu ar sēdes darba kārtību Titānijā. Vairākiem likumprojektiem bieži ir viens nosaukums; tos atšķir pēc numura, ja vadītājs to nolasīja, pēc tam pēc balsojuma rezultāta, lasījuma un iesniedzēja. Pārbaudē ar 1270 runām, kurās numurs bija nolasīts, bet metodei paslēpts, pareizo likumprojektu tā atrada 96% gadījumu. Ja likumprojektu apspriež kopā ar komisijas alternatīvu, runas ir pie alternatīvas. Anotāciju ņem no likumprojekta pirmā dokumenta (PDF, Word vai parakstīts konteiners); valdības budžeta paketēm atsevišķas anotācijas bieži nav, un tad rāda likumprojekta tekstu. Vecāku sasaukumu anotācijas ielādē, kad likumprojektu pirmoreiz atver vai eksportē. Likumprojekta stāvoklis ir pēdējais solis, ko tas pabeidzis ielādētajās sēdēs; izslēgšana no darba kārtības to nemaina. “Nav pabeigts” nozīmē, ka sasaukums beidzās pirms tam. Titānija rezultātus datē ar darba kārtības sākuma dienu; ja balsojums bijis vēlākā sēdē, rādīta tās sēdes diena.",
  "Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party's own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.":
-  "Solījumi ir CVK vēlēšanu programmu (2018, 2022, 2026) teikumi un punkti, kas kaut ko apņemas: „mēs…sim”, nenoteiksme („samazināt…”) vai mērķis. Pierādījumi ir pašas partijas deputātu fragmenti, kas pēc nozīmes ir vistuvāk (vietējs modelis); tie rāda, kas <i>teikts</i>, nevis kas <i>izdarīts</i>. Līdzība virs ~0,6 parasti ir par tēmu. Vai solījums izpildīts, rāda tikai kā MI slēdzienu ar avotiem.",
+  "Solījumi ir CVK publicēto priekšvēlēšanu programmu (2018, 2022, 2026) teikumi un punkti, kas kaut ko apņemas: „mēs…sim”, nenoteiksme („samazināt…”) vai mērķis. Pierādījumi ir pašas partijas deputātu fragmenti, kas pēc nozīmes ir vistuvāk (vietējs modelis); tie rāda, kas <i>teikts</i>, nevis kas <i>izdarīts</i>. Līdzība virs ~0,6 parasti ir par tēmu. Vai solījums izpildīts, rāda tikai kā MI slēdzienu ar avotiem.",
  "Search by meaning":
   "Meklēšana pēc nozīmes",
  "Every debate speech is cut into ~60-word passages and embedded with <i>paraphrase-multilingual-MiniLM-L12-v2</i> (Apache-2.0), run on this computer with ONNX. It knows Latvian less well than English and misses rare terms; use word search for names and exact phrases.":
@@ -1682,10 +1676,8 @@ const LV = {
   "Balss intensitāte ir tikai sēdēm ar piesaistītu audio (10. decembris). Tā ir aptuvena: runām nav precīza laika.",
 
  // words and messages that arrive as data
- "What the Latvian parliament discusses, member by member": "Par ko runā Latvijas Saeima, deputāts pēc deputāta",
  "Trending": "Aktuālais",
  "Promises": "Solījumi",
- "Sessions": "Sēdes",
  "Methods": "Metodes",
  "Budget & public pay": "Budžets un valsts sektora algas",
  "Taxes": "Nodokļi",
@@ -1702,10 +1694,12 @@ const LV = {
  "Language, culture & media": "Valoda, kultūra un mediji",
  "Justice, courts & crime": "Tieslietas, tiesas un noziedzība",
  "Environment, forests & climate": "Vide, meži un klimats",
- "Agriculture & rural areas": "Lauksaimniecība un lauki",
+ "Agriculture & rural areas":
+  "Lauksaimniecība un lauku attīstība",
  "Municipalities & regions": "Pašvaldības un reģioni",
  "State administration & democracy": "Valsts pārvalde un demokrātija",
- "Other / procedure": "Cits / procedūra",
+ "Other / procedure":
+  "Cits vai procedūra",
  "support": "par",
  "oppose": "pret",
  "mixed": "jaukti",
@@ -1713,7 +1707,8 @@ const LV = {
  "chair": "sēdes vadītājs",
  "debate": "debates",
  "procedural": "procedūra",
- "rapporteur": "ziņotājs",
+ "rapporteur":
+  "referents",
  "bill": "likumprojekts",
  "draft decision": "lēmuma projekts",
  "question": "jautājums",
@@ -1740,7 +1735,8 @@ const LV = {
  "unverifiable": "nav pārbaudāms",
  "the": "visas",
  "explanatory memo": "anotācija",
- "memo": "visa anotācija",
+ "memo":
+  "Visa anotācija",
  "text": "viss teksts",
  "Titania": "Titānija",
  "programme": "programma",
@@ -1803,6 +1799,140 @@ const LV = {
  "previous term": "iepriekšējo sasaukumu",
  "key saved in the app": "atslēga saglabāta lietotnē",
  "ANTHROPIC_API_KEY on the server": "ANTHROPIC_API_KEY serverī",
+ "unread":
+  "jauns",
+ "(for a chat AI that can read that much)":
+  "(tērzēšanas MI, kas spēj tik daudz izlasīt)",
+ "A bill":
+  "Likumprojekts",
+ "A question of your own":
+  "Savs jautājums",
+ "AI's quote":
+  "MI citāts",
+ "An update is running in another window (launch.cmd --update or a terminal). Its new data shows after the app is started again.":
+  "Atjaunināšana notiek citā logā (launch.cmd --update vai terminālī). Jaunie dati būs redzami, kad lietotne tiks palaista no jauna.",
+ "Ask the archive: “{0}”":
+  "Jautāt arhīvam: „{0}”",
+ "Backup restored":
+  "Rezerves kopija atjaunota",
+ "Backup:":
+  "Rezerves kopija:",
+ "Claude answers from the speeches, with a quote and a link for every statement":
+  "Claude, mākslīgais intelekts (MI), atbild pēc runām; katram apgalvojumam ir citāts un saite",
+ "Compared with the speech: it stands there word for word":
+  "Salīdzināts ar runu: tur tas ir vārds vārdā",
+ "Enlarge, with names":
+  "Palielināt, ar vārdiem",
+ "Every speech and vote of the Latvian parliament's public sittings since 2014, sorted by topic, member, party and bill. Type a name, a bill or a word in the box at the top, or start here:":
+  "Saeimas atklāto sēžu runas un balsojumi kopš 2014. gada, sakārtoti pēc tēmas, deputāta, partijas un likumprojekta. Ieraksti vārdu, likumprojektu vai jebko citu lodziņā lapas augšā vai sāc šeit:",
+ "Export the whole debate":
+  "Eksportēt visas debates",
+ "Filter the debated bills of the {0} Saeima by “{1}”":
+  "Atlasīt {0} Saeimā apspriestos likumprojektus: „{1}”",
+ "How far it got, who argued for and against, how the parties voted":
+  "Cik tālu tas ticis, kas bija par un pret, kā balsoja partijas",
+ "Member, party, bill or words":
+  "Deputāts, partija, likumprojekts vai vārdi",
+ "Nothing was restored":
+  "Nekas netika atjaunots",
+ "Only the first {0} of {1} characters are kept here; the rest is in the source document.":
+  "Šeit glabājas pirmās {0} no {1} zīmēm; pārējais ir avota dokumentā.",
+ "Picked automatically:":
+  "Izvēlēts automātiski:",
+ "Picked by hand:":
+  "Izvēlēts ar roku:",
+ "Search all speeches for “{0}”":
+  "Meklēt visās runās: „{0}”",
+ "Search everything: members, parties, topics, bills and speeches":
+  "Meklēt visur: deputāti, partijas, tēmas, likumprojekti un runas",
+ "Show the whole chamber":
+  "Rādīt visu zāli",
+ "The debate is long: the AI read a shortened version of the longest speeches.":
+  "Debates ir garas: garākās runas MI lasīja saīsinātas.",
+ "The last sitting":
+  "Pēdējā sēde",
+ "The last sitting, {0}":
+  "Pēdējā sēde: {0}",
+ "The sentence the AI chose, word for word from the speech":
+  "Teikums, ko MI izvēlējās, vārds vārdā no runas",
+ "This answer was written in the other language of the app. Ask Claude again to get one in this language; both are kept.":
+  "Šī atbilde ir angļu valodā. Jautā Claude vēlreiz, lai saņemtu atbildi latviski; abas tiek saglabātas.",
+ "This debate is too long to give an AI whole: the file holds {0} of its {1} words. The {2} longest speeches are cut after {3} words, and the file says so.":
+  "Šīs debates ir pārāk garas, lai MI tās dotu pilnībā: failā ir {0} no {1} vārdiem. Garākās runas ({2}) ir apcirstas pēc {3} vārdiem, un failā tas ir norādīts.",
+ "This sentence does not stand in the speech in these words: read the full text":
+  "Šāda teikuma runā nav: izlasi visu tekstu",
+ "What each member said, how they voted, and how often they voted against their party":
+  "Ko katrs deputāts teicis, kā balsojis un cik bieži balsojis citādi nekā partija",
+ "What the Saeima says, and how it votes":
+  "Ko Saeimā runā un kā tajā balso",
+ "What the parties promised, what they said about it, and what an AI found out":
+  "Ko partijas solīja, ko par to teica un ko atklāja mākslīgais intelekts (MI)",
+ "What was decided and debated":
+  "Par ko lēma un debatēja",
+ "Your deputy":
+  "Tavs deputāts",
+ "voted for":
+  "balsoja par",
+ "voted against":
+  "balsoja pret",
+ "abstained":
+  "atturējās",
+ "in English":
+  "angļu valodā",
+ "in Latvian":
+  "latviešu valodā",
+ "not found in the speech":
+  "runā nav atrasts",
+ "or tap a part of the chamber":
+  "vai pieskaries kādai zāles daļai",
+ "the answers exist only on this computer and cannot be made again from the Saeima's data.":
+  "atbildes glabājas tikai šajā datorā, un no Saeimas datiem tās nevar izveidot no jauna.",
+ "word for word":
+  "vārds vārdā",
+ "{0} answers brought back, {1} were here already.":
+  "Atjaunotas atbildes: {0}, jau bija šeit: {1}.",
+ "{0} bills and decisions, {1} debate speeches: what was decided and debated":
+  "Likumprojekti un lēmumi: {0}, debašu runas: {1}. Par ko lēma un debatēja",
+ "{0} files were left out:":
+  "Izlaisti faili: {0}",
+ "{0} suggestions":
+  "Ieteikumi: {0}",
+ "⤒ Restore from a backup":
+  "⤒ Atjaunot no kopijas",
+ "⤓ Download all {0}":
+  "⤓ Lejupielādēt visas ({0})",
+ "About the data":
+  "Par datiem",
+ "Methods and data updates":
+  "Metodes un datu atjaunināšana",
+ "Sections":
+  "Sadaļas",
+ "Sittings":
+  "Sēdes",
+ "Skip to the content":
+  "Pāriet uz saturu",
+ "Speeches and votes: saeima.lv and titania.saeima.lv. This app is not made by the Saeima.":
+  "Runas un balsojumi: saeima.lv un titania.saeima.lv. Šo lietotni nav veidojusi Saeima.",
+ "Suggestions":
+  "Ieteikumi",
+ "official":
+  "oficiāls",
+ "media":
+  "medijs",
+ "other":
+  "cits",
+ "no bill document":
+  "nav likumprojekta dokumenta",
+ "no text in the document (a scan?)":
+  "dokumentā nav teksta (skenēts?)",
+ "not an answer stored by this app":
+  "nav šīs lietotnes saglabāta atbilde",
+ "not a zip file":
+  "nav zip fails",
+ "no AI answers in this file":
+  "šajā failā nav MI atbilžu",
+ "damaged in the backup file":
+  "kopijas failā bojāts",
 };
 // messages with something variable in them
 const LV_MESSAGES = [
@@ -1820,10 +1950,27 @@ const LV_MESSAGES = [
  [/^Claude Code (\S*) ?on this computer \(your Claude plan\)$/, 'Claude Code {0} šajā datorā (tavs Claude plāns)'],
  [/^(Claude .*) in Claude Code$/, '{0} ar Claude Code'],
  [/^the pipeline stopped with exit code (.*)$/, 'apstrāde apstājās ar kodu {0}'],
+ [/^source (.*) has no valid URL and was dropped$/, 'avotam {0} nav derīgas adreses, tas izlaists'],
+ [/^(.*): unknown source (.*) dropped$/, '{0}: nezināms avots {1} izlaists'],
+ [/^removed (\d+) citation links written inside the text .*$/, 'no teksta izņemtas tajā ierakstītās atsauces: {0} (avotiem ir savs saraksts)'],
+ [/^(\d+) sources link to a search tool's redirect.*$/, 'avoti, kuru saite ved caur meklētāja pāradresāciju, nevis uz pašu lapu: {0}; tā var pārstāt darboties'],
+ [/^(.*) is not in the format asked for and was dropped$/, '{0} nav prasītajā formātā un ir izlaists'],
+ [/^argument (.*): (\d+) unknown speech ids dropped$/, 'arguments {0}: izlaisti nezināmi runu identifikatori: {1}'],
+ [/^speech (.*) is not part of this bill and was dropped$/, 'runa {0} nav par šo likumprojektu un ir izlaista'],
+ [/^speech (.*): quote not found word for word in the speech .*$/, 'runa {0}: citāts runā nav atrasts vārds vārdā (paturēts un atzīmēts)'],
+ [/^speech (.*): a '.*' claim has no source, so it is shown as unverifiable$/, 'runa {0}: apgalvojuma vērtējumam nav avota, tāpēc tas rādīts kā nepārbaudāms'],
+ [/^promise (.*) is unknown and was dropped$/, 'solījums {0} nav zināms un ir izlaists'],
+ [/^(.*): unknown speech (.*) dropped$/, '{0}: nezināma runa {1} izlaista'],
+ [/^(.*): unknown bill (.*) dropped$/, '{0}: nezināms likumprojekts {1} izlaists'],
+ [/^(.*): '.*' has no evidence, so it is shown as unclear$/, '{0}: slēdzienam nav pierādījumu, tāpēc tas rādīts kā neskaidrs'],
+ [/^(\d+) of (\d+) promises have no verdict in the answer$/, 'solījumi, kuriem atbildē nav slēdziena: {0} no {1}'],
+ [/^(.*): a quote was not found word for word in (.*) and was dropped$/, '{0}: citāts nav atrasts vārds vārdā un ir izlaists ({1})'],
+ [/^dropped, no verified quote: (.*)$/s, 'izlaists, jo nav pārbaudīta citāta: {0}'],
+ [/^promises (?:of )?(.*?),? (?:in the )?(\d+)th Saeima$/, '{0} solījumi, {1}. Saeima'],
 ];
 const LV_PIPELINE = `crawl  → sēžu lapas, stenogrammas, Titānijas balsojumi, deputāti
 context → programmas, darba kārtības, likumprojektu lapas, anotācijas
-parse  → uzrunas, darba kārtības punkti, tekstā nolasītie rezultāti
+parse  → izteikumi, darba kārtības punkti, tekstā nolasītie rezultāti
 label  → tēma / nostāja / asums, runu sasaiste ar balsojumiem
 audio  → balss intensitāte (sēdes ar piesaistītu audio)
 db     → data/saeima.db (SQLite ar meklēšanu tekstā)

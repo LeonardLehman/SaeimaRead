@@ -13,7 +13,7 @@ def _entry(a: dict) -> dict:
     """What the feed shows of one answer: enough to decide whether to open it."""
     kind = a["kind"]
     e = {"kind": kind, "key": a.get("_key"), "id": a["_id"], "term": a.get("term"), "at": a.get("_imported") or "", "model": a.get("model"),
-         "effort": a.get("_effort"), "source": a["_source"], "sources": len(a.get("sources") or []), "earlier": []}
+         "effort": a.get("_effort"), "source": a["_source"], "lang": a["_lang"], "sources": len(a.get("sources") or []), "earlier": []}
     if kind == "bill":
         claims = [c for s in a.get("speeches") or [] for c in s.get("claims") or []]
         e |= {"bill": a.get("bill"), "text": (a.get("summary") or a.get("outcome") or {}).get("text") or "",

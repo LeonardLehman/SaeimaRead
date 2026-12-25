@@ -2,6 +2,7 @@
 rem SaeimaRead launcher: runs the web app in Docker and opens http://localhost:8731
 rem   launch.cmd            start; this window stays open with the app's log while it runs
 rem   launch.cmd --update   fetch new sittings for every term and rebuild the database, then start
+rem   launch.cmd --back     go back to the database from before the last update (once more: forward again), then start
 rem   launch.cmd --stop     stop the app
 rem Close the window, or press Ctrl+C in it, to stop the app.
 setlocal
@@ -15,6 +16,7 @@ docker info >nul 2>nul || (echo Docker is not running. Start Docker Desktop and 
 
 if /i "%~1"=="--stop" (docker compose down & exit /b)
 if /i "%~1"=="--update" goto update
+if /i "%~1"=="--back" goto back
 if exist "data\saeima.db" goto start
 echo No database yet: downloading and processing the Saeima sittings.
 echo The first run takes about an hour; later updates only fetch new sittings.
@@ -22,6 +24,11 @@ echo The first run takes about an hour; later updates only fetch new sittings.
 :update
 docker compose build || (pause & exit /b 1)
 docker compose run --rm update || (pause & exit /b 1)
+goto start
+
+:back
+docker compose build || (pause & exit /b 1)
+docker compose run --rm update python -m saeimaread.db --back || (pause & exit /b 1)
 
 :start
 docker compose build web || (pause & exit /b 1)

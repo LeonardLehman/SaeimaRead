@@ -11,6 +11,7 @@ On Windows, with Docker Desktop running, double-click `launch.cmd` (or run it fr
 ```
 launch.cmd            start the app and open http://localhost:8731
 launch.cmd --update   fetch new sittings for every term and rebuild the database, then start
+launch.cmd --back     go back to the database from before the last update, then start (run it once more to go forward again)
 launch.cmd --stop     stop the app
 ```
 
@@ -24,6 +25,11 @@ the page when it says so. The app listens on this computer only (127.0.0.1).
 The database is not in the repository. On the first start the launcher builds it
 by crawling saeima.lv politely: four terms take over an hour; later updates reuse the
 download cache in `data/raw/` and only fetch new sittings.
+
+An update does not trust what it gets. A page that fails is tried again, then its saved copy is used. If more than a
+tenth of the known sittings are missing from saeima.lv, or the new database has lost a tenth of a term's speeches, the
+update stops and nothing is replaced (`--force` on `saeimaread.crawl` or `saeimaread.db` accepts it). Only one update
+runs at a time. The database from before the last update stays in `data/saeima.previous.db`.
 
 Elsewhere, the same with Docker Compose:
 
@@ -40,24 +46,27 @@ The container reads its own copy of the database, made on the first start and ag
 has changed (`saeimaread/live.py`). Finished pages are kept in memory until the data changes (`app/cache.py`).
 The model for searching by meaning takes about 900 MB; it is loaded when needed and let go after 15 minutes without a search.
 
+The box at the top finds members, parties, topics and bills while you type (press `/` to reach it); Enter searches the
+speeches. The address of a page holds its term, search and filters, so a copied link opens the same view.
+
 ## Tabs
 
 | Tab | What it shows |
 |---|---|
-| Overview | sittings, speeches, words; topic shares vs the previous term; who talks most; each party's agenda (heatmap); new vs returning members; topic mix per sitting |
+| Overview | where to start: the last sitting, a deputy, a bill, the promises, a question; sittings, speeches, words; topic shares vs the previous term; who talks most; each party's agenda (heatmap); new vs returning members; topic mix per sitting |
 | AI research | what the AIs looked into last, newest first and grouped by day: bills, election promises and questions, each with the time, the model, a short summary and a link to the full answer; the tab counts what is new since your last visit |
 | Trending | rising/falling topics in the latest N sittings, rising words (log-odds), every topic over the term; **Last sitting**: what one sitting day decided (laws passed, readings, rejections) and debated (topics against their usual share, items, words that stood out), with every earlier day a click away |
 | Topics | per topic: words by party, which side parties argued, over time, top members, agenda items |
 | Members | everyone, only the newly elected or only the returning; sortable; the party opens its page; each member has a page of their own; names match without diacritics; per member: age, years in the Saeima, words per year in the Saeima, topics, activity, positions, votes cast, how they voted in every vote (searchable; for, against, absent, against their party), loyalty to party, closest voters in other parties, distinctive words, earlier terms, every speech with its key quote highlighted |
 | Seat map | the real seating plan (saeima.lv seat chart) with each seat labelled "A. Surname"; find a seat by name; colour by party, new vs returning, words, words per year, age, years in the Saeima, heat, loyalty |
 | Bills | every debated bill and draft decision with its Titania number and how far it got (passed the 1st reading, became law, rejected, sent back by the President), filtered by state and sortable by any column; per bill: stages and results, the explanatory memo (anotācija), who argued what, how each party voted, every speech, and AI context imported from an LLM; bills an AI has analysed carry an **AI** badge here and wherever else bills are listed |
-| Votes | which parties vote together (whole term or by year), how united each party is, who breaks the party line, the votes that split parties most; **Find a vote**: every vote by title, bill number, kind, result or year; click a vote for every deputy's choice |
+| Votes | which parties vote together (whole term or by year), how united each party is, who votes differently from their party most often, the votes on which parties were least united; **Find a vote**: every vote by title, bill number, kind, result or year; click a vote for every deputy's choice |
 | Ask the archive | a question in your own words, answered by Claude only from the speeches found, with a word-for-word quote and a link for every statement |
 | Parties | what each party does: seats, share of the debate against share of the seats, votes, bills handed in, the vote of confidence; per party its topics, top speakers, bills, activity over time, who it votes like, promises and fact-checks |
-| Promises | each party's election programme (2018, 2022, 2026) cut into promises; the closest passages from the party's own deputies and from others, found by meaning; related bills and the party's vote; AI verdicts (kept, broken…) with sources once imported |
+| Promises | each party's election programme (2018, 2022, 2026) cut into promises; the closest passages from the party's own deputies and from others, found by meaning; related bills and the party's vote; AI verdicts (kept, acted against it…) with sources once imported |
 | Search speeches | **Words**: full-text search across all terms; **Meaning**: passages close in meaning, found by a local language model; term/party/topic filters; key quotes highlighted |
-| Sessions | every downloaded sitting: transcript type, counts, votes linked, label source, failures |
-| Methods | how labels are made, accuracy of the automatic labels against hand labels, caveats; **Update the data** button; imported AI context (list, delete) |
+| Sittings (link at the foot of the page) | every downloaded sitting: transcript type, counts, votes linked, label source, failures |
+| Methods (link at the foot of the page) | how labels are made, accuracy of the automatic labels against hand labels, caveats; **Update the data** button; stored AI answers (list, delete, download all as a backup, restore) |
 
 Tables sort by a click on a column heading (the arrow, where the heading is itself a link); rows and names open their pages.
 A number in a party or term heatmap opens the speeches behind it.
@@ -126,6 +135,13 @@ side: for a bill, the counts, where the speakers' stances differ (with the rules
 vote), the summaries and outcomes, and which web sites each used; under each speech, both stances and
 both sets of fact-checks. For promises, how often the verdicts agree, a table of verdict A against
 verdict B, and a filter for the promises where they disagree, with both reasons.
+
+A debate of more than 60,000 words does not fit whole: its longest speeches are cut, and both the file and the bill's
+page say so and by how much. A sentence the AI quotes is shown first under each speech, with a mark for whether it stands
+there word for word. An answer in the other language of the app is labelled.
+
+The answers in `data/enrichments/` exist nowhere else. **Methods → AI answers → Download all** saves them as one zip file;
+**Restore from a backup** brings back those that are missing, after the same checks as an import, and changes none that are there.
 
 ## Ask the archive
 

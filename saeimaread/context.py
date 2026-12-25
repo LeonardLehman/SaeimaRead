@@ -325,6 +325,9 @@ def pick_docs(docs: list[dict]) -> tuple[list[dict], list[dict]]:
     return sorted(memo, key=rank)[:2], sorted(text, key=rank)[:2]
 
 
+MEMO_CHARS = 200_000  # the longest memo so far has 50,000
+
+
 def fetch_memo(info: dict, refresh: bool = False) -> dict:
     """The explanatory memo of a bill as text (kind "memo"), else the bill text itself (kind "bill_text"),
     cached next to the bill page; the downloaded file is not kept."""
@@ -335,6 +338,7 @@ def fetch_memo(info: dict, refresh: bool = False) -> dict:
     memo_docs, text_docs = pick_docs(info.get("documents", []))
     memo = {"text": None, "kind": None, "url": None, "label": None, "error": "no bill document"}
     for doc in memo_docs + text_docs:
+        (d / "memo_doc.html").unlink(missing_ok=True)  # the page of another document is no copy of this one
         try:
             page = fetch(doc["url"], d / "memo_doc.html", refresh=True).decode("utf-8", "replace")
             files = re.findall(r'href=[\'"]([^\'"]+/\$FILE/[^\'"]+)[\'"]', page)
@@ -347,7 +351,7 @@ def fetch_memo(info: dict, refresh: bool = False) -> dict:
                 memo["error"] = "no text in the document (a scan?)"
                 continue
             found = found or doc in memo_docs
-            new = {"text": text[:60000], "kind": "memo" if found else "bill_text", "url": furl, "label": doc["label"], "error": None}
+            new = {"text": text[:MEMO_CHARS], "length": len(text), "kind": "memo" if found else "bill_text", "url": furl, "label": doc["label"], "error": None}
             if found or memo["text"] is None:
                 memo = new
             if found:
@@ -356,6 +360,8 @@ def fetch_memo(info: dict, refresh: bool = False) -> dict:
             memo["error"] = f"{type(e).__name__}: {e}"
         finally:
             (d / "memo.bin").unlink(missing_ok=True)
+    if memo["text"] is None and cache.exists() and (old := json.loads(cache.read_text(encoding="utf-8"))).get("text"):
+        return old  # Titania did not answer: the memo read before is still the memo
     cache.write_text(json.dumps(memo, ensure_ascii=False), encoding="utf-8")
     return memo
 

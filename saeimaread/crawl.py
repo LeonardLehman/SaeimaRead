@@ -22,6 +22,7 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
+from . import common
 from .common import RAW, ROOT, SAEIMA, TITANIA, fetch
 
 INDEX = ROOT / "data" / "index"
@@ -153,8 +154,15 @@ def fetch_votes(s: dict) -> None:
     page = adir / "agenda.html"
     html = fetch(f"{base}/DK?ReadForm&nr={s['agenda_nr']}", page, refresh=still_changing(page, s["date"])).decode("utf-8", "replace")
     unids = sorted(set(re.findall(r'addVotesLink\("[0-9A-F]{32}","([0-9A-F]{32})"', html)))
-    for u in unids:
-        fetch(f"{base}/0/{u}?OpenDocument", adir / f"{u}.html")
+    missing = 0
+    for u in unids:  # one page that fails must not cost the sitting its other votes
+        try:
+            fetch(f"{base}/0/{u}?OpenDocument", adir / f"{u}.html")
+        except Exception as e:
+            missing += 1
+            print(f"  ! vote {u} of {s['date']}: {type(e).__name__}: {e}", flush=True)
+    if missing:
+        s["votes_error"] = f"{missing} of {len(unids)} vote pages could not be downloaded; the next update tries again"
     s["votes_dir"] = str(adir.relative_to(ROOT)).replace("\\", "/")
     s["vote_records"] = len(unids)
 
@@ -166,7 +174,12 @@ def fetch_deputies(terms: list[int]) -> list[dict]:
     deps = []
     for t in sorted(set(terms) | {15}):
         dest = RAW / f"deputies_{t}.html"
-        fetch(f"{SAEIMA}/lv/sasaukumi/{t}-saeima/deputati/", dest)
+        # the sitting Saeima changes: substitutes come, members leave or change party
+        before, n = (dest.read_bytes(), len(parse_deputies(t))) if dest.exists() else (None, 0)
+        fetch(f"{SAEIMA}/lv/sasaukumi/{t}-saeima/deputati/", dest, refresh=t == 15)
+        if before and len(parse_deputies(t)) < .9 * n:
+            print(f"  ! the list of the {t}th Saeima's deputies has only {len(parse_deputies(t))} people, {n} before: the earlier list is kept", flush=True)
+            dest.write_bytes(before)
         seen = set()
         for d in parse_deputies(t):  # the page renders each card twice (grid and list views)
             if d["id"] in seen:
@@ -315,12 +328,38 @@ def match_births(rows: list[dict], served: dict[str, set[int]]) -> dict[str, dic
     return out
 
 
+class PageChanged(RuntimeError):
+    pass
+
+
+def keep_known(new: list[dict], old: list[dict], terms: list[int], force: bool = False) -> list[dict]:
+    """The sittings of this crawl, plus the ones indexed before that it did not bring: a download that failed, or a sitting
+    no longer listed. When many are gone, it is saeima.lv's page that changed, not the past: stop before anything is replaced."""
+    name = lambda s: s.get("sitting_page") or s["transcript"]  # noqa: E731
+    out = list(new)
+    for t in terms:
+        have = {name(s) for s in new if s["term"] == t} | {s["transcript"] for s in new if s["term"] == t}
+        before = [s for s in old if s["term"] == t]
+        lost = [s for s in before if name(s) not in have and s["transcript"] not in have]
+        if force:
+            continue
+        if len(lost) > max(2, len(before) // 10):
+            raise PageChanged(f"only {len(before) - len(lost)} of the {len(before)} known sittings of the {t}th Saeima were found: saeima.lv may be down or its pages "
+                              "may have changed. Nothing was replaced. To accept this, run: python -m saeimaread.crawl --force")
+        for s in lost:
+            print(f"  ! {s['id']}: not found this time, the earlier download is kept", flush=True)
+        out += lost
+    return out
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--force", action="store_true", help="replace the index even if most known sittings were not found")
     ap.add_argument("--terms", nargs="+", type=int, default=[15, 14])
     ap.add_argument("--limit", type=int, default=None, help="max sittings per term (testing)")
     ap.add_argument("--audio", action="store_true", help="download audio for sittings marked audio:true in sittings.json")
     args = ap.parse_args(argv)
+    common.PATIENT = True
 
     settings = {s["id"]: s for s in json.loads((ROOT / "sittings.json").read_text(encoding="utf-8"))}
     sittings: list[dict] = []
@@ -373,7 +412,7 @@ def main(argv: list[str] | None = None) -> None:
     # and one sitting can have an edited and an unedited transcript; two sittings on one day stay apart
     uniq = {}
     for s in done:
-        if s.get("date"):
+        if s.get("date") and not s.get("error"):
             uniq.setdefault(s["transcript"], s)
     by_day: dict[tuple, list[dict]] = {}
     for s in uniq.values():
@@ -393,19 +432,23 @@ def main(argv: list[str] | None = None) -> None:
             chosen["audio"] = pinned.get("audio", False)
             chosen["annotations"] = pinned.get("annotations")
         final.append(chosen)
-    ids = {}
+    old_path = INDEX / "sittings.json"
+    old = json.loads(old_path.read_text(encoding="utf-8"))["sittings"] if old_path.exists() else []
+    if not args.limit:
+        kept = [x for x in keep_known(final, old, args.terms, args.force) if not any(x is y for y in final)]
+    else:
+        kept = []
+    ids = {x["id"]: 1 for x in kept}
     for s in sorted(final, key=lambda s: (s["date"], s["kind"])):
         n = ids.get(s["id"], 0)
         ids[s["id"]] = n + 1
         if n:
             s["id"] += f"-{n + 1}"
+    final += kept
     final.sort(key=lambda s: s["date"])
     failed = [s for s in done if s.get("error")]
-    old_path = INDEX / "sittings.json"
-    if old_path.exists():  # keep other terms from an earlier crawl
-        old = json.loads(old_path.read_text(encoding="utf-8"))
-        final = [x for x in old["sittings"] if x["term"] not in args.terms] + final
-        final.sort(key=lambda s: s["date"])
+    final = [x for x in old if x["term"] not in args.terms] + final  # other terms from an earlier crawl
+    final.sort(key=lambda s: s["date"])
     (INDEX / "sittings.json").write_text(json.dumps({"sittings": final, "failed": failed}, ensure_ascii=False, indent=1), encoding="utf-8")
 
     if args.audio:
