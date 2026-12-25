@@ -14,8 +14,9 @@ from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
-ID = re.compile(r"(?<![\w-])\d+-\d{4}-\d\d-\d\d-[a-z]+(?:-\d+)?(?:-u)?-\d{4}(?![\w-])")
+ID = re.compile(r"(?<![\w-])\d+-\d{4}-\d\d-\d\d-[a-z]+(?:-\d+)?(?:-u)?-\d{4}(?:-away)?(?![\w-])")
 LOST = "-lost"  # no speech has such an id, so the app leaves the citation out instead of showing somebody else's words
+AWAY = "-away"  # the speech is only in the database that was put aside (db.back): left out too, until it is found again
 
 
 def _words(text: str) -> list[str]:
@@ -49,25 +50,28 @@ def _find(con: sqlite3.Connection, row: tuple) -> str | None:
     return best[0][1] if best and best[0][0] > .6 and (len(best) == 1 or best[0][0] - best[1][0] > .1) else None
 
 
-def moves(old: Path, new: Path, store: Path) -> dict[str, str]:
-    """old id → new id, for the ids that the stored answers cite and that no longer mean the same speech."""
+def moves(old: Path, new: Path, store: Path, aside: Path | None = None, gone: str = LOST) -> dict[str, str]:
+    """old id → new id, for the ids that the stored answers cite and that no longer mean the same speech. Those marked
+    AWAY are looked up in the database `aside`; those found nowhere get the mark `gone`."""
     cited = {i for f in store.glob("*/*/*.json") for i in ID.findall(f.read_text(encoding="utf-8"))}
     if not cited or not old.exists():
         return {}
-    a, b = (sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True) for p in (old, new))
+    a, b, c = (sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True) if p and p.exists() else None for p in (old, new, aside))
     out = {}
     try:
         for sid in sorted(cited):
-            row = a.execute("SELECT id, term, date, speaker, text FROM speeches WHERE id=?", (sid,)).fetchone()
-            now = b.execute("SELECT text FROM speeches WHERE id=?", (sid,)).fetchone()
-            if not row or now and now[0] == row[4]:
+            real, source = sid.removesuffix(AWAY), c if sid.endswith(AWAY) else a
+            row = source and source.execute("SELECT id, term, date, speaker, text FROM speeches WHERE id=?", (real,)).fetchone()
+            if not row:
                 continue
-            to = _find(b, row) or sid + LOST
+            now = b.execute("SELECT text FROM speeches WHERE id=?", (real,)).fetchone()
+            to = real if now and now[0] == row[4] else _find(b, row) or real + gone
             if to != sid:
                 out[sid] = to
     finally:
-        a.close()
-        b.close()
+        for con in (a, b, c):
+            if con:
+                con.close()
     return out
 
 

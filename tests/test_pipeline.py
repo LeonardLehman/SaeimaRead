@@ -1275,6 +1275,60 @@ class SafeUpdates(unittest.TestCase):
                 common.fetch(f"https://x.lv/{i}", self.dir / str(i))
         self.assertEqual(20 - len(left), 3 * 3 + 2)
 
+    def test_an_update_without_a_connection_does_not_end_well(self):
+        from unittest import mock
+
+        import requests
+
+        from saeimaread import crawl
+        (self.dir / "index").mkdir()
+        for name in ("15-sedes.html", "14-stenogrammas.html"):
+            (self.dir / "index" / name).write_text("saved")
+        self.site(*[None] * 9)
+        with mock.patch.object(crawl, "RAW", self.dir):
+            for find in (lambda: crawl.discover_15(None), lambda: crawl.discover_edited(14, None)):
+                with self.assertRaises(requests.ConnectionError):
+                    find()
+
+    def test_an_unusable_page_does_not_replace_the_good_copy(self):
+        import json
+        from unittest import mock
+
+        from saeimaread import crawl, parse
+        page, text = b'<h1>2026. gada 17. decembris</h1><a data-lt-src="/x.json">', json.dumps({"parts": [{"start": "2026-12-17T09:00"}]}).encode()
+        sitting = {"term": 15, "transcript": "https://www.saeima.lv/lv/a/", "source": "unedited"}
+        card = '<li data-name="x" data-vards="A" data-uzvards="B{}"><a class="dep-card__name" href="/d/{}/"></li>'
+        with mock.patch.object(crawl, "RAW", self.dir), mock.patch.object(crawl, "ROOT", self.dir), mock.patch.object(parse, "RAW", self.dir):
+            self.site(page, text, b"<h1>Under repair</h1>", page, b"<html>not JSON", page, b'{"parts": []}')
+            crawl.fetch_transcript(dict(sitting))
+            for _ in range(3):
+                with self.assertRaises(Exception):
+                    crawl.fetch_transcript(dict(sitting))
+                self.assertEqual(crawl.transcript_path(sitting).read_bytes(), text)
+                self.assertEqual((self.dir / "transcripts" / "pages" / "a.html").read_bytes(), page)
+            good = "".join(card.format(i, i) for i in range(20)).encode()
+            (self.dir / "deputies_15.html").write_bytes(good)
+            with mock.patch.object(crawl, "fetch", side_effect=lambda url, dest, **kw: dest.write_bytes(b"\xff\xfe") if "sasaukumi" in url else b""):
+                self.assertEqual(len(crawl.fetch_deputies([15])), 20)
+                self.assertEqual((self.dir / "deputies_15.html").read_bytes(), good)
+                (self.dir / "deputies_15.html").unlink()
+                with self.assertRaises(crawl.PageChanged):  # the first download is already bad
+                    crawl.fetch_deputies([15])
+            self.assertFalse((self.dir / "deputies_15.html").exists())
+
+    def test_a_new_sitting_whose_page_fails_does_not_stop_the_others(self):
+        from unittest import mock
+
+        from saeimaread import crawl
+        at = "/lv/sasaukumi/15-saeima/saeimas-sedes/"
+
+        def fetch(url, dest, **kw):
+            if url.endswith("/b/"):
+                raise OSError("down")
+            return "".join(f'<a href="{at}{x}/">' for x in "abc").encode() if url.endswith(at) else b"<h1>Sede</h1>"
+        with mock.patch.object(crawl, "fetch", fetch):
+            self.assertEqual([s["sitting_page"][-2] for s in crawl.discover_15(None)], ["a", "c"])
+
     def test_known_sittings_are_not_lost(self):
         from saeimaread.crawl import PageChanged, keep_known
         s = lambda i, t=15: {"id": f"{t}-{i}", "term": t, "transcript": f"t{t}-{i}", "sitting_page": f"p{i}" if t == 15 else None}  # noqa: E731
@@ -1345,6 +1399,64 @@ class SafeUpdates(unittest.TestCase):
             size = lambda p: sqlite3.connect(p).execute("SELECT COUNT(*) FROM speeches").fetchone()[0]  # noqa: E731
             self.assertEqual((size(old), size(db.PREVIOUS)), (98, 100))
 
+    def test_one_step_back_and_forward_keeps_the_ai_answers(self):
+        import json
+        import sqlite3
+        from unittest import mock
+
+        from saeimaread import db, llm
+        day = "15-2026-12-17-reg"
+
+        def make(name, texts):
+            con = sqlite3.connect(self.dir / name)
+            con.execute("CREATE TABLE sittings(id TEXT, term INT, date TEXT)")
+            con.execute("INSERT INTO sittings VALUES('s', 15, '2026-12-17')")
+            con.execute("CREATE TABLE speeches(id TEXT, sitting_id TEXT, term INT, date TEXT, speaker TEXT, text TEXT, words INT)")
+            con.executemany("INSERT INTO speeches VALUES(?, 's', 15, '2026-12-17', 'A', ?, ?)", [(f"{day}-{n}", t, len(t.split())) for n, t in texts.items()])
+            con.commit()
+            con.close()
+        old, moved, new = ("Šis ir pirmais teikums par budžetu un nodokļiem valstī", "Cits runātājs te saka pavisam ko citu par skolām laukos",
+                           "Tikai jaunajā sēdē teikts par lidostu un aviokompāniju nākotni")
+        make("saeima.previous.db", {"0001": old, "0002": moved})
+        make("saeima.db", {"0001": old, "0003": moved, "0004": new})
+        answer = self.dir / "e" / "bill" / "k" / "a.json"
+        answer.parent.mkdir(parents=True)
+        cites = [f"{day}-{n}" for n in ("0001", "0003", "0004")]
+        answer.write_text(json.dumps(cites))
+        with mock.patch.object(db, "DB", self.dir / "saeima.db"), mock.patch.object(db, "PREVIOUS", self.dir / "saeima.previous.db"), \
+                mock.patch.object(llm, "STORE", self.dir / "e"):
+            db.back()
+            self.assertEqual(json.loads(answer.read_text()), [f"{day}-0001", f"{day}-0002", f"{day}-0004-away"])
+            db.back()
+            self.assertEqual(json.loads(answer.read_text()), cites)
+            with mock.patch.object(db.os, "link", side_effect=OSError("no links here")):
+                db.back()  # the same on a disk without a second name for a file
+            self.assertTrue(db.DB.exists() and db.PREVIOUS.exists())
+            # the update after a step back finds the speech again under its new number
+            from saeimaread import relink
+            make("next.db", {"0001": old, "0002": moved, "0007": new})
+            self.assertEqual(relink.moves(db.DB, self.dir / "next.db", llm.STORE, aside=db.PREVIOUS), {f"{day}-0004-away": f"{day}-0007"})
+            with mock.patch.object(db.os, "replace", side_effect=[None, PermissionError("open"), None]) as calls:
+                with self.assertRaises(PermissionError):
+                    db.back()
+            self.assertEqual(calls.call_args_list[-1].args[1], db.PREVIOUS)  # the earlier database keeps its name
+
+    def test_a_memo_is_not_replaced_by_the_bill_text_when_a_page_fails(self):
+        import json
+        from unittest import mock
+
+        from saeimaread import context
+        (self.dir / "memo.json").write_text(json.dumps({"text": "Anotācija", "kind": "memo"}), encoding="utf-8")
+        docs = [{"label": "LP teksts: un anotācija", "url": "bad"}, {"label": "LP teksts", "url": "good"}]
+
+        def fetch(url, dest, refresh=False):
+            if url == "bad":
+                raise OSError("down")
+            return b"<a href='/x/$FILE/a.docx'>"
+        with mock.patch.object(context, "bill_dir", return_value=self.dir), mock.patch.object(context, "fetch", fetch), \
+                mock.patch.object(context, "_text_of_file", return_value="Likuma teksts " * 9):
+            self.assertEqual(context.fetch_memo({"term": 15, "bill": "1/Lp15", "documents": docs}, refresh=True)["text"], "Anotācija")
+
     def test_a_memo_is_not_lost_when_titania_is_down(self):
         import json
         from unittest import mock
@@ -1385,6 +1497,28 @@ class Backup(LLMImport):
         con.close()
         self.assertEqual(backup.restore(raw, self.db, [])["added"], 1)
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), before)
+
+    def test_an_answer_from_before_a_correction_finds_its_speeches(self):
+        import json
+        import sqlite3
+
+        from saeimaread import backup
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE sittings(id TEXT, term INT, date TEXT)")
+        con.execute("INSERT INTO sittings VALUES('x', 15, '2026-12-10')")
+        con.execute("ALTER TABLE speeches ADD COLUMN sitting_id TEXT")
+        day = "15-2026-12-10-reg"
+        con.executemany("INSERT INTO speeches VALUES(?, 15, '22/Lp15', 'member', ?, 'x')", [
+            (f"{day}-0001", "Paldies, sēdes vadītāj!"), (f"{day}-0002", "Kolēģi! Mēs šo likumprojektu noteikti atbalstīsim. Paldies.")])
+        con.commit()
+        con.close()
+        quote = "Mēs šo likumprojektu noteikti atbalstīsim."
+        text = lambda i, q: json.dumps({"speeches": [{"id": i, "quote": q, "quote_ok": True}], "summary": {"sources": [f"SPEECH:{i}"]}}, ensure_ascii=False)  # noqa: E731
+        follow = lambda i, q: json.loads(backup._follow(text(i, q), self.db))["summary"]["sources"]  # noqa: E731
+        self.assertEqual(follow(f"{day}-0002", quote), [f"SPEECH:{day}-0002"])
+        self.assertEqual(follow(f"{day}-0001", quote), [f"SPEECH:{day}-0002"])      # the numbers moved by one
+        self.assertEqual(follow(f"{day}-u-0044", quote), [f"SPEECH:{day}-0002"])    # the edited transcript has replaced this one
+        self.assertEqual(follow(f"{day}-0001", "Šāda teikuma vairs nekur nav, un tas ir labi."), [f"SPEECH:{day}-0001-lost"])
 
     def test_foreign_files_stay_out(self):
         import io

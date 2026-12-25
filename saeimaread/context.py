@@ -337,6 +337,8 @@ def fetch_memo(info: dict, refresh: bool = False) -> dict:
         return json.loads(cache.read_text(encoding="utf-8"))
     memo_docs, text_docs = pick_docs(info.get("documents", []))
     memo = {"text": None, "kind": None, "url": None, "label": None, "error": "no bill document"}
+    old = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+    failed = False
     for doc in memo_docs + text_docs:
         (d / "memo_doc.html").unlink(missing_ok=True)  # the page of another document is no copy of this one
         try:
@@ -357,10 +359,12 @@ def fetch_memo(info: dict, refresh: bool = False) -> dict:
             if found:
                 break
         except Exception as e:
-            memo["error"] = f"{type(e).__name__}: {e}"
+            failed = True
+            if memo["text"] is None:
+                memo["error"] = f"{type(e).__name__}: {e}"
         finally:
             (d / "memo.bin").unlink(missing_ok=True)
-    if memo["text"] is None and cache.exists() and (old := json.loads(cache.read_text(encoding="utf-8"))).get("text"):
+    if old.get("text") and (memo["text"] is None or failed and old.get("kind") == "memo" != memo["kind"]):
         return old  # Titania did not answer: the memo read before is still the memo
     cache.write_text(json.dumps(memo, ensure_ascii=False), encoding="utf-8")
     return memo

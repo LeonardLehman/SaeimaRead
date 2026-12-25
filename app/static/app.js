@@ -147,7 +147,7 @@ function sortables(root = view) {
 // marking text in it is not a click. Links that leave the app open in a new tab
 const inner = e => e.target.closest('a,button,summary,input,select,label') || String(getSelection());
 document.addEventListener('click', e => {
-  const tab = e.target.closest?.('#tabs a, #foot a');
+  const tab = e.target.closest?.('#tabs a, #foot a, .brand');
   if (tab && !e.ctrlKey && !e.metaKey && !e.shiftKey && !place()[1] && tab.hash.split('?')[0] === '#' + place()[0]) { e.preventDefault(); keep({y: 0}); route(); return; }  // the tab already open: load it anew
   const out = e.target.closest?.('a[href^="http"]');
   if (out) { out.target = '_blank'; out.rel = 'noopener noreferrer'; return; }
@@ -187,7 +187,7 @@ function withTerm(href) { const [name, arg, p] = place(href); return ofTerm(name
 document.addEventListener('pointerdown', e => {
   const a = e.target.closest?.('a[href^="#"]'); if (!a) return;
   const href = a.getAttribute('href');
-  a.setAttribute('href', withTerm(a.closest('#tabs, #foot') ? href.split('?')[0] : href));  // the tabs outlive a change of the term
+  a.setAttribute('href', withTerm(href));
 }, true);
 // The choices of a page (its filters, the order): what the address says. A page opened by its bare name starts with those of
 // the last visit, if it has a memory. Each step of the history keeps its own, so Back finds a page as it was left.
@@ -211,6 +211,7 @@ addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setT
 document.addEventListener('click', keepY, true);  // a click may leave the page before that
 // the same page with another choice in it: a slower answer to the choice before is dropped, like one to another page
 const redraw = page => { ++routeSeq; page(); };
+let first = true;
 async function route() {
   const mine = ++routeSeq;
   clearTimeout(scrollTimer);
@@ -228,7 +229,8 @@ async function route() {
   catch (err) { if (!(err instanceof Stale) && mine === routeSeq) view.innerHTML = `<div class="head"><h1>${L`Could not load this page`}</h1><p>${esc(trMsg(err.message))}</p></div><div class="row"><button class="chip" onclick="location.reload()">${L`Try again`}</button>${arg && tab ? `<a class="chip" href="#${name}">← ${esc(tab.firstChild.textContent.trim())}</a>` : ''}</div>`; }
   if (mine !== routeSeq) return;
   if (ofTerm(...place())) say({term});  // a person's or party's page can bring its own
-  if (document.activeElement === document.body) view.focus({preventScroll: true});  // what was clicked is gone: go on from the page, not from the top
+  if (document.activeElement === document.body && !first) view.focus({preventScroll: true});  // what was clicked is gone: go on from the page, not from the top
+  first = false;
   const h = arg && view.querySelector('h1');
   if (h) document.title = `${h.firstChild.textContent.trim()} – SaeimaRead`;
   if (y && scrollY < 5) scrollTo(0, y);
@@ -237,6 +239,7 @@ async function route() {
 function setTerm(t) {
   if (!M.terms.some(x => x.term === t)) return;
   term = t; $('#term').value = t; sessionStorage.setItem('term', t);
+  document.querySelectorAll('#tabs a, #foot a, .brand').forEach(a => a.setAttribute('href', a.getAttribute('href').split('?')[0]));  // they outlive a change of the term
 }
 $('#term').addEventListener('change', async e => {
   setTerm(+e.target.value);
@@ -266,7 +269,8 @@ $('#lang').onclick = () => { localStorage.setItem('lang', LANG === 'lv' ? 'en' :
   let at = -1, asked = 0, timer;
   const options = () => [...list.querySelectorAll('a')];
   const close = () => { list.hidden = true; at = -1; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); };
-  const mark = i => { const all = options(); at = all.length ? (i + all.length) % all.length : -1;
+  const mark = (i, none) => { const all = options(); at = all.length && !none ? (i + all.length) % all.length : -1;
+    if (none) box.removeAttribute('aria-activedescendant');
     all.forEach((a, k) => { a.setAttribute('aria-selected', k === at); if (k === at) { box.setAttribute('aria-activedescendant', a.id); a.scrollIntoView({block: 'nearest'}); } }); };
   const go = href => { close(); box.value = ''; box.blur(); if (location.hash === href) route(); else location.hash = href; };
   const speeches = text => address('search', '', {text, term: 'all'});
@@ -287,11 +291,11 @@ $('#lang').onclick = () => { localStorage.setItem('lang', LANG === 'lv' ? 'en' :
   };
   const look = async () => {
     const text = box.value.trim(), mine = ++asked;
-    if (text.length < 2) return close();
+    if (text.length < 2 || !M.terms) return close();
     const d = await fetch('/api/find?' + new URLSearchParams({text, term})).then(r => r.ok ? r.json() : Promise.reject()).catch(() => ({people: [], bills: []}));
     if (mine === asked && document.activeElement === box) show(text, d);  // a slower answer to fewer letters
   };
-  box.oninput = () => { clearTimeout(timer); timer = setTimeout(look, 120); };
+  box.oninput = () => { mark(-1, true); asked++; clearTimeout(timer); timer = setTimeout(look, 120); };  // what was chosen belonged to the earlier words
   box.onfocus = () => { if (box.value.trim()) look(); };
   box.onkeydown = e => {
     if (e.isComposing) return;
@@ -1288,7 +1292,7 @@ async function bills(arg) {
    <label class="only-phone">${L`Sort by`} <select id="bsort">${Object.entries(BILL_COLS).map(([k, [name, down]]) => [down, !down].map(d => `<option value="${k}:${+d}">${esc(name)} ${d ? '↓' : '↑'}</option>`).join('')).join('')}</select></label></div></div><div id="blist"><p class="muted">${L`Loading…`}</p></div>`;
   let runs = 0, everything = false;
   let [by, down] = st.sort.split(':'); down = down === '1';
-  if (!BILL_COLS[by]) { by = 'date'; down = true; }
+  if (!Object.hasOwn(BILL_COLS, by)) { by = 'date'; down = true; }
   const sortBy = (k, d) => { by = k; down = d; st.sort = `${k}:${+d}`; return run(everything); };
   const head = k => { const [name, first, tip] = BILL_COLS[k], on = by === k;
     return `<th ${k === 'speeches' ? 'class="num"' : ''} aria-sort="${on ? (down ? 'descending' : 'ascending') : 'none'}"><button class="sort" data-sort="${k}" data-tip="${esc(tip || L`Sort by this column; click again to reverse`)}">${esc(name)}<span aria-hidden="true">${on ? (down ? '▼' : '▲') : '↕'}</span></button></th>`; };
@@ -1551,9 +1555,9 @@ const CASTS = {Par: ['support', L`For`], Pret: ['oppose', L`Against`], Atturas: 
 const castTag = c => { const [cls, name] = CASTS[c] || ['', '–']; return cls ? `<span class="tag ${cls}">${name}</span>` : `<span class="small">${name}</span>`; };
 async function voteList(root, person) {
   const standard = {q: '', kind: 'main', result: '', cast: '', year: '', order: 'date:1'}, said = choices(standard);
-  const st = {text: said.q, kind: said.kind in VKIND ? said.kind : 'main', result: said.result, cast: said.cast, year: said.year, sort: said.order.split(':')[0], desc: said.order.endsWith(':1'), limit: +kept().vl || (person ? 10 : 50)};
+  const st = {text: said.q, kind: Object.hasOwn(VKIND, said.kind) ? said.kind : 'main', result: said.result, cast: said.cast, year: said.year, sort: said.order.split(':')[0], desc: said.order.endsWith(':1'), limit: +kept().vl || (person ? 10 : 50)};
   if (!['passed', 'failed'].includes(st.result)) st.result = '';
-  if (!(st.cast in CASTS || st.cast === 'rebel')) st.cast = '';
+  if (!(Object.hasOwn(CASTS, st.cast) || st.cast === 'rebel')) st.cast = '';
   if (!/^\d{4}$/.test(st.year)) st.year = '';
   if (st.sort !== 'result') st.sort = 'date';
   root.innerHTML = `<div class="row"><input type="search" data-f="text" placeholder="${L`Title or bill number`}" aria-label="${L`Filter votes`}" style="width:min(100%,400px)">
@@ -1603,8 +1607,10 @@ async function votes(arg) {
     view.innerHTML = `<div class="head"><h1>${L`Find a vote`}</h1>${voteTabs(1)}<p>${L`Every roll-call vote of the ${ord(term)} Saeima. Attendance checks are left out.`}${partly(term)}</p></div><div class="card" id="vlist"></div>`;
     return voteList($('#vlist'));
   }
-  const {year} = choices({year: ''});
-  const d = await api('votes', {term, year});
+  let {year} = choices({year: ''});
+  if (!/^\d{4}$/.test(year)) year = '';
+  let d = await api('votes', {term, year});
+  if (year && !d.votes) { year = ''; d = await api('votes', {term, year}); }  // no votes that year: a link from another term
   if (!d.votes) {
     view.innerHTML = `<div class="head"><h1>${L`Votes`}</h1><p>${L`The individual votes of the ${ord(term)} Saeima are not loaded yet.`}${partly(term)} ${L`They are a long download of their own: see Votes under Methods.`}</p></div>`;
     return;
@@ -1740,7 +1746,7 @@ async function promises(arg) {
   const target = {kind: 'promises', term: t, party, key: partyKey(t, party), href: `/api/export/promises?term=${t}&party=${encodeURIComponent(party)}&lang=${LANG}`};
   const sk = 'promises:' + target.key;
   const standard = {topic: '', match: '', status: ''}, st = choices(standard);
-  if (!answers.length || st.status && !/^(differ|same)$/.test(st.status) && !st.status.replace('pair:', '').split('|').every(x => x in STATUS)) st.status = '';
+  if (!answers.length || st.status && !/^(differ|same)$/.test(st.status) && !st.status.replace('pair:', '').split('|').every(x => Object.hasOwn(STATUS, x))) st.status = '';
   const who = {};
   d.promises.forEach(p => [...p.own, ...p.others].forEach(h => who[h.speech] = `${h.speaker} (${h.faction || '?'})`));
   view.innerHTML = `<div class="head"><h1>${L`Promise tracker`}</h1><p>${L`Each party's ${pinfo.year} election programme cut into promises, and what its deputies said about each one in the ${ord(t)} Saeima, found by meaning (a local language model), not keywords. Whether a promise was <i>kept</i> is a judgement: ask Claude, or export the party to any chat LLM to research it with sources, then import the answer. Answers from several AIs can be compared.`}</p>
@@ -1947,8 +1953,9 @@ async function updateCard() {
     if (!r.ok) { const d = await r.json().catch(() => ({})); alert(`${L`Could not start the update:`} ` + trMsg(String(d.detail || r.status))); }
     updateCard();
   };
-  if (running && !updTimer) updTimer = setInterval(updateCard, 2000);
-  if (!running && updTimer) { clearInterval(updTimer); updTimer = null; }
+  const follow = running || u.state === 'elsewhere';
+  if (follow && !updTimer) updTimer = setInterval(updateCard, 2000);
+  if (!follow && updTimer) { clearInterval(updTimer); updTimer = null; }
 }
 const CAVEATS = [
   [L`Who is "new"`, L`A 15th-Saeima deputy is new when their Saeima profile lists no other term ("Darbība citos sasaukumos"). Substitute deputies who joined after 3 November 2026 count as new too.`],

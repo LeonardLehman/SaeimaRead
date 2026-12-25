@@ -336,13 +336,15 @@ def shrunk(old: Path, new: Path) -> list[str]:
         return []
 
     def counts(p):
-        con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+        con = None
         try:
+            con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
             return {t: (a, b) for t, a, b in con.execute("SELECT term, COUNT(DISTINCT sitting_id), COUNT(*) FROM speeches WHERE kind='member' GROUP BY term")}
         except sqlite3.Error:  # not a database this version can read: nothing to compare with
             return {}
         finally:
-            con.close()
+            if con:
+                con.close()
 
     now = counts(new)
     return [f"{t}th Saeima: {now.get(t, (0, 0))[0]} sittings and {now.get(t, (0, 0))[1]} speeches, {a} and {b} before"
@@ -351,14 +353,24 @@ def shrunk(old: Path, new: Path) -> list[str]:
 
 def swap_in(ready: Path) -> None:
     """Make ready the live database and keep the one it replaces."""
-    if DB.exists():
-        os.replace(DB, PREVIOUS)
+    if not DB.exists():
+        os.replace(ready, DB)
+        return
+    second = DB.with_name(DB.name + ".old")
+    second.unlink(missing_ok=True)
+    try:
+        os.link(DB, second)  # a second name for the same file, so there is a live database at every moment
+    except OSError:  # not on this disk
+        os.replace(DB, second)
     try:
         os.replace(ready, DB)
     except OSError:
-        if PREVIOUS.exists():
-            os.replace(PREVIOUS, DB)
+        if DB.exists():
+            second.unlink(missing_ok=True)
+        else:
+            os.replace(second, DB)
         raise
+    os.replace(second, PREVIOUS)
 
 
 def back() -> None:
@@ -367,10 +379,15 @@ def back() -> None:
 
     if not PREVIOUS.exists():
         raise SystemExit("There is no earlier database to go back to: one is kept from the next update on.")
-    change = relink.moves(DB, PREVIOUS, llm.STORE)
+    # what is only in the database that is put aside is marked, and found again on the way forward or by the next update
+    change = relink.moves(DB, PREVIOUS, llm.STORE, aside=PREVIOUS, gone=relink.AWAY)
     ready = DB.with_name(DB.name + ".new")
     os.replace(PREVIOUS, ready)
-    swap_in(ready)
+    try:
+        swap_in(ready)
+    except OSError:
+        os.replace(ready, PREVIOUS)
+        raise
     relink.apply(change, llm.STORE)
     print("The database from before the last update is back. The next update builds a new one.")
 
@@ -508,8 +525,8 @@ def _build(tmp: Path, force: bool = False) -> None:
 
     if (less := shrunk(DB, tmp)) and not force:
         raise RuntimeError("the new database holds much less than the one in use, which therefore stays: " + "; ".join(less)
-                           + ". If this is right, run: python -m saeimaread.db --force")
-    change = relink.moves(DB, tmp, llm.STORE)
+                           + ". If this is right, run: python -m saeimaread.update --force")
+    change = relink.moves(DB, tmp, llm.STORE, aside=PREVIOUS)
     ready = DB.with_name(DB.name + ".new")
     shutil.copyfile(tmp, ready)
     swap_in(ready)

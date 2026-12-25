@@ -4,11 +4,12 @@ from __future__ import annotations
 import io
 import json
 import re
+import sqlite3
 import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from . import llm
+from . import llm, relink
 
 NAME = re.compile(r"(bill|promises|archive)/([\w-]{1,80})/\d{8}T\d{6,12}\.json")
 MAX_FILE, MAX_ALL, MAX_FILES = 5_000_000, 300_000_000, 20_000
@@ -59,16 +60,53 @@ def _archive(d: dict) -> dict:
             "model": str(d.get("model") or "unknown model")[:80], "_key": str(d["_key"])}
 
 
+def _follow(text: str, db: Path) -> str:
+    """A backup can be older than the database: speeches get new numbers when a transcript is corrected. Whoever is quoted
+    word for word can be found again by the quote; a number that now belongs to other words is marked as lost."""
+    quoted: dict[str, str] = {}
+
+    def walk(o):
+        if isinstance(o, dict):
+            sid, quote = o.get("id") or o.get("speech"), o.get("quote")
+            if isinstance(sid, str) and relink.ID.fullmatch(sid) and isinstance(quote, str) and quote and o.get("quote_ok", True):
+                quoted.setdefault(sid, llm._norm(quote))
+            o = list(o.values())
+        for v in o if isinstance(o, list) else ():
+            walk(v)
+
+    walk(json.loads(text))
+    change = {}
+    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True) if quoted else None
+    try:
+        for sid, quote in quoted.items():
+            real = sid.removesuffix(relink.AWAY)
+            row = con.execute("SELECT text FROM speeches WHERE id=?", (real,)).fetchone()
+            if row and quote in llm._norm(row[0]):
+                to = real
+            else:
+                term, day = re.match(r"(\d+)-(\d{4}-\d\d-\d\d)", sid).groups()
+                near = con.execute("SELECT id, text FROM speeches WHERE sitting_id IN (SELECT id FROM sittings WHERE term=? AND abs(julianday(date)-julianday(?))<=14)",
+                                   (int(term), day)).fetchall()
+                like = [i for i, t in near if quote in llm._norm(t)] if len(quote) >= 20 else []
+                to = like[0] if len(like) == 1 else real + relink.LOST if row else sid
+            if to != sid:
+                change[sid] = to
+    finally:
+        if con:
+            con.close()
+    return relink.ID.sub(lambda m: change.get(m.group(0), m.group(0)), text) if change else text
+
+
 def _checked(raw: bytes, kind: str, key: str, db: Path, promises: list[dict]) -> dict:
     try:
-        d = json.loads(raw)
+        d = json.loads(_follow(raw.decode("utf-8-sig"), db))
         if d["kind"] != kind:
             raise ValueError
         own = _own_fields(d)
         data = _archive(d) if kind == "archive" else llm.validate(d, db, promises, restoring=True)[0]
     except llm.ImportError_:
         raise
-    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError, RecursionError):
         raise llm.ImportError_("not an answer stored by this app") from None
     if data["_key"] != key:
         raise llm.ImportError_("not an answer stored by this app")

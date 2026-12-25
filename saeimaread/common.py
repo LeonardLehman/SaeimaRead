@@ -62,6 +62,7 @@ def _get(url: str) -> bytes:
         except requests.RequestException as e:
             status = e.response.status_code if e.response is not None else None
             if status and status < 500 and status not in (408, 429):  # "not found" stays not found
+                _failures.pop(host, None)  # and the server does answer
                 raise
             if wait is None:
                 _failures[host] = _failures.get(host, 0) + 1
@@ -70,9 +71,9 @@ def _get(url: str) -> bytes:
             time.sleep(wait)
 
 
-def fetch(url: str, dest: Path | None = None, *, refresh: bool = False) -> bytes:
+def fetch(url: str, dest: Path | None = None, *, refresh: bool = False, saved_ok: bool = True) -> bytes:
     """GET url with a disk cache and a rate limit. Returns the body bytes. When a page that was saved before
-    cannot be fetched anew, the saved copy is used, and the log says so."""
+    cannot be fetched anew, the saved copy is used, and the log says so (not with saved_ok=False)."""
     if dest is None:
         dest = RAW / "cache" / (hashlib.sha1(url.encode()).hexdigest()[:16])
     if dest.exists() and not refresh:
@@ -80,7 +81,7 @@ def fetch(url: str, dest: Path | None = None, *, refresh: bool = False) -> bytes
     try:
         content = _get(url)
     except requests.RequestException as e:
-        if not dest.exists():
+        if not dest.exists() or not saved_ok:
             raise
         print(f"  ! {url}: {type(e).__name__}; using the copy of {time.strftime('%Y-%m-%d', time.localtime(dest.stat().st_mtime))}", flush=True)
         return dest.read_bytes()

@@ -19,6 +19,7 @@ import argparse
 import html as htmllib
 import json
 import re
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -79,12 +80,18 @@ def slug(url: str) -> str:
 
 
 # ------------------------------------------------------------------ term 15: sitting pages
+# The lists of sittings must come from the site: with the saved copies an update without a connection would end well and
+# say that the newest data is in.
 def discover_15(limit: int | None) -> list[dict]:
-    lst = fetch(f"{SAEIMA}/lv/sasaukumi/15-saeima/saeimas-sedes/", RAW / "index" / "15-sedes.html", refresh=True).decode()
+    lst = fetch(f"{SAEIMA}/lv/sasaukumi/15-saeima/saeimas-sedes/", RAW / "index" / "15-sedes.html", refresh=True, saved_ok=False).decode()
     pages = sorted(set(re.findall(r'href="(/lv/sasaukumi/15-saeima/saeimas-sedes/[^"/]+/)"', lst)))
     out = []
     for p in pages[: limit or None]:
-        h = fetch(SAEIMA + p, RAW / "index" / "15" / f"{slug(p)}.html", refresh=True).decode()
+        try:
+            h = fetch(SAEIMA + p, RAW / "index" / "15" / f"{slug(p)}.html", refresh=True).decode()
+        except Exception as e:  # a new sitting whose page fails joins at the next update; it does not stop this one
+            print(f"  ! {SAEIMA + p}: {type(e).__name__}: {e}", flush=True)
+            continue
         nr = re.search(r"saeimalivs2_dk\.nsf/DK\?ReadForm&(?:amp;)?nr=([0-9a-f-]{36})", h)
         edited = sorted(set(re.findall(r'href="(/lv/sasaukumi/15-saeima/stenogrammas/[^"]+/)"', h)))
         unedited = sorted(set(re.findall(r'href="(/lv/neredigeta-stenogramma/[^"]+/)"', h)))
@@ -103,7 +110,7 @@ def discover_15(limit: int | None) -> list[dict]:
 
 # ------------------------------------------------------------------ earlier terms: the term's transcript list
 def discover_edited(term: int, limit: int | None) -> list[dict]:
-    lst = fetch(f"{SAEIMA}/lv/sasaukumi/{term}-saeima/stenogrammas/", RAW / "index" / f"{term}-stenogrammas.html", refresh=True).decode()
+    lst = fetch(f"{SAEIMA}/lv/sasaukumi/{term}-saeima/stenogrammas/", RAW / "index" / f"{term}-stenogrammas.html", refresh=True, saved_ok=False).decode()
     pages = sorted(set(re.findall(rf'href="(/lv/sasaukumi/{term}-saeima/stenogrammas/[^"/]+/)"', lst)))
     return [{"term": term, "sitting_page": None, "sitting_title": None, "agenda_nr": None, "kind": None,
              "transcript": SAEIMA + p, "source": "edited"} for p in pages[: limit or None]]
@@ -114,7 +121,24 @@ def transcript_path(s: dict) -> Path:
     return RAW / "transcripts" / str(s["term"]) / (slug(s["transcript"]) + (".json" if s["source"] == "unedited" else ".html"))
 
 
+@contextmanager
+def as_before_on_error(*paths: Path):
+    """A page fetched anew that turns out to be unusable must not replace the good copy that the known data refers to."""
+    before = {p: p.read_bytes() for p in paths if p.exists()}
+    try:
+        yield
+    except Exception:
+        for p, content in before.items():
+            p.write_bytes(content)
+        raise
+
+
 def fetch_transcript(s: dict) -> None:
+    with as_before_on_error(transcript_path(s), RAW / "transcripts" / "pages" / (slug(s["transcript"]) + ".html")):
+        _fetch_transcript(s)
+
+
+def _fetch_transcript(s: dict) -> None:
     dest = transcript_path(s)
     if s["source"] == "unedited":
         fresh = not s.get("freeze")  # a frozen copy keeps speech numbers stable for hand labels and audio
@@ -175,11 +199,20 @@ def fetch_deputies(terms: list[int]) -> list[dict]:
     for t in sorted(set(terms) | {15}):
         dest = RAW / f"deputies_{t}.html"
         # the sitting Saeima changes: substitutes come, members leave or change party
-        before, n = (dest.read_bytes(), len(parse_deputies(t))) if dest.exists() else (None, 0)
+        def count() -> int:
+            try:
+                return len(parse_deputies(t))
+            except ValueError:  # not even text
+                return 0
+
+        before, n = (dest.read_bytes(), count()) if dest.exists() else (None, 0)
         fetch(f"{SAEIMA}/lv/sasaukumi/{t}-saeima/deputati/", dest, refresh=t == 15)
-        if before and len(parse_deputies(t)) < .9 * n:
-            print(f"  ! the list of the {t}th Saeima's deputies has only {len(parse_deputies(t))} people, {n} before: the earlier list is kept", flush=True)
+        if n and count() < .9 * n:
+            print(f"  ! the list of the {t}th Saeima's deputies has only {count()} people, {n} before: the earlier list is kept", flush=True)
             dest.write_bytes(before)
+        elif not count():
+            dest.unlink()  # or the next update would take this page for the list
+            raise PageChanged(f"no deputies found on the page of the {t}th Saeima")
         seen = set()
         for d in parse_deputies(t):  # the page renders each card twice (grid and list views)
             if d["id"] in seen:
@@ -345,7 +378,7 @@ def keep_known(new: list[dict], old: list[dict], terms: list[int], force: bool =
             continue
         if len(lost) > max(2, len(before) // 10):
             raise PageChanged(f"only {len(before) - len(lost)} of the {len(before)} known sittings of the {t}th Saeima were found: saeima.lv may be down or its pages "
-                              "may have changed. Nothing was replaced. To accept this, run: python -m saeimaread.crawl --force")
+                              "may have changed. Nothing was replaced. To accept this, run: python -m saeimaread.update --force")
         for s in lost:
             print(f"  ! {s['id']}: not found this time, the earlier download is kept", flush=True)
         out += lost
@@ -438,12 +471,13 @@ def main(argv: list[str] | None = None) -> None:
         kept = [x for x in keep_known(final, old, args.terms, args.force) if not any(x is y for y in final)]
     else:
         kept = []
-    ids = {x["id"]: 1 for x in kept}
+    ids = {x["id"] for x in kept}
     for s in sorted(final, key=lambda s: (s["date"], s["kind"])):
-        n = ids.get(s["id"], 0)
-        ids[s["id"]] = n + 1
-        if n:
-            s["id"] += f"-{n + 1}"
+        first, n = s["id"], 1
+        while s["id"] in ids:
+            n += 1
+            s["id"] = f"{first}-{n}"
+        ids.add(s["id"])
     final += kept
     final.sort(key=lambda s: s["date"])
     failed = [s for s in done if s.get("error")]

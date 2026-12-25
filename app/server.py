@@ -599,6 +599,15 @@ def api_bills(term: Term = 15, text: str = "", kind: str = "", state: str = "", 
     return {"total": len(rows), "rows": rows[:limit]}
 
 
+def _shortened(term: int, bill: str, speeches: list[dict]) -> dict | None:
+    """What the exported file leaves out, by the same count of words as there; the texts are read only if it can matter."""
+    from saeimaread import llm
+
+    if sum(s["words"] for s in speeches) < .8 * llm.MAX_WORDS:
+        return None
+    return llm.shortened([len(r["text"].split()) for r in q("SELECT text FROM speeches WHERE term=? AND bill=? AND kind='member'", term, bill)])
+
+
 @app.get("/api/bill")
 def api_bill(term: Term, bill: str):
     from saeimaread import llm
@@ -627,7 +636,7 @@ def api_bill(term: Term, bill: str):
     for a in answers:  # an answer can be older than a correction of which bill a speech is about
         gone = [s["id"] for s in a.get("speeches") or [] if s.get("id") not in here]
         a["_moved"] = q(f"SELECT id, bill, speaker, person, faction FROM speeches WHERE id IN ({','.join('?' * len(gone))})", *gone) if gone else []
-    return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "shortened": llm.shortened([s["words"] for s in speeches]), "same_title": _ai_answers(llm.same_title(term, bill, DB), term)}
+    return {"bill": b, "speeches": speeches, "votes": votes, "llm": answers, "shortened": _shortened(term, bill, speeches), "same_title": _ai_answers(llm.same_title(term, bill, DB), term)}
 
 
 # ------------------------------------------------------------------ parties

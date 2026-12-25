@@ -28,7 +28,7 @@ download cache in `data/raw/` and only fetch new sittings.
 
 An update does not trust what it gets. A page that fails is tried again, then its saved copy is used. If more than a
 tenth of the known sittings are missing from saeima.lv, or the new database has lost a tenth of a term's speeches, the
-update stops and nothing is replaced (`--force` on `saeimaread.crawl` or `saeimaread.db` accepts it). Only one update
+update stops and nothing is replaced (`docker compose run --rm update python -m saeimaread.update --force` accepts it). Only one update
 runs at a time. The database from before the last update stays in `data/saeima.previous.db`.
 
 Elsewhere, the same with Docker Compose:
