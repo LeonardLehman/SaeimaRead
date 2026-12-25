@@ -1,5 +1,107 @@
 // Latvian interface texts. Key: the English text in app.js with {0}, {1}… for the values (see i18n.js).
 const LV = {
+ "Absent":
+  "Nepiedalījās sēdē",
+ "Adopted":
+  "Pieņemts",
+ "Against their party":
+  "Pret savu partiju",
+ "All votes":
+  "Visi balsojumi",
+ "Any state":
+  "Jebkurš stāvoklis",
+ "Became law":
+  "Kļuva par likumu",
+ "Became law or adopted":
+  "Kļuva par likumu vai pieņemts",
+ "Bill or decision":
+  "Likumprojekts vai lēmums",
+ "Click a bill for its votes and debate.":
+  "Klikšķini uz likumprojekta, lai redzētu tā balsojumus un debates.",
+ "Dealt with":
+  "Izskatīts",
+ "Debate speeches":
+  "Runas debatēs",
+ "Decision":
+  "Lēmums",
+ "Decisions":
+  "Lēmumi",
+ "Did not pass":
+  "Nav pieņemts",
+ "Every roll-call vote of the {0} Saeima. Attendance checks are left out.":
+  "Visi {0} Saeimas atklātie balsojumi, izņemot klātbūtnes reģistrāciju.",
+ "Filter votes":
+  "Filtrēt balsojumus",
+ "Find a vote":
+  "Atrast balsojumu",
+ "How the parties vote":
+  "Kā balso partijas",
+ "How they voted":
+  "Kā balsojis(-usi)",
+ "Kind of vote":
+  "Balsojuma veids",
+ "Look in all kinds of votes ({0})":
+  "Meklēt visos balsojumos ({0})",
+ "No result yet":
+  "Rezultāta vēl nav",
+ "No results are recorded for this day.":
+  "Par šo dienu nav reģistrētu rezultātu.",
+ "No vote matches.":
+  "Neviens balsojums neatbilst.",
+ "Not considered":
+  "Nav izskatāms",
+ "Not decided yet":
+  "Vēl nav izlemts",
+ "Party's majority":
+  "Partijas vairākums",
+ "Passed a reading":
+  "Pieņemts lasījumā",
+ "Passed or not":
+  "Pieņemts vai nav",
+ "Passed the {0}":
+  "Pieņemts {0}",
+ "Procedure":
+  "Procedūra",
+ "Proposals to change a bill":
+  "Priekšlikumi likumprojektam",
+ "Readings and decisions":
+  "Lasījumi un lēmumi",
+ "Readings of bills":
+  "Likumprojektu lasījumi",
+ "Rejected before the 1st reading":
+  "Noraidīts pirms 1. lasījuma",
+ "Rejected in the {0}":
+  "Noraidīts {0}",
+ "Result":
+  "Rezultāts",
+ "Sending to a committee":
+  "Nodošana komisijai",
+ "Sent back by the President":
+  "Prezidents atdevis Saeimai",
+ "Sent to committee":
+  "Nodots komisijai",
+ "Show more":
+  "Rādīt vairāk",
+ "Sort by how far it got, then by how clearly it passed":
+  "Kārtot pēc tā, cik tālu ticis, tad pēc balsu pārsvara",
+ "Title or bill number":
+  "Nosaukums vai numurs",
+ "What was decided":
+  "Kas izlemts",
+ "Withdrawn":
+  "Atsaukts",
+ "against the party":
+  "pret partiju",
+ "not finished in the {0} Saeima":
+  "{0} Saeimā nav pabeigts",
+ "procedure":
+  "procedūra",
+ "proposal":
+  "priekšlikums",
+ "sending to a committee":
+  "nodošana komisijai",
+ "{0} votes":
+  "{0} {0|balsojums|balsojumi}",
  "({0} passed)":
   "({0} pieņemti)",
  "<button class=\"link\" data-vote=\"{0}\">vote of confidence in the government, {1}</button>:":
@@ -78,8 +180,6 @@ const LV = {
   "Šīs partijas vārdā debatēs vēl nav runājuši:",
  "None so far.":
   "Pagaidām nav.",
- "Open":
-  "Atvērts",
  "Open the promises":
   "Atvērt solījumus",
  "Parties":
@@ -190,8 +290,6 @@ const LV = {
   "Ātrāks par Opus un apmēram uz pusi lētāks.",
  "Sort by":
   "Kārtot pēc",
- "Sort by how clearly it passed: votes for minus against and abstained. Bills without a vote come last.":
-  "Kārtot pēc tā, cik pārliecinoši pieņemts: balsis par mīnus pret un atturas. Bez balsojuma – beigās.",
  "Sort by how many parties spoke":
   "Kārtot pēc tā, cik partiju runāja",
  "Sort by the number of AI answers":
@@ -548,12 +646,8 @@ const LV = {
   "Balso vismazāk kā…",
  "{0} · {1} shared votes":
   "{0} · {1} kopīgi balsojumi",
- "Votes against their party's majority ({0})":
-  "Balsojumi pret savas partijas vairākumu ({0})",
  "voted {0}":
   "balsoja {0}",
- "The newest {0} are shown.":
-  "Rādīti jaunākie {0}.",
  "Their distinctive words":
   "Raksturīgie vārdi",
  "{0} times, {1}× the Saeima average":
@@ -962,8 +1056,6 @@ const LV = {
   "Nosaukums",
  "Last sitting":
   "Pēdējā sēde",
- "Latest result":
-  "Pēdējais rezultāts",
  "Parties in the debate":
   "Partijas debatēs",
  "speeches:":
@@ -1558,8 +1650,8 @@ const LV = {
   "Rediģēts un nerediģēts",
  "The Saeima corrects transcripts for a few days. The newest sittings may still use the unedited text; rerun the crawler to pick up edited versions.":
   "Saeima stenogrammas labo dažas dienas. Jaunākajām sēdēm vēl var būt nerediģētais teksts; palaid atjaunināšanu vēlreiz, lai iegūtu rediģēto.",
- "Every roll-call vote is a page in Titania listing each deputy. “Votes cast” is the share of all real votes held while the member had a seat; attendance checks are left out, absences count. The records don't say why somebody was absent. Someone missing for more than five voting days in a row counts as not having the seat (a minister who gave it up, for example). The 15th Saeima's votes come with every update; those of the 12th–14th are a long download of their own (<code>python -m saeimaread.votes</code>, about 25,000 pages, one a second) and join at the next rebuild. A party's line is what most of its deputies who voted chose; a tie is no line. Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts.":
-  "Katram atklātam balsojumam Titānijā ir lapa ar visu deputātu balsīm. „Balsojis” ir daļa no visiem īstajiem balsojumiem deputāta pilnvaru laikā; klātbūtnes reģistrāciju neskaita, prombūtni skaita. Ieraksti nerāda, kāpēc deputāta nebija. Ja kāda nav vairāk nekā piecas balsošanas dienas pēc kārtas, uzskata, ka mandāta viņam tobrīd nebija (piemēram, ministrs, kas to nolicis). 15. Saeimas balsojumus iegūst katrā atjaunināšanā; 12.–14. Saeimas balsojumus lejupielādē atsevišķi, un tas ir ilgi (<code>python -m saeimaread.votes</code>, ap 25 000 lapu, viena sekundē); tos pievieno nākamajā pārbūvē. Partijas līnija ir tas, ko izvēlējās vairums balsojušo tās deputātu; ja balsis dalās līdzīgi, līnijas nav. Runas ar balsojumiem sasaista pēc rezultātu secības stenogrammā, pieļaujot ±2 pārklausītos skaitļos.",
+ "Every roll-call vote is a page in Titania listing each deputy. “Votes cast” is the share of all real votes held while the member had a seat; attendance checks are left out, absences count. The records don't say why somebody was absent. Someone missing for more than five voting days in a row counts as not having the seat (a minister who gave it up, for example). The 15th Saeima's votes come with every update; those of the 12th–14th are a long download of their own (<code>python -m saeimaread.votes</code>, about 25,000 pages, one a second) and join at the next rebuild. A party's line is what most of its deputies who voted chose; a tie is no line. Speech → vote links follow the order of results in the transcript, allowing ±2 for misheard counts. A vote passes with more votes for than against and abstained together; Titania's own results agree in all but 2 of 12,776.":
+  "Katram atklātam balsojumam Titānijā ir lapa ar visu deputātu balsīm. „Balsojis” ir daļa no visiem īstajiem balsojumiem deputāta pilnvaru laikā; klātbūtnes reģistrāciju neskaita, prombūtni skaita. Ieraksti nerāda, kāpēc deputāta nebija. Ja kāda nav vairāk nekā piecas balsošanas dienas pēc kārtas, uzskata, ka mandāta viņam tobrīd nebija (piemēram, ministrs, kas to nolicis). 15. Saeimas balsojumus iegūst katrā atjaunināšanā; 12.–14. Saeimas balsojumus lejupielādē atsevišķi, un tas ir ilgi (<code>python -m saeimaread.votes</code>, ap 25 000 lapu, viena sekundē); tos pievieno nākamajā pārbūvē. Partijas līnija ir tas, ko izvēlējās vairums balsojušo tās deputātu; ja balsis dalās līdzīgi, līnijas nav. Runas ar balsojumiem sasaista pēc rezultātu secības stenogrammā, pieļaujot ±2 pārklausītos skaitļos. Balsojums ir pieņemts, ja par ir vairāk balsu nekā pret un atturas kopā; Titānijas rezultāti ar to sakrīt visos 12 776 balsojumos, izņemot divus.",
  "Claude first turns the question into search terms; the search itself runs on this computer, over the speeches of all terms loaded here. Claude then answers only from the passages found, without the web. Every quote is compared with the speech word for word, and a statement without a matching quote is deleted. What the search did not find, the answer cannot know: treat it as a guide to the speeches, not as a complete record.":
   "Claude vispirms pārvērš jautājumu meklējamos vārdos; meklēšana notiek šajā datorā visu ielādēto sasaukumu runās. Tad Claude atbild tikai no atrastajiem fragmentiem, bez tīmekļa. Katru citātu vārds vārdā salīdzina ar runu, un apgalvojumu bez atbilstoša citāta dzēš. Ko meklēšana neatrada, to atbilde nevar zināt: izmanto to kā ceļvedi runās, nevis kā pilnīgu pārskatu.",
  "Seats come from the Saeima's own seating chart for the current chamber; older terms have no published seating, so their members are drawn in the same shape grouped by party, not where they sat.":
@@ -1576,8 +1668,8 @@ const LV = {
   "Vārdi gadā Saeimā",
  "Debate words in the 12th–15th Saeima divided by the time the person served in those terms (exact dates from the Saeima profile; own latest term from mandate date or term start). Years in the Saeima counts all terms since 1993. Members of a few weeks extrapolate wildly; ranks only include people with six months or more.":
   "12.–15. Saeimas debašu vārdi, dalīti ar laiku, ko cilvēks šajos sasaukumos bija deputāts (precīzi datumi no Saeimas profila; pēdējam sasaukumam no mandāta datuma vai sasaukuma sākuma). Gadi Saeimā ietver visus sasaukumus kopš 1993. gada. Dažu nedēļu deputātiem šis skaitlis ir ļoti neprecīzs; vietas sarakstā rēķina tikai no sešiem mēnešiem.",
- "Speeches are linked to bill numbers by matching the title the chair reads out to the sitting's Titania agenda. Several bills often share a title; they are told apart by the number, if the chair read it, then by the vote result, the reading and who submitted the bill. Tested on 1,270 speeches where the number was read but hidden from the method, this found the right bill for 96%. When a bill is debated together with a committee's alternative to it, the speeches are listed under the alternative. The explanatory memo is taken from the bill's first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported.":
-  "Runas ar likumprojektu numuriem sasaista, salīdzinot sēdes vadītāja nolasīto nosaukumu ar sēdes darba kārtību Titānijā. Vairākiem likumprojektiem bieži ir viens nosaukums; tos atšķir pēc numura, ja vadītājs to nolasīja, pēc tam pēc balsojuma rezultāta, lasījuma un iesniedzēja. Pārbaudē ar 1270 runām, kurās numurs bija nolasīts, bet metodei paslēpts, pareizo likumprojektu tā atrada 96% gadījumu. Ja likumprojektu apspriež kopā ar komisijas alternatīvu, runas ir pie alternatīvas. Anotāciju ņem no likumprojekta pirmā dokumenta (PDF, Word vai parakstīts konteiners); valdības budžeta paketēm atsevišķas anotācijas bieži nav, un tad rāda likumprojekta tekstu. Vecāku sasaukumu anotācijas ielādē, kad likumprojektu pirmoreiz atver vai eksportē.",
+ "Speeches are linked to bill numbers by matching the title the chair reads out to the sitting's Titania agenda. Several bills often share a title; they are told apart by the number, if the chair read it, then by the vote result, the reading and who submitted the bill. Tested on 1,270 speeches where the number was read but hidden from the method, this found the right bill for 96%. When a bill is debated together with a committee's alternative to it, the speeches are listed under the alternative. The explanatory memo is taken from the bill's first document (PDF, Word or signed container); for government budget packages there is often no separate memo, and the bill text is shown instead. Memos of older terms are fetched the first time a bill is opened or exported. A bill's state is the last step it completed in the loaded sittings; being taken off an agenda does not change it. “Not finished” means the term ended first. Titania dates results by the day an agenda began; where the recorded vote was in a later sitting, that sitting's day is shown.":
+  "Runas ar likumprojektu numuriem sasaista, salīdzinot sēdes vadītāja nolasīto nosaukumu ar sēdes darba kārtību Titānijā. Vairākiem likumprojektiem bieži ir viens nosaukums; tos atšķir pēc numura, ja vadītājs to nolasīja, pēc tam pēc balsojuma rezultāta, lasījuma un iesniedzēja. Pārbaudē ar 1270 runām, kurās numurs bija nolasīts, bet metodei paslēpts, pareizo likumprojektu tā atrada 96% gadījumu. Ja likumprojektu apspriež kopā ar komisijas alternatīvu, runas ir pie alternatīvas. Anotāciju ņem no likumprojekta pirmā dokumenta (PDF, Word vai parakstīts konteiners); valdības budžeta paketēm atsevišķas anotācijas bieži nav, un tad rāda likumprojekta tekstu. Vecāku sasaukumu anotācijas ielādē, kad likumprojektu pirmoreiz atver vai eksportē. Likumprojekta stāvoklis ir pēdējais solis, ko tas pabeidzis ielādētajās sēdēs; izslēgšana no darba kārtības to nemaina. “Nav pabeigts” nozīmē, ka sasaukums beidzās pirms tam. Titānija rezultātus datē ar darba kārtības sākuma dienu; ja balsojums bijis vēlākā sēdē, rādīta tās sēdes diena.",
  "Promises are sentences and bullets of the CVK election programmes (2018, 2022, 2026) that commit to something: “we will…”, an infinitive (“samazināt…”) or a target. Evidence is the closest passages of the party's own deputies by meaning (a local model), which shows what was <i>said</i>, not what was <i>done</i>; similarity above ~0.6 is usually on topic. Kept or not is only shown as an AI verdict with sources, imported from an LLM answer.":
   "Solījumi ir CVK vēlēšanu programmu (2018, 2022, 2026) teikumi un punkti, kas kaut ko apņemas: „mēs…sim”, nenoteiksme („samazināt…”) vai mērķis. Pierādījumi ir pašas partijas deputātu fragmenti, kas pēc nozīmes ir vistuvāk (vietējs modelis); tie rāda, kas <i>teikts</i>, nevis kas <i>izdarīts</i>. Līdzība virs ~0,6 parasti ir par tēmu. Vai solījums izpildīts, rāda tikai kā MI slēdzienu ar avotiem.",
  "Search by meaning":

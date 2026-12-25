@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from saeimaread import live
+from saeimaread.outcomes import bill_state, open_state, passed, vote_kind
 
 from . import cache
 
@@ -221,10 +222,18 @@ def api_sitting_day(term: Term = 15, date: str = Query("", pattern=r"^(\d{4}-\d\
     for i in items.values():
         i["page"] = i["bill"] in known
     sittings = q("SELECT id, title, transcript FROM sittings WHERE term=? AND date=? AND error IS NULL ORDER BY id", term, day)
+    # what was decided: every bill or decision with a result that day, by the state the day left it in
+    decided = []
+    for b in q("SELECT bill, title, kind, speeches, events FROM bills WHERE term=? AND events LIKE ? ORDER BY speeches DESC, bill", term, f'%"{day}"%'):
+        ev = json.loads(b.pop("events"))
+        then = bill_state(b["kind"], [e for e in ev if e["date"] <= day])
+        if then["date"] == day:
+            decided.append({**b, "now": then, "result": next((e["result"] for e in reversed(ev) if e["date"] == day and e["result"]), None)})
     total = q(f"SELECT COUNT(*) speeches, SUM(words) words_total, COUNT(DISTINCT person) speakers FROM speeches WHERE {DEBATE} AND term=? AND date=?", term, day)[0]
     return {"days": days, "day": day, "baseline": baseline, **total, "sittings": sittings,
             "topics": [{"topic": t, "share": w / th, "usual": rest.get(t, 0) / tr} for t, w in sorted(here.items(), key=lambda x: (-x[1], x[0] or ""))],
             "items": _ai_answers(sorted(items.values(), key=lambda i: -i["w"]), term),
+            "decided": _ai_answers(decided, term),
             "words": [w for w in rising_words(term, [s["id"] for s in sittings]) if w["z"] > 0][:20]}
 
 
@@ -311,9 +320,6 @@ def api_deputy(person: str, term: Term = 15):
     similar = q("""SELECT a.b person, v.name, s.faction, a.n, 1.0*a.same/a.n agree FROM agreement a JOIN voters v ON v.person=a.b
                    JOIN voting_stats s ON s.person=a.b AND s.term=a.term
                    WHERE a.term=? AND a.a=? AND a.n>=? ORDER BY agree DESC""", term, person, enough)
-    rebels = q("""SELECT v.nr, v.time, v.motive, v.doc_nr, r.vote, r.party_vote, r.faction FROM rebels r JOIN votes v ON v.nr=r.nr
-                  WHERE r.person=? AND r.term=? ORDER BY v.time DESC LIMIT 25""", person, term)
-    rebels_total = q("SELECT COUNT(*) n FROM rebels WHERE person=? AND term=?", person, term)[0]["n"]
     own = vstats[0]["faction"] if vstats else (rec[0]["faction"])
     outside = [s for s in similar if s["faction"] != own]
     words = q(f"""SELECT text FROM speeches WHERE {DEBATE} AND person=? AND term=?""", person, term)
@@ -328,7 +334,7 @@ def api_deputy(person: str, term: Term = 15):
 
     return {"facts": facts.of(term, q, "person", person), "person": pp, "records": rec, "terms": terms, "topics": topics, "timeline": timeline, "positions": positions,
             "speeches": _ai_answers(speeches, term), "speeches_total": speeches_total, "voting": vstats[0] if vstats else None,
-            "rebels": rebels, "rebels_total": rebels_total, "closest_outside": outside[:6], "furthest": similar[-6:][::-1] if similar else [],
+            "closest_outside": outside[:6], "furthest": similar[-6:][::-1] if similar else [],
             "words": distinctive_words(person, term, [w["text"] for w in words])}
 
 
@@ -500,12 +506,14 @@ def _margin(result: str | None) -> int | None:
     return int(m[1] or 0) - int(m[2] or 0) - int(m[3] or 0) if m else None
 
 
+# how far a bill got, from turned down to law
+STATES = ["none", "rejected", "dropped", "withdrawn", "dealt", "committee", "passed", "returned", "adopted", "law"]
 # what a click on each column of the bills table sorts by; None = nothing to sort by, always last
 BILL_SORT = {
     "number": lambda r: (int(m[1]), m[2]) if (m := re.match(r"(\d+)/?(.*)", r["bill"])) else None,
     "title": lambda r: _lv_key(r["title"]) or None,
     "date": lambda r: r["last_date"] or None,
-    "result": lambda r: _margin(r["last_result"]),
+    "result": lambda r: (STATES.index(r["now"]["state"]), r["now"]["reading"] or 0, _margin(r["last_result"]) or 0) if r["now"]["state"] != "none" else None,
     "speeches": lambda r: r["speeches"],
     "parties": lambda r: (len(r["sides"]), r["speeches"]),
     "ai": lambda r: r["llm"],
@@ -513,7 +521,7 @@ BILL_SORT = {
 
 
 @app.get("/api/bills")
-def api_bills(term: Term = 15, text: str = "", kind: str = "", debated: bool = True, limit: int = Query(200, ge=1, le=5000),
+def api_bills(term: Term = 15, text: str = "", kind: str = "", state: str = "", debated: bool = True, limit: int = Query(200, ge=1, le=5000),
               sort: str = Query("date", pattern="^(" + "|".join(BILL_SORT) + ")$"), desc: bool = True):
     rows = q("SELECT * FROM bills WHERE term=? " + ("AND speeches>0 " if debated else "") + "ORDER BY last_date DESC, bill", term)
     want = _fold(text)
@@ -525,7 +533,10 @@ def api_bills(term: Term = 15, text: str = "", kind: str = "", debated: bool = T
     for r in _ai_answers(rows, term):
         ev = json.loads(r.pop("events") or "[]")
         r["last_result"] = next((e["result"] for e in reversed(ev) if e["result"]), None)
+        r["now"] = bill_state(r["kind"], ev)
         r["sides"] = sides.get(r["bill"], {})
+    if state:  # "open" = every state in which it can still go on
+        rows = [r for r in rows if (open_state(r["now"]["state"]) if state == "open" else r["now"]["state"] in state.split(","))]
     # sorted before the cut, so the first rows are the first of the whole term; equal rows stay newest first
     by = BILL_SORT[sort]
     rows = sorted((r for r in rows if by(r) is not None), key=by, reverse=desc) + [r for r in rows if by(r) is None]
@@ -541,6 +552,7 @@ def api_bill(term: Term, bill: str):
         raise HTTPException(404, "unknown bill")
     b = b[0]
     b["events"] = json.loads(b["events"] or "[]")
+    b["now"] = bill_state(b["kind"], b["events"])
     speeches = q("""SELECT id, date, speaker, person, faction, role, position, position_src, quote, quote_src, words, vote_cast, agenda
                     FROM speeches WHERE term=? AND bill=? AND kind='member' ORDER BY date, seq""", term, bill)
     # votes on the bill itself: procedural motions (continue the sitting, breaks, registration) are left out
@@ -635,6 +647,56 @@ def api_votes(term: Term = 15, year: str = ""):
             "parties": [{"faction": f, "votes": c[0], "cohesion": c[2] / c[1] if c[1] else None} for f, c in sorted(coh.items(), key=lambda x: -x[1][1])],
             "pairs": [{"a": a, "b": b, "n": n, "agree": k / n} for (a, b), (n, k) in pairs.items()],
             "rebels": rebels, "split": split}
+
+
+MAIN = ("reading", "decision")  # what the Saeima settled; the rest are amendments and steps on the way
+
+
+@app.get("/api/vote_list")
+def api_vote_list(term: Term = 15, text: str = "", kind: str = Query("main", pattern="^(main|all|reading|decision|proposal|referral|procedure)$"),
+                  year: str = Query("", pattern=r"^(\d{4})?$"), result: str = Query("", pattern="^(passed|failed)?$"), person: str = "",
+                  cast: str = Query("", pattern="^(Par|Pret|Atturas|none|absent|rebel)?$"), sort: str = Query("date", pattern="^(date|result)$"),
+                  desc: bool = True, limit: int = Query(50, ge=1, le=10000)):
+    """The votes of a term, newest first, filtered; with a person, also how they voted in each one held while they were
+    in office. Attendance checks are left out: party_votes has none."""
+    mine = "c.vote, c.faction, p.majority," if person else ""
+    rows = q(f"""SELECT v.nr, v.time, v.motive, v.doc_nr, v.par, v.pret, v.atturas, {mine} b.bill
+                 FROM votes v LEFT JOIN bills b ON b.term=v.term AND b.bill=v.doc_nr
+                 {"LEFT JOIN vote_casts c ON c.nr=v.nr AND c.person=? LEFT JOIN party_votes p ON p.nr=c.nr AND p.faction=c.faction" if person else ""}
+                 WHERE v.term=? AND v.nr IN (SELECT nr FROM party_votes) ORDER BY v.time DESC, v.nr DESC""", *([person] if person else []), term)
+    if person:
+        from saeimaread.db import in_office
+
+        # attendance checks are votes nobody casts, but being named in one shows the person was there that day
+        seen = {r["day"]: set() for r in q("SELECT DISTINCT substr(time,1,10) day FROM votes WHERE term=?", term)}
+        for r in q("SELECT DISTINCT substr(v.time,1,10) day FROM votes v JOIN vote_casts c ON c.nr=v.nr AND c.person=? WHERE v.term=?", person, term):
+            seen[r["day"]].add(person)
+        held = in_office(seen).get(person, set())
+        rows = [r for r in rows if r["time"][:10] in held]
+        for r in rows:
+            r["cast"] = r["vote"] if r["vote"] in ("Par", "Pret", "Atturas") else "none" if r["vote"] else "absent"
+            r["rebel"] = bool(r["majority"]) and r["cast"] not in ("none", "absent") and r["cast"] != r["majority"]
+            del r["vote"]
+    years = sorted({r["time"][:4] for r in rows})
+    want = _fold(text)
+    rows = [r for r in rows if (not want or want in _fold(r["motive"] or "") or want in (r["doc_nr"] or "").lower()) and r["time"].startswith(year)]
+    for r in rows:
+        r["kind"], r["reading"] = vote_kind(r["motive"])
+        r["passed"] = passed(r)
+    if result:
+        rows = [r for r in rows if r["passed"] == (result == "passed")]
+    kinds = Counter(r["kind"] for r in rows)  # before the kind is chosen: how many the other kinds would show
+    if kind != "all":
+        rows = [r for r in rows if r["kind"] in (MAIN if kind == "main" else (kind,))]
+    casts = Counter(r["cast"] for r in rows) if person else {}
+    rebels = sum(r["rebel"] for r in rows) if person else 0
+    if cast:
+        rows = [r for r in rows if (r["rebel"] if cast == "rebel" else r["cast"] == cast)] if person else rows
+    if sort == "result":
+        rows.sort(key=lambda r: r["par"] - r["pret"] - r["atturas"], reverse=desc)
+    elif not desc:
+        rows.reverse()
+    return {"total": len(rows), "years": years, "kinds": kinds, "casts": casts, "rebels": rebels, "rows": rows[:limit]}
 
 
 _ctx_locks: dict[str, "threading.Lock"] = {}

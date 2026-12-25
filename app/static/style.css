@@ -109,7 +109,7 @@ mark.q{background:light-dark(#f6dadd,#4d1c23);color:inherit;border-bottom:2px so
 /* status: always a label beside the colour */
 :root{--good:light-dark(#0d7a3a,#3fb96d);--warn:light-dark(#9a6200,#f0b429);--bad:light-dark(#b42318,#f0716a)}
 .status{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;border:1px solid currentColor;white-space:nowrap}
-.status.good{color:var(--good)}.status.warn{color:var(--warn)}.status.bad{color:var(--bad)}.status.none{color:var(--mute)}
+.status.info{color:var(--pos)}.status.good{color:var(--good)}.status.warn{color:var(--warn)}.status.bad{color:var(--bad)}.status.none{color:var(--mute)}
 .badge.ai{background:light-dark(#ece8ff,#2b2350);color:light-dark(#4b35b8,#b9adff);font-weight:600}
 .cite{display:inline-block;font-size:11px;border-radius:4px;padding:0 5px;margin:0 2px;background:var(--plane);color:var(--mute);text-decoration:none;white-space:nowrap}
 a.cite:hover{color:var(--ink)}.cite.off{background:light-dark(#e6f0ff,#142640);color:light-dark(#1d5fb0,#8cbcff)}
@@ -317,3 +317,15 @@ button[data-ex]{text-align:left}
 .rcard .meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);align-items:center}
 .rcard h3{font-size:18px;margin:6px 0}.rcard p{margin:6px 0}.rcard .fbar{height:8px;margin:10px 0 8px;max-width:320px}.rcard details{margin-top:4px}.rcard ul{margin:4px 0;padding-left:18px}
 @media(max-width:700px){.day{grid-template-columns:minmax(0,1fr)}.day>h2{position:static;margin-top:0}.day>h2 span{display:inline;margin-left:8px}}
+
+table.votes td{vertical-align:top}
+/* on a phone each vote is a block: the title, then the date, the choice and the result; only the sort buttons stay of the heading */
+@media(max-width:700px){
+ table.votes,.votes thead,.votes tbody,.votes td{display:block;width:auto}
+ .votes tr{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+ .votes tbody tr{padding:12px 0;border-bottom:1px solid var(--line)}
+ .votes tbody tr:last-child{border-bottom:0}
+ .votes td{border:0;padding:0;font-size:13px}
+ .votes td:nth-child(2){order:-1;flex:0 0 100%;font-size:15px}
+ .votes th:not(:has(button)){display:none}
+}

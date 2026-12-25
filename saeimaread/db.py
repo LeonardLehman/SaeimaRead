@@ -12,7 +12,7 @@ import shutil
 import sqlite3
 import tempfile
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import live
@@ -142,6 +142,27 @@ def build_people(con, deps: list[dict]) -> None:
 BILL_KIND = {"Lp": "bill", "Lm": "draft decision", "P": "request", "J": "question", "I": "interpellation"}
 
 
+def vote_days(con, items: list[dict]) -> list[dict]:
+    """The items with the day of the sitting that voted on them. Titania dates an agenda by the day it began, but one
+    result in ten comes a week later, when the sitting is finished: the recorded vote with the same bill and the same
+    result says when. A vote after midnight belongs to the sitting of the day before."""
+    from .outcomes import totals, vote_kind
+
+    days = defaultdict(set)
+    for term, bill, par, pret, atturas, day, motive in con.execute(
+            """SELECT v.term, v.doc_nr, v.par, v.pret, v.atturas, COALESCE(s.date, substr(v.time, 1, 10)), v.motive
+               FROM votes v LEFT JOIN sittings s ON s.id=v.sitting_id WHERE v.doc_nr IS NOT NULL AND v.time IS NOT NULL"""):
+        if vote_kind(motive)[0] != "proposal":
+            days[(term, bill, par, pret, atturas)].add(day)
+    out = []
+    for it in items:
+        n = totals(it["result"])
+        last = (datetime.fromisoformat(it["date"]) + timedelta(days=31)).date().isoformat()
+        later = [d for d in days.get((it["term"], it["bill"], *n), ()) if it["date"] <= d <= last] if n and not it.get("motion") else []
+        out.append({**it, "date": min(later)} if later else it)
+    return out
+
+
 def build_bills(con) -> None:
     """Link speeches to bill numbers (e.g. 22/Lp15) via each day's Titania agenda, and list the bills."""
     from .bills import item_title, link_sitting, norm
@@ -168,6 +189,7 @@ def build_bills(con) -> None:
         settled.update(how for t, (_, how) in zip(turns, linked) if t["kind"] == "member" and how)
     con.execute("CREATE INDEX sp_bill ON speeches(term, bill)")
     bills: dict[tuple, dict] = {}
+    items = vote_days(con, items)
     # a day's agenda can come in any order: readings by number, and "Likums" (it became law) after them all
     for it in sorted(items, key=lambda x: (x["date"], "Likums" in (x["result"] or ""), int(x.get("stage") or 0))):
         if it.get("motion"):
@@ -175,7 +197,7 @@ def build_bills(con) -> None:
         b = bills.setdefault((it["term"], it["bill"]), {"title": it["title"], "submitter": it["submitter"],
                                                          "committee": it["committee"], "events": []})
         b["title"] = it["title"] or b["title"]
-        ev = {"date": it["date"], "result": it["result"]}
+        ev = {"date": it["date"], "result": it["result"], "stage": it.get("stage")}
         if ev not in b["events"]:
             b["events"].append(ev)
     for term, bill, title in con.execute("SELECT DISTINCT term, bill, agenda FROM speeches WHERE bill IS NOT NULL").fetchall():

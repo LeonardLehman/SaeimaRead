@@ -8,6 +8,7 @@ import re
 from collections import Counter, defaultdict
 
 from . import facts
+from .outcomes import bill_state
 from .parse import OTHER_NAMES, fold
 
 DEBATE = "kind='member' AND role='debate'"
@@ -61,13 +62,9 @@ def voting(term: int, q) -> dict:
     return out
 
 
-def outcome(kind: str, result: str | None) -> str:
-    """passed / rejected / open: from the last result of a bill or draft decision in the sittings."""
-    word = re.sub(r"^par \d*, pret \d*(?:, atturas \d*)?\s*", "", result or "").strip()
-    if word == "Noraidīts":
-        return "rejected"
-    # a bill is "Pieņemts" after each reading, "Likums" only at the end; a decision needs one vote
-    return "passed" if word == "Likums" or kind != "bill" and word in ("Paziņojums", "Pieņemts") else "open"
+def outcome(state: str) -> str:
+    """passed / rejected / open, from outcomes.bill_state: a reading is not the end of a bill."""
+    return "passed" if state in ("law", "adopted") else "rejected" if state == "rejected" else "open"
 
 
 def submitted(term: int, q, who: dict[str, dict]) -> dict[str, list[dict]]:
@@ -81,9 +78,11 @@ def submitted(term: int, q, who: dict[str, dict]) -> dict[str, list[dict]]:
     for b in q("SELECT bill, title, kind, submitter, events, last_date, speeches FROM bills WHERE term=? AND submitter LIKE 'Deput%' ORDER BY last_date DESC, bill", term):
         names = re.sub(r"^Deput\w+\s+", "", b.pop("submitter")).split(",")
         signed = Counter(f for f in (by_name.get(fold(n.strip())) for n in names) if f)
-        result = next((e["result"] for e in reversed(json.loads(b.pop("events") or "[]")) if e["result"]), None)
+        events = json.loads(b.pop("events") or "[]")
+        now = bill_state(b["kind"], events)
+        result = next((e["result"] for e in reversed(events) if e["result"]), None)
         for f, n in signed.items():
-            out[f].append({**b, "last_result": result, "outcome": outcome(b["kind"], result), "own": n * 2 > sum(signed.values()),
+            out[f].append({**b, "last_result": result, "now": now, "outcome": outcome(now["state"]), "own": n * 2 > sum(signed.values()),
                            "signed": n, "with": [x for x, _ in signed.most_common() if x != f]})
     return out
 

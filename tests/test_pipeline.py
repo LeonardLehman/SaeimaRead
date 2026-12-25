@@ -643,7 +643,7 @@ class ClaudeCodeBridge(unittest.TestCase):
         self.assertAlmostEqual(ask.cost({**u, "input_tokens": 200_000}, "claude-haiku-5-5"), 0.1)  # the long-prompt price
 
 
-class Speakers(unittest.TestCase):
+class SpeakerNames(unittest.TestCase):
     """Who a turn in the transcript belongs to."""
 
     def directory(self):
@@ -1027,9 +1027,55 @@ class PartiesAndFacts(unittest.TestCase):
         self.assertIsNone(parties.detail(15, "ZZS", self.q))
 
     def test_outcome(self):
+        from saeimaread.outcomes import bill_state
         from saeimaread.parties import outcome
-        self.assertEqual([outcome(*x) for x in (("bill", "par 60, pret 30, atturas 0 Pieņemts"), ("bill", "par 60, pret 30, atturas 0 Likums"), ("draft decision", "par 80, pret 0, atturas 0 Paziņojums"),
-                                                ("bill", "par 20, pret 60 Noraidīts"), ("request", None))], ["open", "passed", "passed", "rejected", "open"])
+
+        def now(kind, *steps):
+            s = bill_state(kind, [{"date": f"2026-01-{i + 1:02}", "stage": stage, "result": r} for i, (stage, r) in enumerate(steps)])
+            return s["state"], s["reading"], outcome(s["state"])
+        sent, first = ("1", "Nod. kom."), ("2", "par 60, pret 30, atturas 0 Pieņemts")
+        self.assertEqual(now("bill", sent), ("committee", None, "open"))
+        self.assertEqual(now("bill", sent, first), ("passed", 1, "open"))
+        self.assertEqual(now("bill", sent, first, ("3", "Izslēgts no DK")), ("passed", 1, "open"))  # postponed: as far as before
+        self.assertEqual(now("bill", ("2", "par 91, pret 0, atturas 0 Nod. kom.")), ("passed", 1, "open"))  # adopted, then to the committee
+        self.assertEqual(now("bill", sent, first, ("3", "par 60, pret 30, atturas 0 Likums")), ("law", None, "passed"))
+        self.assertEqual(now("bill", sent, first, ("4", "par 60, pret 30, atturas 0 Likums"), ("5", "Nod. kom.")), ("returned", None, "open"))
+        self.assertEqual(now("bill", ("1", "par 20, pret 60 Noraidīts")), ("rejected", 0, "rejected"))
+        self.assertEqual(now("bill", sent, ("2", "par 20, pret 60 Noraidīts")), ("rejected", 1, "rejected"))
+        self.assertEqual(now("bill", (None, "par 60, pret 30, atturas 0 Pieņemts")), ("passed", None, "open"))  # a database built before stages were kept
+        self.assertEqual(now("draft decision", ("9", "par 80, pret 0, atturas 0 Paziņojums")), ("adopted", None, "passed"))
+        self.assertEqual(now("request", ("9", "Nodots Pieprasījumu komisijai"), ("7", "par 30, pret 60, atturas 0 Noraidīts")), ("rejected", None, "rejected"))
+        self.assertEqual(now("request", ("7", None)), ("none", None, "open"))
+
+    def test_kind_of_vote(self):
+        from saeimaread.outcomes import vote_kind
+        for motive, want in (("Grozījumi Krimināllikumā (1289/Lp13), 1.lasījums", ("reading", 1)),
+                             ("Par valsts budžetu 2025. gadam (757/Lp14), 2.lasījums, steidzams", ("reading", 2)),
+                             ("Par priekšlikumu Nr.3. Grozījumi Valsts civildienesta likumā (1320/Lp13), 3.lasījums", ("proposal", 3)),
+                             ("33. priekšlikums. Grozījumi Likumā par ostām (1045/Lp13), 3.lasījums", ("proposal", 3)),
+                             ("Par likumprojekta atzīšanu par steidzamu. Grozījums Muzeju likumā (1578/Lp14), 1.lasījums", ("procedure", None)),
+                             ("Grozījumi Augstskolu likumā (981/Lp13), nodošana komisijām", ("referral", None)),
+                             ("Par likumprojekta Grozījumi Augstskolu likumā (619/Lp14), nodošana komisijām iekļaušanu Saeimas sēdes darba kārtībā", ("procedure", None)),
+                             ("Grozījumi Civilstāvokļa aktu reģistrācijas likumā (1459/Lp14), 1.lasījums", ("reading", 1)),
+                             ("Grozījumi likumā (56/Lp14), otrreizēja caurlūkošana", ("reading", None)),
+                             ("Par Satversmes tiesas tiesneša apstiprināšanu (746/Lm13)", ("decision", None)), (None, ("decision", None))):
+            self.assertEqual(vote_kind(motive), want, motive)
+
+    def test_results_carry_the_day_of_the_vote(self):
+        """The sitting of 10 December 2026 was finished on the 17th; its agenda stays dated the 10th."""
+        import sqlite3
+
+        from saeimaread import db
+        con = sqlite3.connect(":memory:")
+        con.executescript(db.SCHEMA)
+        for i, (motive, day) in enumerate((("Likums (1/Lp15), 1.lasījums", "2026-12-17"), ("Par priekšlikumu Nr.1. Likums (1/Lp15), 1.lasījums", "2026-12-10"), ("Likums (2/Lp15), 1.lasījums", "2027-03-01"))):
+            con.execute("INSERT INTO votes(id,term,time,motive,doc_nr,par,pret,atturas) VALUES(?,15,?,?,?,80,3,0)", (str(i), day + "T10:00:00+02:00", motive, "2/Lp15" if i == 2 else "1/Lp15"))
+        con.execute("INSERT INTO sittings(id, term, date) VALUES('s', 15, '2026-12-17')")
+        con.execute("INSERT INTO votes(id,sitting_id,term,time,motive,doc_nr,par,pret,atturas) VALUES('n','s',15,'2026-12-18T00:13:40+02:00','Likums (3/Lp15), 2.lasījums','3/Lp15',88,0,0)")
+        item = lambda bill, result: {"term": 15, "bill": bill, "date": "2026-12-10", "result": result}
+        got = db.vote_days(con, [item("1/Lp15", "par 80, pret 3, atturas 0 Pieņemts"), item("1/Lp15", "Nod. kom."), item("2/Lp15", "par 80, pret 3, atturas 0 Pieņemts"),
+                                 item("3/Lp15", "par 88, pret 0, atturas 0 Likums")])
+        self.assertEqual([x["date"] for x in got], ["2026-12-17", "2026-12-10", "2026-12-10", "2026-12-17"])  # the last one was after midnight
 
 
 class Server(unittest.TestCase):
@@ -1071,9 +1117,10 @@ class Server(unittest.TestCase):
         con.row_factory = sqlite3.Row
         self.addCleanup(con.close)
         con.executescript("""CREATE TABLE speeches(sitting_id, term, date, kind, role, person, bill, agenda, topic, words);
-            CREATE TABLE sittings(id, term, date, title, transcript, error); CREATE TABLE bills(term, bill);
+            CREATE TABLE sittings(id, term, date, title, transcript, error); CREATE TABLE bills(term, bill, title, kind, speeches, events);
             CREATE TABLE word_counts(sitting_id, term, stem, form, n); CREATE TABLE word_totals(term, stem, n);
-            INSERT INTO bills VALUES (15, '1/Lp15');
+            INSERT INTO bills VALUES (15, '1/Lp15', 'x', 'bill', 2, '[{"date": "2026-11-26", "result": "Nod. kom.", "stage": "1"}, {"date": "2026-12-03", "result": "par 60, pret 30, atturas 0 Pieņemts", "stage": "2"}, {"date": "2026-12-10", "result": "par 60, pret 30, atturas 0 Likums", "stage": "3"}]'),
+              (15, '2/Lp15', 'y', 'bill', 0, '[{"date": "2026-11-26", "result": "Nod. kom.", "stage": "1"}, {"date": "2026-12-03", "result": "Izslēgts no DK", "stage": "2"}]');
             INSERT INTO sittings VALUES ('a', 15, '2026-12-03', 'A', '', NULL), ('b', 15, '2026-12-03', 'B', '', NULL), ('c', 15, '2026-12-10', 'C', '', NULL);
             INSERT INTO speeches VALUES ('a', 15, '2026-12-03', 'member', 'debate', 'p', '1/Lp15', 'x', 'tax', 30), ('b', 15, '2026-12-03', 'member', 'debate', 'r', '1/Lp15', 'x', 'budget', 50),
               ('b', 15, '2026-12-03', 'member', 'debate', 'r', NULL, 'y', 'tax', 20), ('c', 15, '2026-12-10', 'member', 'debate', 'p', '9/Lp15', 'z', 'tax', 10);
@@ -1089,6 +1136,40 @@ class Server(unittest.TestCase):
         self.assertEqual(day["topics"], [{"topic": "budget", "share": .5, "usual": 0}, {"topic": "tax", "share": .5, "usual": 1}])
         self.assertEqual([(w["stem"], w["recent"], w["before"]) for w in day["words"]], [("nodokl", 18, 0)])
         self.assertEqual((before["day"], none["day"]), ("2026-12-03", None))
+        # the state each day left a bill in, not today's; taken off the agenda decides nothing
+        self.assertEqual([[(b["bill"], b["now"]["state"], b["now"]["reading"]) for b in d["decided"]] for d in (day, last)], [[("1/Lp15", "passed", 1)], [("1/Lp15", "law", None)]])
+
+    def test_vote_list(self):
+        import sqlite3
+        from unittest import mock
+
+        from app import server
+        from saeimaread import db
+        con = sqlite3.connect(":memory:")
+        con.row_factory = sqlite3.Row
+        self.addCleanup(con.close)
+        con.executescript(db.SCHEMA)
+        people = {"a": "NA", "b": "NA", "c": "NA", "x": "JV"}
+        # c is missing on two voting days (absent), a leaves for good after the third
+        for i, (motive, casts) in enumerate((("Likums par mežu (1/Lp15), 1.lasījums", {"a": "Pret", "b": "Par", "c": "Par", "x": "Par"}), ("Par priekšlikumu Nr.2. Likums par mežu (1/Lp15), 2.lasījums", {"a": "Nebalsoja", "b": "Par", "x": "Pret"}),
+                                             ("Likums par mežu (1/Lp15), 2.lasījums, steidzams", {"a": "Par", "b": "Pret", "x": "Pret"}), ("Par tiesnesi (5/Lm15)", {"b": "Par", "c": "Par", "x": "Atturas"}))):
+            n = lambda k: sum(v == k for v in casts.values())
+            con.execute("INSERT INTO votes VALUES(?,?,?,15,?,?,?,?,?,?,?)", (i + 1, f"v{i}", "s", f"2026-12-0{i + 1}T10:00:00+02:00", motive, "5/Lm15" if i == 3 else "1/Lp15", n("Par"), n("Pret"), n("Atturas"), n("Nebalsoja")))
+            con.executemany("INSERT INTO vote_casts VALUES(?,?,?,?)", [(i + 1, p, people[p], v) for p, v in casts.items()])
+            con.execute("INSERT INTO party_votes VALUES(?, 'NA', 0, 0, 0, 0, ?)", (i + 1, "Pret" if i == 2 else "Par"))
+        con.execute("INSERT INTO votes VALUES(9,'r','s',15,'2026-12-04T09:00:00+02:00','Deputātu klātbūtnes reģistrācija',NULL,0,0,0,0)")
+        con.execute("INSERT INTO bills(term, bill) VALUES(15, '1/Lp15')")
+        with mock.patch.object(server, "q", lambda sql, *a: [dict(r) for r in con.execute(sql, a)]):
+            get = lambda **k: server.api_vote_list(**{"term": 15, "text": "", "kind": "all", "year": "", "result": "", "person": "", "cast": "", "sort": "date", "desc": True, "limit": 50} | k)
+            nrs = lambda **k: [r["nr"] for r in get(**k)["rows"]]
+            self.assertEqual(nrs(), [4, 3, 2, 1])  # newest first, without the attendance check
+            self.assertEqual((nrs(kind="main"), nrs(kind="proposal"), nrs(text="mezu"), nrs(text="5/lm15"), nrs(year="2025")), ([4, 3, 1], [2], [3, 2, 1], [4], []))
+            self.assertEqual((nrs(result="passed"), nrs(result="failed"), nrs(sort="result", limit=1)), ([4, 1], [3, 2], [1]))
+            self.assertEqual([r["bill"] for r in get()["rows"]], [None, "1/Lp15", "1/Lp15", "1/Lp15"])  # a link only where there is a page
+            self.assertEqual([(r["nr"], r["cast"], r["rebel"]) for r in get(person="a")["rows"]], [(3, "Par", True), (2, "none", False), (1, "Pret", True)])
+            self.assertEqual([r["cast"] for r in get(person="c")["rows"]], ["Par", "absent", "absent", "Par"])
+            self.assertEqual((nrs(person="a", cast="rebel"), nrs(person="c", cast="absent"), dict(get(person="c")["casts"]), get(person="a")["rebels"]), ([3, 1], [3, 2], {"Par": 2, "absent": 2}, 2))
+            self.assertEqual(nrs(person="nobody"), [])
 
     def test_malformed_requests_are_refused(self):
         from fastapi.testclient import TestClient
@@ -1106,8 +1187,8 @@ class Server(unittest.TestCase):
         fixed = {'<table class="cmpt">', '<table class="cmpt matrix">', '<table class="who">'}
         js = (Path(__file__).parent.parent / "app" / "static" / "app.js").read_text(encoding="utf-8")
         tables = [m for m in re.findall(r"<table[^>]*>(?=<thead>|\$\{subHead\})", js) if "data-sort" not in m and m not in fixed]
-        # the bills are sorted by the server; the other is the party × party grid of the Votes tab
-        self.assertEqual(sorted(tables), ['<table class="heat">', '<table class="stack">'])
+        # the bills and the list of votes are sorted by the server; the other is the party × party grid of the Votes tab
+        self.assertEqual(sorted(tables), ['<table class="heat">', '<table class="stack">', '<table class="votes">'])
 
     def test_interrupted_update_is_reported(self):
         import tempfile
